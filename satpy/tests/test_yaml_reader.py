@@ -536,6 +536,30 @@ class TestFileFileYAMLReader(unittest.TestCase):
         assert proj is xarray.concat.return_value
 
 
+@pytest.mark.parametrize(
+    ("filename", "exp_end_time"),
+    [
+        ("d20220619_t2351438_e0003050.h5", dt.datetime(2022, 6, 20, 0, 3, 5)),
+        ("d20220619_t2341438_e2353050.h5", dt.datetime(2022, 6, 19, 23, 53, 5)),
+    ],
+)
+def test_filter_filenames_end_time_without_date(filename, exp_end_time):
+    """Check that an end time with no date in the filename is put on the right day."""
+    res_dict = {"reader": {"name": "fake", "sensors": ["canon"]},
+                "file_types": {"ftype1": {"name": "ft1",
+                                          "file_reader": BaseFileHandler,
+                                          "file_patterns": ["d{start_time:%Y%m%d_t%H%M%S%f}_e{end_time:%H%M%S%f}.h5"]}},
+                "datasets": {}}
+    reader = yr.FileYAMLReader(res_dict, filter_parameters={
+        "start_time": dt.datetime(2022, 6, 19, 23, 50),
+        "end_time": dt.datetime(2022, 6, 19, 23, 52),
+    })
+    filename_items = reader.filename_items_for_filetype([filename], res_dict["file_types"]["ftype1"])
+    res = list(reader.filter_filenames_by_info(filename_items))
+    assert len(res) == 1
+    assert res[0][1]["end_time"].replace(microsecond=0) == exp_end_time
+
+
 class TestFileYAMLReaderLoading(unittest.TestCase):
     """Tests for FileYAMLReader.load."""
 
