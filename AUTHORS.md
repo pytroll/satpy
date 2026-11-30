@@ -96,6 +96,7 @@ The following people have made contributions to this project:
 - [Ronald Scheirer](https://github.com/)
 - [Michael Schmutz (Graenni)](https://github.com/Graenni) - Meteotest AG
 - [Hauke Schulz (observingClouds)](https://github.com/observingClouds)
+- [Douglas Schumacher (DougASchu)](https://github.com/DougASchu)
 - [Jakub Seidl (seidlj)](https://github.com/seidlj)
 - Martin Setvak - CHMI
 - [Will Sharpe (wjsharpe)](https://github.com/wjsharpe)
