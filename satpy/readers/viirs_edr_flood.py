@@ -21,7 +21,7 @@ class VIIRSEDRFlood(BaseFileHandler):
     """File handler for VIIRS NetCDF Flood granules."""
 
     # Tracks the maximum 'lon' width seen across instantiated granules per platform
-    # so xarray.concat(..., dim='y') aligns CONUS, Alaska, and trans-polar passes dynamically.
+    # so xarray.concat(..., dim='y') aligns passes dynamically.
     _max_width_by_platform: dict[str, int] = {}
 
     def __init__(self, filename, filename_info, filetype_info):
@@ -96,7 +96,7 @@ class VIIRSEDRFlood(BaseFileHandler):
         if max_lat_edge is not None and abs(lats[0] - float(max_lat_edge)) < 0.25 * lat_res:
             lats = lats - 0.5 * lat_res
 
-        # Wrap 0..360 longitudes (e.g. 180..251.9 over Alaska) into [-180, 180)
+        # Wrap 0..360 longitudes into [-180, 180)
         lons = ((lons + 180.0) % 360.0) - 180.0
 
         # Downcast 1D vectors to float32 before 2D broadcasting (halves coordinate RAM)
