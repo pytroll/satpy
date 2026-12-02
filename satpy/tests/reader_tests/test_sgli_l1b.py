@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 from satpy.readers.sgli_l1b import HDF5SGLI
+from satpy.scene import Scene
 from satpy.tests.utils import RANDOM_GEN
 
 START_TIME = dt.datetime.now()
@@ -340,3 +341,65 @@ def test_get_polarized_longitudes(sgli_pol_file):
     assert res.dtype == np.float32
     expected = FULL_KM_ARRAY.astype(np.float32)
     np.testing.assert_allclose(res, expected)
+
+
+def _write_irs_file(filename, shape, bands, tie_interval, scale=1):
+    with h5py.File(filename, "w") as h5f:
+        attrs = h5f.create_group("Global_attributes").attrs
+        attrs["Scene_start_time"] = np.bytes_("20260928 01:25:25.007")
+        attrs["Scene_end_time"] = np.bytes_("20260928 01:29:04.995")
+        images = h5f.create_group("Image_data")
+        images.attrs["Number_of_lines"], images.attrs["Number_of_pixels"] = shape
+        for name, counts, resolution in bands:
+            band = images.create_dataset("Lt_" + name, data=counts)
+            band.attrs["Spatial_resolution"] = [np.float32(resolution)]
+            band.attrs["Mask"] = np.uint16(16383)
+            band.attrs["Slope"] = np.float32(1)
+            band.attrs["Offset"] = np.float32(0)
+            band.attrs["Bit00(LSB)-13"] = np.bytes_("Digital Number\n16383 : Missing value\n16382 : Saturation value")
+        geometry = h5f.create_group("Geometry_data")
+        y, x = np.mgrid[0:shape[0]+tie_interval-1:tie_interval, 0:shape[1]+tie_interval-1:tie_interval]
+        y, x = y * scale + (scale - 1) / 2, x * scale + (scale - 1) / 2
+        for name, values in [("Latitude", 20 + 0.01 * y), ("Longitude", -40 + 0.01 * x)]:
+            coord = geometry.create_dataset(name, data=values.astype(np.float32))
+            coord.attrs["Resampling_interval"] = tie_interval
+
+
+@pytest.mark.parametrize("tie_interval", [1, 10])
+def test_mixed_resolution_irs(tmp_path, tie_interval):
+    """Load 250 m and 1 km bands with coordinates centered on their own pixels."""
+    filename = tmp_path / "GC1SG1_202609280125Q06101_1BSG_IRSNQ_2014.h5"
+    fine_shape, coarse_shape = (52, 80), (13, 20)
+    fine = np.arange(np.prod(fine_shape), dtype=np.uint16).reshape(fine_shape)
+    coarse = np.arange(np.prod(coarse_shape), dtype=np.uint16).reshape(coarse_shape)
+    _write_irs_file(filename, fine_shape, [("SW03", fine, 250), ("SW04", coarse, 1000)], tie_interval)
+
+    scene = Scene(filenames=[str(filename)], reader="sgli_l1b")
+    scene.load(["SW3", "SW4"], calibration="radiance")
+    for name, counts, scale in [("SW3", fine, 1), ("SW4", coarse, 4)]:
+        band = scene[name]
+        np.testing.assert_array_equal(band, counts)
+        area = band.attrs["area"]
+        assert area.shape == counts.shape
+        y, x = np.indices(counts.shape) * scale + (scale - 1) / 2
+        np.testing.assert_allclose(area.lats, 20 + 0.01 * y, rtol=0, atol=2e-5)
+        np.testing.assert_allclose(area.lons, -40 + 0.01 * x, rtol=0, atol=2e-5)
+
+    handler = HDF5SGLI(filename, {"resolution": "Q"}, {})
+    assert handler.get_dataset({"name": "SW3", "resolution": 1000}, {"file_key": "Image_data/Lt_SW03"}) is None
+    geo_key = {"name": "latitude_ir", "resolution": 500}
+    assert handler.get_dataset(geo_key, {"file_key": "Geometry_data/Latitude"}) is None
+
+
+def test_overlapping_irs_products(tmp_path):
+    """Keep one copy of a granule when both 250 m and 1 km products are provided."""
+    fine_file = tmp_path / "GC1SG1_202609280125Q06101_1BSG_IRSNQ_2014.h5"
+    coarse_file = tmp_path / fine_file.name.replace("IRSNQ", "IRSNL")
+    counts = np.arange(240, dtype=np.uint16).reshape(12, 20)
+    _write_irs_file(fine_file, (48, 80), [("SW04", counts, 1000)], 10)
+    _write_irs_file(coarse_file, counts.shape, [("SW04", counts + 1, 1000)], 1, scale=4)
+
+    scene = Scene(filenames=[str(fine_file), str(coarse_file)], reader="sgli_l1b")
+    scene.load(["SW4"], resolution=1000, calibration="radiance")
+    np.testing.assert_array_equal(scene["SW4"], counts + 1)
+    assert scene["SW4"].attrs["area"].shape == counts.shape
