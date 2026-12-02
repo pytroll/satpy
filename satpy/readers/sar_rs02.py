@@ -26,6 +26,10 @@ A RADARSAT-2 product is a directory containing, among others:
   sigma nought and gamma respectively. They contain one gain per pixel of an image line and an offset, such that
   the calibrated value is ``(digital number ** 2 + offset) / gain``.
 
+The estimated noise level of the product, given in ``product.xml`` as a function of the pixel position in range for
+each calibration, is subtracted from the calibrated data, and the result is clipped to 0. The noise levels are
+nominally given for the first polarization of the product only, and are in that case used for all the polarizations.
+
 The data is provided in the geometry of the acquisition, ie the image is not flipped to have north up or west
 left. The geolocation is available as longitude and latitude arrays interpolated from the tie points of the
 product, and the tie points themselves are provided as ground control points in the ``gcps`` attribute of these
@@ -96,6 +100,7 @@ class SARRS02ProductFileHandler(BaseFileHandler):
         self.shape = (int(raster.findtext("numberOfLines")), int(raster.findtext("numberOfSamplesPerLine")))
         self.resolution = float(raster.findtext("sampledPixelSpacing"))
         self._tie_points = self._read_tie_points(root.find("imageAttributes/geographicInformation/geolocationGrid"))
+        self._noise_levels = self._read_noise_levels(source.find("radarParameters"))
 
     @staticmethod
     def _read_tie_points(geolocation_grid):
@@ -107,6 +112,32 @@ class SARRS02ProductFileHandler(BaseFileHandler):
                                                                            "geodeticCoordinate/height")]
                                for tie_point in geolocation_grid.iter("imageTiePoint")])
         return tie_points[np.lexsort((tie_points[:, 1], tie_points[:, 0]))]
+
+    @staticmethod
+    def _read_noise_levels(radar_parameters):
+        """Read the reference noise levels as (pixels, noise levels in dB) for each calibration and polarization."""
+        noise_levels = {}
+        for noise_level in radar_parameters.iter("referenceNoiseLevel"):
+            calibration = noise_level.get("incidenceAngleCorrection").lower().replace(" ", "_")
+            polarization = (noise_level.get("pole") or "").lower() or None
+            values = np.array(noise_level.findtext("noiseLevelValues").split(), dtype=np.float64)
+            pixels = (int(noise_level.findtext("pixelFirstNoiseValue"))
+                      + int(noise_level.findtext("stepSize")) * np.arange(values.size))
+            noise_levels[(calibration, polarization)] = (pixels, values)
+        return noise_levels
+
+    def get_noise_level(self, calibration, polarization):
+        """Get the estimated noise level for each pixel of an image line, in the (linear) units of the calibration.
+
+        The noise levels are interpolated linearly between the pixels they are provided for. If the product has no
+        noise level for the polarization, the one that is not specific to a polarization is used. If the product has
+        no noise level at all for the calibration, the noise level is 0.
+        """
+        noise_level = self._noise_levels.get((calibration, polarization)) or self._noise_levels.get((calibration, None))
+        if noise_level is None:
+            return np.zeros(self.shape[1], dtype=np.float32)
+        pixels, values = noise_level
+        return np.interp(np.arange(self.shape[1]), pixels, 10 ** (values / 10)).astype(np.float32)
 
     @property
     def start_time(self):
@@ -230,27 +261,30 @@ class SARRS02MeasurementFileHandler(BaseFileHandler):
         return data.data[0]
 
     def get_dataset(self, dataid, ds_info):
-        """Get the calibrated data."""
+        """Get the calibrated and denoised data."""
         if self.polarization != dataid["polarization"]:
             return None
         calibration = dataid["calibration"]
-        calibration_fh = self._calibration_fhs[getattr(calibration, "name", calibration)]
+        calibration = getattr(calibration, "name", calibration)
+        calibration_fh = self._calibration_fhs[calibration]
         quantity = dataid.get("quantity")
         to_db = getattr(quantity, "name", quantity) == "dB"
         digital_numbers = self._digital_numbers
-        gains = da.from_array(calibration_fh.gains, chunks=(digital_numbers.chunks[1],))
-        data = da.blockwise(_calibrate, "yx", digital_numbers, "yx", gains, "x",
+        x_chunks = (digital_numbers.chunks[1],)
+        gains = da.from_array(calibration_fh.gains, chunks=x_chunks)
+        noise = da.from_array(self._product_fh.get_noise_level(calibration, self.polarization), chunks=x_chunks)
+        data = da.blockwise(_calibrate_and_denoise, "yx", digital_numbers, "yx", gains, "x", noise, "x",
                             offset=calibration_fh.offset, to_db=to_db, dtype=np.float32)
         attrs = {**ds_info, "units": "dB" if to_db else "1", "platform_name": self._product_fh.platform_name,
                  "orbit_direction": self._product_fh.orbit_direction}
         return xr.DataArray(data, dims=("y", "x"), attrs=attrs)
 
 
-def _calibrate(digital_numbers, gains, offset, to_db):
-    """Calibrate a block of digital numbers.
+def _calibrate_and_denoise(digital_numbers, gains, noise, offset, to_db):
+    """Calibrate and denoise a block of digital numbers.
 
-    The digital numbers are the magnitude of the signal, so they are squared to get the intensity. The pixels
-    without data (0) are set to nan.
+    The digital numbers are the magnitude of the signal, so they are squared to get the intensity. The noise is
+    subtracted from the calibrated data, and the result is clipped to 0. The pixels without data (0) are set to nan.
     """
     data = digital_numbers.astype(np.float32)
     data[digital_numbers == 0] = np.nan
@@ -258,7 +292,10 @@ def _calibrate(digital_numbers, gains, offset, to_db):
     if offset:
         data += np.float32(offset)
     data /= gains
+    data -= noise
+    np.maximum(data, 0, out=data)
     if to_db:
-        np.log10(data, out=data)
+        with np.errstate(divide="ignore"):
+            np.log10(data, out=data)
         data *= np.float32(10)
     return data

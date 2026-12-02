@@ -42,6 +42,10 @@ SHAPE = (30, 20)
 TIE_LINES = [0, 14.5, 29]
 TIE_PIXELS = [0, 9.5, 19]
 OFFSETS = {"Beta": 0.0, "Sigma": 0.0, "Gamma": 250.0}
+NOISE_PIXELS = [2, 7, 12, 17]
+NOISE_LEVELS = {"Beta": [-25.5, -26.5, -26.0, -25.0], "Sigma": [-27.0, -28.0, -27.5, -26.5],
+                "Gamma": [-26.0, -27.0, -26.5, -25.5]}
+NOISE_NAMES = {"Beta": "Beta Nought", "Sigma": "Sigma Nought", "Gamma": "Gamma"}
 
 product_xml = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <product xmlns="http://www.rsi.ca/rs2/prod/xml/schemas">
@@ -52,7 +56,7 @@ product_xml = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
     <radarParameters>
       <acquisitionType>ScanSAR Wide</acquisitionType>
       <polarizations>HH HV</polarizations>
-    </radarParameters>
+{noise_levels}    </radarParameters>
     <orbitAndAttitude>
       <orbitInformation>
         <passDirection>Descending</passDirection>
@@ -95,6 +99,14 @@ tie_point_xml = """
           </geodeticCoordinate>
         </imageTiePoint>"""
 
+noise_level_xml = """      <referenceNoiseLevel incidenceAngleCorrection="{calibration}">
+        <pixelFirstNoiseValue>{first_pixel}</pixelFirstNoiseValue>
+        <stepSize>{step}</stepSize>
+        <numberOfNoiseLevelValues>{number}</numberOfNoiseLevelValues>
+        <noiseLevelValues units="dB">{values}</noiseLevelValues>
+      </referenceNoiseLevel>
+"""
+
 lut_xml = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <lut copyright="RADARSAT-2 Data and Products (c) MDA Geospatial Services Inc., 2022 - All Rights Reserved.">
 	<offset>{offset:e}</offset>
@@ -109,10 +121,11 @@ def _tie_point_lonlat(line, pixel):
 
 
 def _digital_numbers(polarization):
-    """Create fake digital numbers, with a missing pixel."""
+    """Create fake digital numbers, with a missing pixel and a pixel below the noise level."""
     start = {"HH": 8000, "HV": 3000}[polarization]
     dns = (start + 7 * np.arange(SHAPE[0] * SHAPE[1], dtype=np.uint16)).reshape(SHAPE)
     dns[0, 0] = 0
+    dns[0, 1] = 100
     return dns
 
 
@@ -123,15 +136,20 @@ def _gains(lut):
 
 
 def _write_product(product_dir, first_line_time="2022-01-14T04:52:16.660284Z",
-                   last_line_time="2022-01-14T04:53:32.542742Z"):
+                   last_line_time="2022-01-14T04:53:32.542742Z", with_noise_levels=True):
     """Write a fake RADARSAT-2 product to disk."""
     product_dir.mkdir(parents=True)
+    noise_levels = "".join(noise_level_xml.format(calibration=NOISE_NAMES[lut], first_pixel=NOISE_PIXELS[0],
+                                                  step=NOISE_PIXELS[1] - NOISE_PIXELS[0], number=len(values),
+                                                  values=" ".join(f"{value:.8e}" for value in values))
+                           for lut, values in NOISE_LEVELS.items()) if with_noise_levels else ""
     tie_points = [(line, pixel, *_tie_point_lonlat(line, pixel)) for pixel in TIE_PIXELS for line in TIE_LINES]
     tie_points_xml = "".join(tie_point_xml.format(line=line, pixel=pixel, lon=lon, lat=lat)
                              for line, pixel, lon, lat in tie_points)
     (product_dir / "product.xml").write_text(product_xml.format(first_line_time=first_line_time,
                                                                 last_line_time=last_line_time,
                                                                 lines=SHAPE[0], pixels=SHAPE[1],
+                                                                noise_levels=noise_levels,
                                                                 tie_points=tie_points_xml))
     for lut, offset in OFFSETS.items():
         gains = " ".join(f"{gain:e}" for gain in _gains(lut))
@@ -176,10 +194,14 @@ def _query(polarization="hh", calibration="gamma", quantity="natural"):
     return DataQuery(name="measurement", polarization=polarization, calibration=calibration, quantity=quantity)
 
 
-def _expected(polarization, lut):
+def _expected(polarization, lut, denoised=True):
     digital_numbers = _digital_numbers(polarization.upper()).astype(np.float64)
     digital_numbers[digital_numbers == 0] = np.nan
-    return (digital_numbers ** 2 + OFFSETS[lut]) / _gains(lut).astype(np.float64)
+    calibrated = (digital_numbers ** 2 + OFFSETS[lut]) / _gains(lut).astype(np.float64)
+    if not denoised:
+        return calibrated
+    noise = np.interp(np.arange(SHAPE[1]), NOISE_PIXELS, 10 ** (np.array(NOISE_LEVELS[lut]) / 10))
+    return np.clip(calibrated - noise, 0, None)
 
 
 def _load(files, *queries):
@@ -192,14 +214,15 @@ def _load(files, *queries):
                          [("gamma", "Gamma"), ("sigma_nought", "Sigma"), ("beta_nought", "Beta")])
 @pytest.mark.parametrize("polarization", ["hh", "hv"])
 def test_calibration(product_files, polarization, calibration, lut):
-    """Test that the data is calibrated with the gains and offset of the look-up table."""
+    """Test that the data is calibrated with the gains and offset of the look-up table, and denoised."""
     query = _query(polarization, calibration)
     data = _load(product_files, query)[query]
     assert data.dtype == np.float32
     assert data.dims == ("y", "x")
     assert data.attrs["units"] == "1"
     assert np.isnan(data.values[0, 0])
-    np.testing.assert_allclose(data.values, _expected(polarization, lut), rtol=1e-6)
+    assert data.values[0, 1] == 0
+    np.testing.assert_allclose(data.values, _expected(polarization, lut), rtol=2e-5)
 
 
 def test_decibels(product_files):
@@ -208,7 +231,17 @@ def test_decibels(product_files):
     data = _load(product_files, query)[query]
     assert data.dtype == np.float32
     assert data.attrs["units"] == "dB"
-    np.testing.assert_allclose(data.values, 10 * np.log10(_expected("hh", "Gamma")), rtol=1e-6)
+    assert data.values[0, 1] == -np.inf
+    with np.errstate(divide="ignore"):
+        np.testing.assert_allclose(data.values, 10 * np.log10(_expected("hh", "Gamma")), rtol=2e-5)
+
+
+def test_data_is_not_denoised_when_the_product_has_no_noise_levels(tmp_path):
+    """Test that the data is only calibrated when the product does not provide noise levels."""
+    product_dir = _write_product(tmp_path / PRODUCT_NAME, with_noise_levels=False)
+    query = _query("hv")
+    data = _load(sorted(product_dir.iterdir()), query)[query]
+    np.testing.assert_allclose(data.values, _expected("hv", "Gamma", denoised=False), rtol=1e-6)
 
 
 def test_metadata(product_files):
