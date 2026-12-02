@@ -47,7 +47,9 @@ class SGLIYAMLReader(FileYAMLReader):
 
     def _get_file_handlers(self, dsid):
         handlers = super()._get_file_handlers(dsid)
-        if not handlers or dsid["resolution"] != 1000 or handlers[0].filetype_info["file_type"] != "gcom-c_l1b_ir":
+        if not handlers:
+            return handlers
+        if dsid["resolution"] != 1000 or handlers[0].filetype_info["file_type"] != "gcom-c_l1b_ir":
             return handlers
         # A 250 m granule and its 1 km counterpart can both provide the same
         # SWIR bands. Keep the original 1 km file selection for overlapping scenes.
