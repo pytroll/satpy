@@ -200,7 +200,7 @@ def _query(polarization="hh", calibration="gamma", quantity="natural"):
 
 
 def _load(files, *queries):
-    scn = Scene(filenames=files, reader="sar-tsx")
+    scn = Scene(filenames=files, reader="tsx_sar_l1b_tif")
     scn.load(queries)
     return scn
 

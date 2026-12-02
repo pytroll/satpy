@@ -1,8 +1,8 @@
 reader:
-  name: sar-csg
-  short_name: SAR CSG
-  long_name: COSMO-SkyMed Second Generation SAR data in ground range (DGM)
-  description: Reader for COSMO-SkyMed Second Generation SAR ground range products
+  name: radarsat2_sar_grd_tif
+  short_name: RADARSAT-2 SAR GRD
+  long_name: RADARSAT-2 SAR Ground Range Detected (GeoTIFF)
+  description: Reader for RADARSAT-2 SAR ground range products
   status: Beta
   supports_fsspec: true
   sensors: [sar]
@@ -39,30 +39,44 @@ reader:
       transitive: false
 
 file_types:
-  csg_dgm:
-    file_reader: !!python/name:satpy.readers.sar_csg.SARCSGFileHandler
-    file_patterns: ['CSG_{satellite_id:5s}_DGM_{product_details}.h5']
+  rs02_product:
+    file_reader: !!python/name:satpy.readers.radarsat2_sar_grd_tif.SARRS02ProductFileHandler
+    file_patterns: ['RS2_{product_name}/product.xml']
+  rs02_calibration_beta:
+    file_reader: !!python/name:satpy.readers.radarsat2_sar_grd_tif.SARRS02CalibrationFileHandler
+    file_patterns: ['RS2_{product_name}/lutBeta.xml']
+    requires: [rs02_product]
+  rs02_calibration_sigma:
+    file_reader: !!python/name:satpy.readers.radarsat2_sar_grd_tif.SARRS02CalibrationFileHandler
+    file_patterns: ['RS2_{product_name}/lutSigma.xml']
+    requires: [rs02_product]
+  rs02_calibration_gamma:
+    file_reader: !!python/name:satpy.readers.radarsat2_sar_grd_tif.SARRS02CalibrationFileHandler
+    file_patterns: ['RS2_{product_name}/lutGamma.xml']
+    requires: [rs02_product]
+  rs02_measurement:
+    file_reader: !!python/name:satpy.readers.radarsat2_sar_grd_tif.SARRS02MeasurementFileHandler
+    file_patterns: ['RS2_{product_name}/imagery_{polarization:2s}.tif']
+    requires: [rs02_product, rs02_calibration_beta, rs02_calibration_sigma, rs02_calibration_gamma]
 
 # The resolution of the datasets is the pixel spacing of the product and is set when the files are read.
 datasets:
   longitude:
     name: longitude
-    file_type: csg_dgm
+    file_type: rs02_product
     standard_name: longitude
-    polarization: [hh, hv, vv, vh]
     units: degrees_east
 
   latitude:
     name: latitude
-    file_type: csg_dgm
+    file_type: rs02_product
     standard_name: latitude
-    polarization: [hh, hv, vv, vh]
     units: degrees_north
 
   measurement:
     name: measurement
     sensor: sar
-    wavelength: [3.107, 3.123, 3.139]
+    wavelength: [5.400, 5.405, 5.410]
     polarization: [hh, hv, vv, vh]
     calibration:
       gamma:
@@ -76,4 +90,4 @@ datasets:
         units: 1
     quantity: [natural, dB]
     coordinates: [longitude, latitude]
-    file_type: csg_dgm
+    file_type: rs02_measurement

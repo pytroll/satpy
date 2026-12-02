@@ -113,7 +113,7 @@ def _query(calibration="sigma_nought", quantity="natural"):
 
 
 def _load(filename, *queries):
-    scn = Scene(filenames=[filename], reader="sar-iceye")
+    scn = Scene(filenames=[filename], reader="iceye_sar_grd_tif")
     scn.load(queries)
     return scn
 

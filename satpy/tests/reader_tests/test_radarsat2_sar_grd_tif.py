@@ -205,7 +205,7 @@ def _expected(polarization, lut, denoised=True):
 
 
 def _load(files, *queries):
-    scn = Scene(filenames=files, reader="sar-rs02")
+    scn = Scene(filenames=files, reader="radarsat2_sar_grd_tif")
     scn.load(queries)
     return scn
 

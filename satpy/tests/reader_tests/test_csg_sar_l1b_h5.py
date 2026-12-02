@@ -145,7 +145,7 @@ def _query(calibration="sigma_nought", quantity="natural"):
 
 
 def _load(filename, *queries):
-    scn = Scene(filenames=[filename], reader="sar-csg")
+    scn = Scene(filenames=[filename], reader="csg_sar_l1b_h5")
     scn.load(queries)
     return scn
 
@@ -205,7 +205,7 @@ def test_decibels(product_file):
 def test_uncalibrated_products_are_not_supported(tmp_path):
     """Test that products without the calibration constant applied cannot be loaded."""
     product_file = _write_product(tmp_path / FILENAME, calibrated=0)
-    scn = Scene(filenames=[product_file], reader="sar-csg")
+    scn = Scene(filenames=[product_file], reader="csg_sar_l1b_h5")
     with pytest.raises(NotImplementedError, match="calibration constant"):
         scn.load([_query()])
 

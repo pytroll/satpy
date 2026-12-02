@@ -1,8 +1,8 @@
 reader:
-  name: sar-iceye
-  short_name: SAR ICEYE
-  long_name: ICEYE SAR data in ground range (GRD) as Cloud Optimized GeoTIFF
-  description: Reader for ICEYE SAR ground range detected products in Cloud Optimized GeoTIFF format
+  name: tsx_sar_l1b_tif
+  short_name: TSX SAR L1b
+  long_name: TerraSAR-X, TanDEM-X and PAZ SAR Level 1b geocoded (GeoTIFF)
+  description: Reader for TerraSAR-X, TanDEM-X and PAZ geocoded SAR level 1b products
   status: Beta
   supports_fsspec: true
   sensors: [sar]
@@ -39,30 +39,20 @@ reader:
       transitive: false
 
 file_types:
-  iceye_grd:
-    file_reader: !!python/name:satpy.readers.sar_iceye.SARICEYEFileHandler
-    file_patterns: ['ICEYE_{scene_id}_{start_time:%Y%m%dT%H%M%SZ}_{image_id}_{satellite}_{mode}_GRD.tif']
+  tsx_product:
+    file_reader: !!python/name:satpy.readers.tsx_sar_l1b_tif.SARTSXProductFileHandler
+    file_patterns: ['{mission:4s}_SAR__{product_details}/{mission:4s}_SAR__{product_details}.xml']
+  tsx_measurement:
+    file_reader: !!python/name:satpy.readers.tsx_sar_l1b_tif.SARTSXMeasurementFileHandler
+    file_patterns: ['{mission:4s}_SAR__{product_details}/IMAGEDATA/IMAGE_{polarization:2s}_{image_details}.tif']
+    requires: [tsx_product]
 
 # The resolution of the datasets is the pixel spacing of the product and is set when the files are read.
 datasets:
-  longitude:
-    name: longitude
-    file_type: iceye_grd
-    standard_name: longitude
-    polarization: [hh, hv, vv, vh]
-    units: degrees_east
-
-  latitude:
-    name: latitude
-    file_type: iceye_grd
-    standard_name: latitude
-    polarization: [hh, hv, vv, vh]
-    units: degrees_north
-
   measurement:
     name: measurement
     sensor: sar
-    wavelength: [3.090, 3.107, 3.123]
+    wavelength: [3.059, 3.107, 3.156]
     polarization: [hh, hv, vv, vh]
     calibration:
       gamma:
@@ -75,5 +65,4 @@ datasets:
         standard_name: backscatter
         units: 1
     quantity: [natural, dB]
-    coordinates: [longitude, latitude]
-    file_type: iceye_grd
+    file_type: tsx_measurement
