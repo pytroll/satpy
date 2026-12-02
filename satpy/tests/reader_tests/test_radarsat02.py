@@ -29,8 +29,8 @@ from trollsift import parse
 from satpy.readers.sar_rs02 import SARRS02CalibrationFileHandler, SARRS02MeasurementFileHandler
 from satpy.tests.utils import make_dsq
 
-imagery_pattern = ('{mission_id:3s}_{start_time:%Y%m%d_%H%M%S}_{filler1:4s}_{scan_mode:s}_{polarization_set:s}_{process'
-                   'ing_level:s}_{filler2:6s}_{filler3:4s}_{filler4:8s}/imagery_{polarization:2s}.tif')
+imagery_pattern = ("{mission_id:3s}_{start_time:%Y%m%d_%H%M%S}_{filler1:4s}_{scan_mode:s}_{polarization_set:s}_{process"
+                   "ing_level:s}_{filler2:6s}_{filler3:4s}_{filler4:8s}/imagery_{polarization:2s}.tif")
 
 
 def create_fake_rs02_dataset():
@@ -45,13 +45,13 @@ def create_fake_rs02_dataset():
     for filename in ["imagery_HH.tif", "imagery_HV.tif"]:
         with rasterio.open(
                 os.path.join(rs2_dir, filename),
-                'w',
-                driver='GTiff',
+                "w",
+                driver="GTiff",
                 height=arr.shape[0],
                 width=arr.shape[1],
                 count=1,
                 dtype=arr.dtype,
-                crs='+proj=latlong',
+                crs="+proj=latlong",
         ) as dst:
             dst.write(arr, 1)
 
@@ -59,7 +59,7 @@ def create_fake_rs02_dataset():
                   'erved.">'
                   '<offset>0.000000e+00</offset>'
                   '<gains>')
-    lut_suffix = '</gains></lut>'
+    lut_suffix = "</gains></lut>"
     sigma = ("3.178132e+09 3.177661e+09 3.177190e+09 3.176724e+09 3.176248e+09 3.175782e+09 3.175311e+09 3.174839e+09 "
              "3.174369e+09 3.173898e+09 3.173427e+09 3.172957e+09 3.172487e+09 3.172016e+09 3.171551e+09 3.171075e+09 "
              "3.170605e+09 3.170140e+09 3.169665e+09 3.169195e+09")
@@ -82,7 +82,7 @@ def create_fake_rs02_dataset():
 class TestSARRS02FileHandlers:
     """Test the Radarsat 2 file handlers."""
 
-    def setup(self):
+    def setup_method(self):
         """Set up test case."""
         self.base_dir, rs2_dir = create_fake_rs02_dataset()
         self.rs2_dir = os.path.join(self.base_dir, rs2_dir)
@@ -90,7 +90,7 @@ class TestSARRS02FileHandlers:
         self.filename = os.path.join(self.base_dir, basename)
         self.filename_info = parse(imagery_pattern, basename)
 
-    def teardown(self):
+    def teardown_method(self):
         """Tear down the test case."""
         shutil.rmtree(self.base_dir)
 

@@ -28,9 +28,8 @@ import defusedxml.ElementTree as ElementTree
 import numpy as np
 import rioxarray
 
-from satpy.readers.file_handlers import BaseFileHandler
-
-from .sar_c_safe import change_quantity
+from satpy.readers.core.file_handlers import BaseFileHandler
+from satpy.readers.sar_c_safe import change_quantity
 
 
 class SARRS02GenericFileHandler(BaseFileHandler):
@@ -57,7 +56,7 @@ class SARRS02MeasurementFileHandler(SARRS02GenericFileHandler):
         """Get dataset."""
         if self.polarization != dataid["polarization"]:
             return
-        data = rioxarray.open_rasterio(self.filename, chunks=(1, "auto", "auto")).squeeze()
+        data = rioxarray.open_rasterio(self.filename, chunks={"band": 1, "y": "auto", "x": "auto"}).squeeze()
         if dataid.get("calibration") == "gamma":
             dn_squared = data.astype(float) ** 2
             data = dn_squared / self.gamma_fh.get_dataset()

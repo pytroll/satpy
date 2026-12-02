@@ -1,9 +1,13 @@
 reader:
-  description: Reader for Radarsat02 data
   name: sar-rs02
+  short_name: SAR RS02
+  long_name: RADARSAT-2 SAR data in SGF format
+  description: Reader for RADARSAT-2 SGF data
+  status: Alpha
+  supports_fsspec: false
   sensors: [sar]
   default_channels: []
-  reader: !!python/name:satpy.readers.yaml_reader.FileYAMLReader
+  reader: !!python/name:satpy.readers.core.yaml_reader.FileYAMLReader
   data_identification_keys:
     name:
       required: true
