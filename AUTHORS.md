@@ -23,6 +23,7 @@ The following people have made contributions to this project:
 - [Manuel Carranza (manucarran)](https://github.com/manucarran)
 - [Guido Cioni (guidocioni)](https://github.com/guidocioni)
 - [Lorenzo Clementi (loreclem)](https://github.com/loreclem)
+- [Yucheng Du (yucheng-du)](https://github.com/yucheng-du)
 - [Colin Duff (ColinDuff)](https://github.com/ColinDuff)
 - [Radar, Satellite and Nowcasting Division (meteoswiss-mdr)](https://github.com/meteoswiss-mdr)
 - [Rohan Daruwala (rdaruwala)](https://github.com/rdaruwala)
