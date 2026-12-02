@@ -50,6 +50,7 @@ class FakeAreaFile:
     has_band_list: bool = True
     aaa_cal: dict | None = None
     mode_aa_cal: dict | None = None
+    line_times: np.ndarray | None = None
     calls: list = field(default_factory=list)
 
     source = "fake.AREA"
@@ -217,9 +218,23 @@ class TestNavigation:
             assert res.attrs["resolution"] == NADIR["line_step"]
 
     def test_times(self, handler):
-        """Start time is the nominal time; the end time cannot be known."""
+        """Start time is the nominal time; a file without line times ends when it starts."""
         assert handler.start_time.isoformat() == "1992-08-23T13:01:00"
         assert handler.end_time == handler.start_time
+
+    def test_end_time_is_the_last_line_time(self, make_handler):
+        """The end time is the latest readable line time; lines with no readable time are skipped."""
+        times = np.datetime64("1992-08-23T13:01:03.500") + np.array([0, 600, -1, 300], dtype="timedelta64[s]")
+        times = np.append(times, np.datetime64("NaT", "s"))
+        handler = make_handler(FakeAreaFile(line_times=times))
+        assert handler.end_time.isoformat() == "1992-08-23T13:11:03.500000"
+
+    def test_end_time_is_not_before_the_start_time(self, make_handler):
+        """Line times that are all unreadable, or older than the nominal time, do not move the end before the start."""
+        for times in (np.full(3, np.datetime64("NaT", "ms"), dtype="datetime64[ms]"),
+                      np.array(["1992-08-23T12:00:00"], dtype="datetime64[ms]")):
+            handler = make_handler(FakeAreaFile(line_times=times))
+            assert handler.end_time == handler.start_time
 
     def test_nadir_sampling_is_read_once(self, handler, monkeypatch):
         """Use the same nadir sampling for every dataset."""
