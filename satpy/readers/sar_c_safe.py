@@ -32,8 +32,6 @@ import rasterio
 import rioxarray  # noqa F401  # xarray open_dataset use engine rasterio, which use rioxarray
 import xarray as xr
 from dask import array as da
-from geotiepoints.geointerpolator import lonlat2xyz, xyz2lonlat
-from geotiepoints.interpolator import MultipleSplineInterpolator
 from upath import UPath
 from xarray import DataArray
 
@@ -41,6 +39,7 @@ from satpy.dataset.data_dict import DatasetDict
 from satpy.dataset.dataid import DataID
 from satpy.readers.core.file_handlers import BaseFileHandler
 from satpy.readers.core.remote import open_file_or_filename
+from satpy.readers.core.sar import change_quantity, interpolate_tie_points
 from satpy.readers.core.yaml_reader import GenericYAMLReader
 from satpy.utils import get_legacy_chunk_size
 
@@ -602,17 +601,8 @@ class SAFEGRD(BaseFileHandler):
         (xpoints, ypoints), (gcp_lons, gcp_lats, gcp_alts), (gcps, crs) = self.get_gcps()
 
         fine_points = [np.arange(size) for size in shape]
-        x, y, z = lonlat2xyz(gcp_lons, gcp_lats)
-
-
-        interpolator = MultipleSplineInterpolator((ypoints, xpoints), x, y, z, gcp_alts, kx=2, ky=2)
-        hx, hy, hz, altitudes = interpolator.interpolate(fine_points, chunks=self.chunks)
-
-
-        longitudes, latitudes = xyz2lonlat(hx, hy, hz)
-        altitudes = xr.DataArray(altitudes, dims=["y", "x"])
-        longitudes = xr.DataArray(longitudes, dims=["y", "x"])
-        latitudes = xr.DataArray(latitudes, dims=["y", "x"])
+        longitudes, latitudes, altitudes = interpolate_tie_points((ypoints, xpoints), gcp_lons, gcp_lats, gcp_alts,
+                                                                  fine_points, self.chunks)
 
         longitudes.attrs["gcps"] = gcps
         longitudes.attrs["crs"] = crs
@@ -666,17 +656,6 @@ class SAFEGRD(BaseFileHandler):
     def end_time(self):
         """Get the end time."""
         return self._end_time
-
-
-def change_quantity(data, quantity):
-    """Change quantity to dB if needed."""
-    if quantity == "dB":
-        data.data = 10 * np.log10(data.data)
-        data.attrs["units"] = "dB"
-    else:
-        data.attrs["units"] = "1"
-
-    return data
 
 
 class SAFESARReader(GenericYAMLReader):
