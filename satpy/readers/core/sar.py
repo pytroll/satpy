@@ -15,11 +15,29 @@
 # satpy.  If not, see <http://www.gnu.org/licenses/>.
 """Utilities shared by the SAR readers."""
 
+from contextlib import suppress
+
+import defusedxml.ElementTree as ElementTree
 import numpy as np
 import rasterio
 import xarray as xr
 from geotiepoints.geointerpolator import lonlat2xyz, xyz2lonlat
 from geotiepoints.interpolator import MultipleSplineInterpolator
+
+from satpy.readers.core.remote import open_file_or_filename
+
+
+def read_xml(filename):
+    """Read an xml file and return its root element, with the namespaces removed from the tags."""
+    file_or_filename = open_file_or_filename(filename, mode="rb")
+    try:
+        root = ElementTree.parse(file_or_filename).getroot()
+    finally:
+        with suppress(AttributeError):
+            file_or_filename.close()
+    for element in root.iter():
+        element.tag = element.tag.rpartition("}")[2]
+    return root
 
 
 def change_quantity(data, quantity):
@@ -134,3 +152,39 @@ def zero_doppler_geolocation(sat_positions, sat_velocities, slant_ranges, first_
     to_satellite /= np.linalg.norm(to_satellite, axis=1, keepdims=True)
     incidence_angles = np.rad2deg(np.arccos(np.sum(normals * to_satellite, axis=1)))
     return points, incidence_angles
+
+
+def zero_doppler_incidence_angles(orbit, points, normals, first_guess_time):
+    """Compute the incidence angles at given points from the orbit of the satellite.
+
+    Each point is seen by the radar when it is on the plane perpendicular to the velocity of the satellite (zero
+    Doppler), ie when the satellite is the closest to it. This time is found with Newton iterations.
+
+    Args:
+        orbit: the position of the satellite in earth-centered earth-fixed coordinates (in meters) as a function of
+            time (in seconds), as a scipy piecewise polynomial (eg ``CubicHermiteSpline``).
+        points: array of shape (..., 3) of the positions of the points, in the same coordinates.
+        normals: array of shape (..., 3) of the unit vectors normal to the surface at these points.
+        first_guess_time: approximate time at which the points are seen.
+
+    Returns:
+        A tuple of the incidence angles in degrees and of the zero-Doppler times of the points.
+    """
+    velocity = orbit.derivative()
+    acceleration = velocity.derivative()
+    times = np.full(points.shape[:-1], first_guess_time, dtype=np.float64)
+    for _ in range(50):
+        look_vectors = points - orbit(times)
+        velocities = velocity(times)
+        steps = (np.sum(look_vectors * velocities, axis=-1)
+                 / (np.sum(look_vectors * acceleration(times), axis=-1) - np.sum(velocities ** 2, axis=-1)))
+        times -= steps
+        if np.abs(steps).max() < 1e-9:
+            break
+    else:
+        raise ValueError("The search for the zero-Doppler times did not converge.")
+
+    to_satellite = orbit(times) - points
+    to_satellite /= np.linalg.norm(to_satellite, axis=-1, keepdims=True)
+    incidence_angles = np.rad2deg(np.arccos(np.sum(normals * to_satellite, axis=-1)))
+    return incidence_angles, times

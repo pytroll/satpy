@@ -46,32 +46,17 @@ https://earth.esa.int/eogateway/documents/20142/0/Radarsat-2-Product-Format-Defi
 """
 
 import datetime as dt
-from contextlib import suppress
 from functools import cached_property
 
 import dask.array as da
-import defusedxml.ElementTree as ElementTree
 import numpy as np
 import rioxarray
 import xarray as xr
 
 from satpy.readers.core.file_handlers import BaseFileHandler
 from satpy.readers.core.remote import open_file_or_filename
-from satpy.readers.core.sar import tie_points_to_lonlats
+from satpy.readers.core.sar import read_xml, tie_points_to_lonlats
 from satpy.utils import get_chunk_size_limit
-
-
-def _read_xml(filename):
-    """Read the xml file and return its root element, with the namespaces removed from the tags."""
-    file_or_filename = open_file_or_filename(filename, mode="rb")
-    try:
-        root = ElementTree.parse(file_or_filename).getroot()
-    finally:
-        with suppress(AttributeError):
-            file_or_filename.close()
-    for element in root.iter():
-        element.tag = element.tag.rpartition("}")[2]
-    return root
 
 
 def _parse_time(time_string):
@@ -84,7 +69,7 @@ class SARRS02ProductFileHandler(BaseFileHandler):
     def __init__(self, filename, filename_info, filetype_info):
         """Initialize the file handler."""
         super().__init__(filename, filename_info, filetype_info)
-        root = _read_xml(self.filename)
+        root = read_xml(self.filename)
         source = root.find("sourceAttributes")
         processing = root.find("imageGenerationParameters/sarProcessingInformation")
         raster = root.find("imageAttributes/rasterAttributes")
@@ -208,7 +193,7 @@ class SARRS02CalibrationFileHandler(BaseFileHandler):
 
     @cached_property
     def _lut(self):
-        root = _read_xml(self.filename)
+        root = read_xml(self.filename)
         gains = np.array(root.findtext("gains").split(), dtype=np.float32)
         return gains, float(root.findtext("offset"))
 
