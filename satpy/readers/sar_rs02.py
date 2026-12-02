@@ -52,13 +52,12 @@ from functools import cached_property
 import dask.array as da
 import defusedxml.ElementTree as ElementTree
 import numpy as np
-import rasterio
 import rioxarray
 import xarray as xr
 
 from satpy.readers.core.file_handlers import BaseFileHandler
 from satpy.readers.core.remote import open_file_or_filename
-from satpy.readers.core.sar import interpolate_tie_points
+from satpy.readers.core.sar import tie_points_to_lonlats
 from satpy.utils import get_chunk_size_limit
 
 
@@ -159,12 +158,6 @@ class SARRS02ProductFileHandler(BaseFileHandler):
                                         limit=get_chunk_size_limit(np.float32))
 
     @cached_property
-    def gcps(self):
-        """Ground control points of the product, using the center of the first pixel as (0.5, 0.5)."""
-        return [rasterio.control.GroundControlPoint(row=line + 0.5, col=pixel + 0.5, x=lon, y=lat, z=height)
-                for line, pixel, lon, lat, height in self._tie_points.tolist()]
-
-    @cached_property
     def _lonlats(self):
         """Interpolate the tie points to the full resolution longitudes and latitudes (lazily)."""
         lines = np.unique(self._tie_points[:, 0])
@@ -172,19 +165,17 @@ class SARRS02ProductFileHandler(BaseFileHandler):
         grid_shape = (lines.size, pixels.size)
         if lines.size * pixels.size != len(self._tie_points):
             raise ValueError("The geolocation tie points are not on a regular grid.")
-        fine_points = [np.arange(size) for size in self.shape]
-        longitudes, latitudes, _ = interpolate_tie_points((lines, pixels),
-                                                          self._tie_points[:, 2].reshape(grid_shape),
-                                                          self._tie_points[:, 3].reshape(grid_shape),
-                                                          self._tie_points[:, 4].reshape(grid_shape),
-                                                          fine_points, self.chunks)
+        longitudes, latitudes = tie_points_to_lonlats((lines, pixels),
+                                                      self._tie_points[:, 2].reshape(grid_shape),
+                                                      self._tie_points[:, 3].reshape(grid_shape),
+                                                      self._tie_points[:, 4].reshape(grid_shape),
+                                                      self.shape, self.chunks)
         return {"longitude": longitudes, "latitude": latitudes}
 
     def get_dataset(self, dataid, ds_info):
         """Get the longitudes or latitudes."""
         data = self._lonlats[dataid["name"]].copy(deep=False)
-        data.attrs = {**ds_info, "gcps": self.gcps, "crs": rasterio.crs.CRS.from_epsg(4326),
-                      "platform_name": self.platform_name}
+        data.attrs = {**ds_info, **data.attrs, "platform_name": self.platform_name}
         return data
 
     def available_datasets(self, configured_datasets=None):

@@ -16,6 +16,7 @@
 """Utilities shared by the SAR readers."""
 
 import numpy as np
+import rasterio
 import xarray as xr
 from geotiepoints.geointerpolator import lonlat2xyz, xyz2lonlat
 from geotiepoints.interpolator import MultipleSplineInterpolator
@@ -56,3 +57,80 @@ def interpolate_tie_points(tie_points, tie_lons, tie_lats, tie_alts, fine_points
     return (xr.DataArray(longitudes, dims=["y", "x"]),
             xr.DataArray(latitudes, dims=["y", "x"]),
             xr.DataArray(altitudes, dims=["y", "x"]))
+
+
+def tie_points_to_lonlats(tie_points, tie_lons, tie_lats, tie_alts, shape, chunks):
+    """Get the full resolution longitudes and latitudes from a regular grid of tie points.
+
+    The tie points are given for pixel centers, with the center of the first pixel of the image as (0, 0). The
+    resulting (lazy) arrays carry the tie points as rasterio ground control points in their ``gcps`` attribute and
+    the corresponding ``crs``, so that the data can be saved to eg GeoTIFF without resampling. Following the GDAL
+    convention, the center of the first pixel is at (0.5, 0.5) in the ground control points.
+
+    Args:
+        tie_points: tuple of the 1d line and pixel coordinates of the tie points grid.
+        tie_lons: 2d array of the longitudes of the tie points.
+        tie_lats: 2d array of the latitudes of the tie points.
+        tie_alts: 2d array of the altitudes of the tie points.
+        shape: the shape of the image.
+        chunks: the chunks of the resulting arrays.
+
+    Returns:
+        A tuple of the longitudes and latitudes as DataArrays.
+    """
+    fine_points = [np.arange(size) for size in shape]
+    longitudes, latitudes, _ = interpolate_tie_points(tie_points, tie_lons, tie_lats, tie_alts, fine_points, chunks)
+    lines, pixels = np.meshgrid(*tie_points, indexing="ij")
+    gcps = [rasterio.control.GroundControlPoint(row=line + 0.5, col=pixel + 0.5, x=lon, y=lat, z=alt)
+            for line, pixel, lon, lat, alt in zip(lines.ravel().tolist(), pixels.ravel().tolist(),
+                                                  np.ravel(tie_lons).tolist(), np.ravel(tie_lats).tolist(),
+                                                  np.ravel(tie_alts).tolist())]
+    for coordinates in (longitudes, latitudes):
+        coordinates.attrs = {"gcps": gcps, "crs": rasterio.crs.CRS.from_epsg(4326)}
+    return longitudes, latitudes
+
+
+def zero_doppler_geolocation(sat_positions, sat_velocities, slant_ranges, first_guess,
+                             semi_major_axis, semi_minor_axis, height=0.0):
+    """Locate points on the ellipsoid from their slant range and zero-Doppler satellite state.
+
+    Each point is on the sphere centered on the satellite with the slant range as radius, on the plane perpendicular
+    to the velocity of the satellite (zero Doppler), and on the ellipsoid inflated by *height*. This system is solved
+    with Newton iterations, starting from *first_guess*, which has to be on the side the radar is looking at.
+
+    Args:
+        sat_positions: array of shape (n, 3) of the positions of the satellite in earth-centered earth-fixed
+            coordinates, in meters.
+        sat_velocities: array of shape (n, 3) of the corresponding velocities of the satellite.
+        slant_ranges: array of the n distances between the satellite and the points, in meters.
+        first_guess: array of shape (n, 3) of approximate positions of the points.
+        semi_major_axis: semi major axis of the ellipsoid, in meters.
+        semi_minor_axis: semi minor axis of the ellipsoid, in meters.
+        height: height of the points above the ellipsoid, in meters.
+
+    Returns:
+        A tuple of the positions of the points in earth-centered earth-fixed coordinates as an array of shape
+        (n, 3), and of the incidence angles at these points in degrees.
+    """
+    points = np.array(first_guess, dtype=np.float64)
+    inverse_square_axes = 1 / np.array([semi_major_axis + height, semi_major_axis + height,
+                                        semi_minor_axis + height]) ** 2
+    for _ in range(50):
+        look_vectors = points - sat_positions
+        residuals = np.stack([np.sum(look_vectors ** 2, axis=1) - slant_ranges ** 2,
+                              np.sum(look_vectors * sat_velocities, axis=1),
+                              np.sum(points ** 2 * inverse_square_axes, axis=1) - 1], axis=1)
+        jacobian = np.stack([2 * look_vectors, sat_velocities, 2 * points * inverse_square_axes], axis=1)
+        steps = np.linalg.solve(jacobian, residuals[..., np.newaxis])[..., 0]
+        points -= steps
+        if np.abs(steps).max() < 1e-4:
+            break
+    else:
+        raise ValueError("The zero-Doppler geolocation did not converge.")
+
+    normals = points * inverse_square_axes
+    normals /= np.linalg.norm(normals, axis=1, keepdims=True)
+    to_satellite = sat_positions - points
+    to_satellite /= np.linalg.norm(to_satellite, axis=1, keepdims=True)
+    incidence_angles = np.rad2deg(np.arccos(np.sum(normals * to_satellite, axis=1)))
+    return points, incidence_angles
