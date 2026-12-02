@@ -346,10 +346,8 @@ def test_get_polarized_longitudes(sgli_pol_file):
 def _write_irs_file(filename, shape, bands, tie_interval):
     with h5py.File(filename, "w") as h5f:
         attrs = h5f.create_group("Global_attributes").attrs
-        start = dt.datetime.strptime(filename.name.split("_")[1][:12], "%Y%m%d%H%M")
-        end = start + dt.timedelta(minutes=4)
-        attrs["Scene_start_time"] = np.bytes_(start.strftime("%Y%m%d %H:%M:%S.%f"))
-        attrs["Scene_end_time"] = np.bytes_(end.strftime("%Y%m%d %H:%M:%S.%f"))
+        attrs["Scene_start_time"] = np.bytes_("20260928 01:25:25.007")
+        attrs["Scene_end_time"] = np.bytes_("20260928 01:29:04.995")
         images = h5f.create_group("Image_data")
         images.attrs["Number_of_lines"], images.attrs["Number_of_pixels"] = shape
         for name, counts, resolution in bands:
@@ -362,7 +360,7 @@ def _write_irs_file(filename, shape, bands, tie_interval):
         geometry = h5f.create_group("Geometry_data")
         y, x = np.mgrid[0:shape[0]+tie_interval-1:tie_interval, 0:shape[1]+tie_interval-1:tie_interval]
         # Express both product grids in 250 m pixel coordinates.
-        scale = 4 if "_IRSNL_" in filename.name else 1
+        scale = 1 if "_IRSNQ_" in filename.name else 4
         y, x = y * scale + (scale - 1) / 2, x * scale + (scale - 1) / 2
         for name, values in [("Latitude", 20 + 0.01 * y), ("Longitude", -40 + 0.01 * x)]:
             coord = geometry.create_dataset(name, data=values.astype(np.float32))
@@ -395,19 +393,24 @@ def test_mixed_resolution_irs(tmp_path, tie_interval):
     assert handler.get_dataset(geo_key, {"file_key": "Geometry_data/Latitude"}) is None
 
 
-def test_overlapping_irs_products(tmp_path):
-    """Prefer the 1 km product per granule and retain adjacent 250 m-only granules."""
+@pytest.mark.parametrize("coarse_product", ["L", "K"])
+@pytest.mark.parametrize("include_quarter_km", [False, True])
+def test_irs_product_priority(tmp_path, include_quarter_km, coarse_product):
+    """Prefer the finest SW3 grid and use the native 1 km product for SW4."""
     fine_file = tmp_path / "GC1SG1_202609280125Q06101_1BSG_IRSNQ_2014.h5"
-    coarse_file = tmp_path / fine_file.name.replace("IRSNQ", "IRSNL")
-    next_file = tmp_path / fine_file.name.replace("0125", "0130")
-    counts = np.arange(240, dtype=np.uint16).reshape(12, 20)
-    _write_irs_file(fine_file, (48, 80), [("SW04", counts, 1000)], 10)
-    _write_irs_file(coarse_file, counts.shape, [("SW04", counts + 1, 1000)], 1)
-    _write_irs_file(next_file, (48, 80), [("SW04", counts + 2, 1000)], 10)
+    coarse_file = tmp_path / fine_file.name.replace("IRSNQ", f"IRSN{coarse_product}")
+    coarse = np.arange(240, dtype=np.uint16).reshape(12, 20)
+    fine = np.arange(3840, dtype=np.uint16).reshape(48, 80)
+    _write_irs_file(coarse_file, coarse.shape, [("SW03", coarse, 1000), ("SW04", coarse + 1, 1000)], 1)
+    files = [str(coarse_file)]
+    if include_quarter_km:
+        _write_irs_file(fine_file, fine.shape, [("SW03", fine, 250), ("SW04", coarse + 2, 1000)], 10)
+        files.append(str(fine_file))
 
-    scene = Scene(filenames=[str(next_file), str(fine_file), str(coarse_file)], reader="sgli_l1b")
-    scene.load(["SW4"], resolution=1000, calibration="radiance")
-    expected = np.concatenate((counts + 1, counts + 2))
-    np.testing.assert_array_equal(scene["SW4"], expected)
-    assert scene["SW4"].attrs["area"].shape == expected.shape
-    assert scene["SW4"].attrs["end_time"] == dt.datetime(2026, 9, 28, 1, 34)
+    scene = Scene(filenames=files, reader="sgli_l1b")
+    scene.load(["SW3", "SW4"], calibration="radiance")
+    expected_sw3 = fine if include_quarter_km else coarse
+    np.testing.assert_array_equal(scene["SW3"], expected_sw3)
+    np.testing.assert_array_equal(scene["SW4"], coarse + 1)
+    assert scene["SW3"].attrs["area"].shape == expected_sw3.shape
+    assert scene["SW4"].attrs["area"].shape == coarse.shape

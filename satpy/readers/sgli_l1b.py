@@ -29,7 +29,6 @@ from dask.array.core import normalize_chunks
 
 # from satpy import CHUNK_SIZE
 from satpy.readers.core.file_handlers import BaseFileHandler
-from satpy.readers.core.yaml_reader import FileYAMLReader
 
 logger = logging.getLogger(__name__)
 
@@ -42,34 +41,14 @@ polarization_keys = {0: "0",
                      60: "60"}
 
 
-class SGLIYAMLReader(FileYAMLReader):
-    """Read native and resampled SGLI granules."""
-
-    def _get_file_handlers(self, dsid):
-        handlers = super()._get_file_handlers(dsid)
-        if not handlers:
-            return handlers
-        if dsid["resolution"] != 1000 or handlers[0].filetype_info["file_type"] != "gcom-c_l1b_ir":
-            return handlers
-        # A 250 m granule and its 1 km counterpart can both provide the same
-        # SWIR bands. Keep the original 1 km file selection for overlapping scenes.
-        native = {h.granule_key for h in handlers if h.resolution == 1000}
-        return [h for h in handlers if h.resolution == 1000 or h.granule_key not in native]
-
-
 class HDF5SGLI(BaseFileHandler):
     """File handler for the SGLI l1b data."""
 
     def __init__(self, filename, filename_info, filetype_info):
         """Initialize the filehandler."""
         super().__init__(filename, filename_info, filetype_info)
-        self.resolution = resolutions[self.filename_info["resolution"]]
+        self.resolution = filetype_info.get("nominal_resolution") or resolutions[self.filename_info["resolution"]]
         self.h5file = h5py.File(self.filename, "r")
-
-    @property
-    def granule_key(self):
-        """Identify the same observation across products with different resolutions."""
-        return tuple(self.filename_info[key] for key in ("start_time", "second", "path", "scene", "mode"))
 
     @property
     def start_time(self):
