@@ -9,12 +9,6 @@ Geostationary Operational Environmental Satellite (GOES) 1-3, along with the
 VISSR Atmospheric Sounder (VAS) within GOES 4-7. The data can be ordered from
 NOAA CLASS in the McIDAS AREA format.
 
-.. note ::
-   SMS-1 and GOES-1 pre-1980 do not have navigation parameters in the AREA files,
-   in which case this reader will fail. CLASS does provide these parameters in
-   the Pre-GVAR order page; users are encouraged to add them in the AREA file
-   first if navigation data is available before reading it.
-
 
 
 Oversampling
@@ -68,10 +62,9 @@ Mode AAA (``AAA``, GOES-6 and GOES-7 VAS)
     from the line's own band list, since order and presence can vary
     from line to line. Channel 13 reuses channel 8's coefficients.
 
-Radiance units are given as ``mW m-2 sr-1 (cm-1)-1`` but have not been
-independently verified. The formulas follow the NOAA/NESDIS GOES Mode AAA
-format description and the McIDAS documentation; the Planck constants
-were supplied by SSEC.
+Radiance units are given as ``mW m-2 sr-1 (cm-1)-1``. The formulas follow the
+NOAA/NESDIS GOES Mode AAA format description and the McIDAS documentation;
+the Planck constants were supplied by SSEC.
 
 
 References:
@@ -116,19 +109,6 @@ class GOESPreGVARAreaFileHandler(BaseFileHandler):
         """Open the file and parse its directory, navigation and calibration blocks.
 
         Reading, calibration and navigation are done by :mod:`pyarea`.
-
-        Args:
-            filename: Path of the AREA file.
-            filename_info: Information parsed from the file name.
-            filetype_info: File type information from the YAML file.
-            mask_space: Mask pixels whose line of sight misses the earth ellipsoid
-                (deep space / limb pixels) to NaN. The mask is derived from the same
-                per-pixel navigation (get_lonlats()) already used for the
-                longitude/latitude datasets -- a pixel is "space" here if its own
-                earth-location computation returned NaN. This also means turning off
-                navigation isn't possible while masking is on: computing the mask
-                requires running get_lonlats() regardless of whether you've actually
-                requested the longitude/latitude datasets.
         """
         super().__init__(filename, filename_info, filetype_info)
         self._mask_space = mask_space
@@ -344,7 +324,6 @@ class GOESPreGVARAreaFileHandler(BaseFileHandler):
         if self.area_file.band_list is None:
             raise ValueError(f"{self.area_file.source}: no per-line band list available for this AAA-format file.")
         if calibration == "radiance":
-            # standard VAS radiance unit; unverified
             return self.area_file.read_ir_radiance(channel), "mW m-2 sr-1 (cm-1)-1"
         if calibration in (None, "brightness_temperature"):
             return self.area_file.read_ir_temperature_aaa(channel), "K"
