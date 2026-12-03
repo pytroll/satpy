@@ -236,8 +236,8 @@ default_id_keys_config = {"name": {
                           "calibration": {
                               "enum": [
                                   "reflectance",
-                                  "unnormalized_reflectance",
                                   "brightness_temperature",
+                                  "unnormalized_reflectance",
                                   "radiance",
                                   "radiance_wavenumber",
                                   "counts"
@@ -632,8 +632,8 @@ class DataQuery:
            Otherwise, the modifiers are ignored.
         3. Highest calibration if `calibration` is `None` in `key`.
            Calibration priority is the order of the calibration list defined as
-           reflectance, brightness temperature, radiance counts if not overridden in the
-           reader configuration.
+           reflectance, brightness temperature, unnormalized reflectance, radiance,
+           radiance wavenumber, and counts if not overridden in the reader configuration.
         4. Best resolution (smallest number) if `resolution` is `None`
            in `key`. Otherwise, the resolution is ignored.
 
