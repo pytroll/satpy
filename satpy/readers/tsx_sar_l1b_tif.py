@@ -50,15 +50,20 @@ from functools import cached_property
 
 import dask.array as da
 import numpy as np
-import rioxarray
 import xarray as xr
 from pyproj import Transformer
 from pyresample.geometry import AreaDefinition
 from scipy.interpolate import CubicHermiteSpline
 
 from satpy.readers.core.file_handlers import BaseFileHandler
-from satpy.readers.core.remote import open_file_or_filename
-from satpy.readers.core.sar import read_xml, zero_doppler_incidence_angles
+from satpy.readers.core.sar import (
+    convert_to_decibels,
+    get_calibration_and_quantity,
+    open_geotiff,
+    read_xml,
+    set_resolution_and_available_polarizations,
+    zero_doppler_incidence_angles,
+)
 from satpy.utils import get_chunk_size_limit
 
 PLATFORM_NAMES = {"TSX-1": "TerraSAR-X", "TDX-1": "TanDEM-X", "PAZ-1": "PAZ"}
@@ -152,12 +157,7 @@ class SARTSXProductFileHandler(BaseFileHandler):
 
     def available_datasets(self, configured_datasets=None):
         """Set the resolution of the datasets and make only the polarizations of the product available."""
-        for is_avail, ds_info in (configured_datasets or []):
-            if is_avail is not None:
-                yield is_avail, ds_info
-                continue
-            ds_info = {**ds_info, "resolution": self.resolution}
-            yield ds_info.get("polarization") in [None, *self.polarizations], ds_info
+        return set_resolution_and_available_polarizations(configured_datasets, self.resolution, self.polarizations)
 
 
 class SARTSXMeasurementFileHandler(BaseFileHandler):
@@ -182,9 +182,7 @@ class SARTSXMeasurementFileHandler(BaseFileHandler):
     @cached_property
     def _image(self):
         """Get the (lazy) image, with its georeferencing."""
-        y_chunks, x_chunks = self._product_fh.chunks
-        return rioxarray.open_rasterio(open_file_or_filename(self.filename, mode="rb"),
-                                       chunks={"band": 1, "y": y_chunks, "x": x_chunks})
+        return open_geotiff(self.filename, self._product_fh.chunks)
 
     @cached_property
     def _area(self):
@@ -203,16 +201,14 @@ class SARTSXMeasurementFileHandler(BaseFileHandler):
         """Get the calibrated data."""
         if self.polarization != dataid["polarization"]:
             return None
-        calibration = dataid["calibration"]
-        calibration = getattr(calibration, "name", calibration)
-        quantity = dataid.get("quantity")
-        to_db = getattr(quantity, "name", quantity) == "dB"
+        calibration, quantity = get_calibration_and_quantity(dataid)
+        to_db = quantity == "dB"
         angle_factors = None
         if calibration != "beta_nought":
             rows, columns, angles = self._product_fh.get_incidence_angles(self._area)
             angles = np.deg2rad(angles)
             angle_factors = (rows, columns, np.sin(angles) if calibration == "sigma_nought" else np.tan(angles))
-        data = da.map_blocks(_calibrate, self._image.data[0], dtype=np.float32, meta=np.array((), dtype=np.float32),
+        data = da.map_blocks(_calibrate, self._image.data, dtype=np.float32, meta=np.array((), dtype=np.float32),
                              calibration_factor=self._product_fh.get_calibration_factor(self.polarization),
                              angle_factors=angle_factors, to_db=to_db)
         attrs = {**ds_info, "units": "dB" if to_db else "1", "platform_name": self._product_fh.platform_name,
@@ -235,8 +231,7 @@ def _calibrate(digital_numbers, calibration_factor, angle_factors, to_db, block_
         (first_row, end_row), (first_column, end_column) = block_info[0]["array-location"]
         data *= _interpolate(*angle_factors, np.arange(first_row, end_row), np.arange(first_column, end_column))
     if to_db:
-        np.log10(data, out=data)
-        data *= np.float32(10)
+        convert_to_decibels(data)
     return data
 
 

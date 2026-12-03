@@ -50,12 +50,17 @@ from functools import cached_property
 
 import dask.array as da
 import numpy as np
-import rioxarray
 import xarray as xr
 
 from satpy.readers.core.file_handlers import BaseFileHandler
-from satpy.readers.core.remote import open_file_or_filename
-from satpy.readers.core.sar import read_xml, tie_points_to_lonlats
+from satpy.readers.core.sar import (
+    convert_to_decibels,
+    get_calibration_and_quantity,
+    open_geotiff,
+    read_xml,
+    set_resolution_and_available_polarizations,
+    tie_points_to_lonlats,
+)
 from satpy.utils import get_chunk_size_limit
 
 
@@ -165,12 +170,7 @@ class SARRS02ProductFileHandler(BaseFileHandler):
 
     def available_datasets(self, configured_datasets=None):
         """Set the resolution of the datasets and make only the polarizations of the product available."""
-        for is_avail, ds_info in (configured_datasets or []):
-            if is_avail is not None:
-                yield is_avail, ds_info
-                continue
-            ds_info = {**ds_info, "resolution": self.resolution}
-            yield ds_info.get("polarization") in [None, *self.polarizations], ds_info
+        return set_resolution_and_available_polarizations(configured_datasets, self.resolution, self.polarizations)
 
 
 class SARRS02CalibrationFileHandler(BaseFileHandler):
@@ -231,20 +231,15 @@ class SARRS02MeasurementFileHandler(BaseFileHandler):
     @cached_property
     def _digital_numbers(self):
         """Get the (lazy) digital numbers of the image."""
-        y_chunks, x_chunks = self._product_fh.chunks
-        data = rioxarray.open_rasterio(open_file_or_filename(self.filename, mode="rb"),
-                                       chunks={"band": 1, "y": y_chunks, "x": x_chunks})
-        return data.data[0]
+        return open_geotiff(self.filename, self._product_fh.chunks).data
 
     def get_dataset(self, dataid, ds_info):
         """Get the calibrated and denoised data."""
         if self.polarization != dataid["polarization"]:
             return None
-        calibration = dataid["calibration"]
-        calibration = getattr(calibration, "name", calibration)
+        calibration, quantity = get_calibration_and_quantity(dataid)
         calibration_fh = self._calibration_fhs[calibration]
-        quantity = dataid.get("quantity")
-        to_db = getattr(quantity, "name", quantity) == "dB"
+        to_db = quantity == "dB"
         digital_numbers = self._digital_numbers
         x_chunks = (digital_numbers.chunks[1],)
         gains = da.from_array(calibration_fh.gains, chunks=x_chunks)
@@ -271,7 +266,5 @@ def _calibrate_and_denoise(digital_numbers, gains, noise, offset, to_db):
     data -= noise
     np.maximum(data, 0, out=data)
     if to_db:
-        with np.errstate(divide="ignore"):
-            np.log10(data, out=data)
-        data *= np.float32(10)
+        convert_to_decibels(data)
     return data

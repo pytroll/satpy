@@ -45,18 +45,22 @@ https://sar.iceye.com/latest/productFormats/metadata/
 
 import datetime as dt
 import json
-import os
 from functools import cached_property
 
 import dask.array as da
 import numpy as np
 import rasterio
-import rioxarray
 import xarray as xr
 
 from satpy.readers.core.file_handlers import BaseFileHandler
 from satpy.readers.core.remote import open_file_or_filename
-from satpy.readers.core.sar import tie_points_to_lonlats
+from satpy.readers.core.sar import (
+    convert_to_decibels,
+    get_calibration_and_quantity,
+    open_geotiff,
+    set_resolution_and_available_polarizations,
+    tie_points_to_lonlats,
+)
 from satpy.utils import get_chunk_size_limit
 
 
@@ -103,15 +107,8 @@ class SARICEYEFileHandler(BaseFileHandler):
 
     @cached_property
     def _image(self):
-        """Get the (lazy) image.
-
-        Local files are read without lock, as the blocks are then decompressed in parallel.
-        """
-        file_or_filename = open_file_or_filename(self.filename, mode="rb")
-        lock = False if isinstance(file_or_filename, (str, os.PathLike)) else None
-        y_chunks, x_chunks = self.chunks
-        data = rioxarray.open_rasterio(file_or_filename, chunks={"band": 1, "y": y_chunks, "x": x_chunks}, lock=lock)
-        return data.data[0]
+        """Get the (lazy) image."""
+        return open_geotiff(self.filename, self.chunks).data
 
     @cached_property
     def _range_axis(self):
@@ -162,12 +159,11 @@ class SARICEYEFileHandler(BaseFileHandler):
             data.attrs = {**ds_info, **data.attrs, "platform_name": self.platform_name}
             return data
 
-        calibration = dataid["calibration"]
-        quantity = dataid.get("quantity")
-        to_db = getattr(quantity, "name", quantity) == "dB"
+        calibration, quantity = get_calibration_and_quantity(dataid)
+        to_db = quantity == "dB"
         image = self._image
         exponent, scale = self._get_power_exponent()
-        factors = self._get_calibration_factors(getattr(calibration, "name", calibration)) / np.float32(scale ** 2)
+        factors = self._get_calibration_factors(calibration) / np.float32(scale ** 2)
         range_index = "yx"[self._range_axis]
         factors = da.from_array(factors, chunks=(image.chunks[self._range_axis],))
         data = da.blockwise(_calibrate, "yx", image, "yx", factors, range_index, exponent=exponent,
@@ -178,12 +174,7 @@ class SARICEYEFileHandler(BaseFileHandler):
 
     def available_datasets(self, configured_datasets=None):
         """Set the resolution of the datasets and make only the polarization of the product available."""
-        for is_avail, ds_info in (configured_datasets or []):
-            if is_avail is not None:
-                yield is_avail, ds_info
-                continue
-            ds_info = {**ds_info, "resolution": self.resolution}
-            yield ds_info.get("polarization") == self.polarization, ds_info
+        return set_resolution_and_available_polarizations(configured_datasets, self.resolution, [self.polarization])
 
 
 def _calibrate(image, factors, exponent, range_axis, to_db):
@@ -200,6 +191,5 @@ def _calibrate(image, factors, exponent, range_axis, to_db):
         np.power(data, np.float32(exponent), out=data)
     data *= factors[:, np.newaxis] if range_axis == 0 else factors
     if to_db:
-        np.log10(data, out=data)
-        data *= np.float32(10)
+        convert_to_decibels(data)
     return data

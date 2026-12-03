@@ -53,7 +53,13 @@ from scipy.interpolate import CubicHermiteSpline, CubicSpline
 
 from satpy.readers.core.file_handlers import BaseFileHandler
 from satpy.readers.core.remote import open_file_or_filename
-from satpy.readers.core.sar import tie_points_to_lonlats, zero_doppler_geolocation
+from satpy.readers.core.sar import (
+    convert_to_decibels,
+    get_calibration_and_quantity,
+    set_resolution_and_available_polarizations,
+    tie_points_to_lonlats,
+    zero_doppler_geolocation,
+)
 from satpy.utils import get_chunk_size_limit
 
 PLATFORM_NAMES = {"SSAR1": "CSG-1", "SSAR2": "CSG-2", "SSAR3": "CSG-3", "SSAR4": "CSG-4"}
@@ -205,11 +211,10 @@ class SARCSGFileHandler(BaseFileHandler):
         image_scale = _decode(self._h5_file.attrs["Image Scale"])
         if image_scale not in ["LINEAR", "POWER"]:
             raise NotImplementedError(f"Cannot read images in {image_scale} scale.")
-        calibration = dataid["calibration"]
-        quantity = dataid.get("quantity")
-        to_db = getattr(quantity, "name", quantity) == "dB"
+        calibration, quantity = get_calibration_and_quantity(dataid)
+        to_db = quantity == "dB"
         image = da.from_array(self._image, chunks=self.chunks)
-        factors = da.from_array(self._get_calibration_factors(getattr(calibration, "name", calibration)),
+        factors = da.from_array(self._get_calibration_factors(calibration),
                                 chunks=(image.chunks[1],))
         data = da.blockwise(_calibrate, "yx", image, "yx", factors, "x",
                             invalid_value=self._h5_file.attrs["Invalid Value"], is_amplitude=image_scale == "LINEAR",
@@ -220,12 +225,7 @@ class SARCSGFileHandler(BaseFileHandler):
 
     def available_datasets(self, configured_datasets=None):
         """Set the resolution of the datasets and make only the polarization of the product available."""
-        for is_avail, ds_info in (configured_datasets or []):
-            if is_avail is not None:
-                yield is_avail, ds_info
-                continue
-            ds_info = {**ds_info, "resolution": self.resolution}
-            yield ds_info.get("polarization") == self.polarization, ds_info
+        return set_resolution_and_available_polarizations(configured_datasets, self.resolution, [self.polarization])
 
 
 def _calibrate(image, factors, invalid_value, is_amplitude, to_db):
@@ -239,7 +239,5 @@ def _calibrate(image, factors, invalid_value, is_amplitude, to_db):
         np.square(data, out=data)
     data *= factors
     if to_db:
-        with np.errstate(divide="ignore"):
-            np.log10(data, out=data)
-        data *= np.float32(10)
+        convert_to_decibels(data)
     return data

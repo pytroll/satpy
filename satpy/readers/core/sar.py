@@ -15,11 +15,13 @@
 # satpy.  If not, see <http://www.gnu.org/licenses/>.
 """Utilities shared by the SAR readers."""
 
+import os
 from contextlib import suppress
 
 import defusedxml.ElementTree as ElementTree
 import numpy as np
 import rasterio
+import rioxarray
 import xarray as xr
 from geotiepoints.geointerpolator import lonlat2xyz, xyz2lonlat
 from geotiepoints.interpolator import MultipleSplineInterpolator
@@ -38,6 +40,53 @@ def read_xml(filename):
     for element in root.iter():
         element.tag = element.tag.rpartition("}")[2]
     return root
+
+
+def open_geotiff(filename, chunks):
+    """Open the first band of a GeoTIFF file as a (lazy) 2d data array with its georeferencing.
+
+    Local files are read without lock, such that the blocks of the file can be read and decompressed in parallel.
+    This is not possible with file objects, eg from an archive or a remote location, as these are shared between the
+    threads.
+
+    Args:
+        filename: the path or :class:`~satpy.readers.core.remote.FSFile` of the file to open.
+        chunks: the (y, x) chunks to use.
+    """
+    file_or_filename = open_file_or_filename(filename, mode="rb")
+    lock = False if isinstance(file_or_filename, (str, os.PathLike)) else None
+    y_chunks, x_chunks = chunks
+    return rioxarray.open_rasterio(file_or_filename, chunks={"band": 1, "y": y_chunks, "x": x_chunks},
+                                   lock=lock).isel(band=0, drop=True)
+
+
+def get_calibration_and_quantity(dataid):
+    """Get the names of the calibration and of the quantity requested in a data id."""
+    calibration = dataid["calibration"]
+    quantity = dataid.get("quantity")
+    return getattr(calibration, "name", calibration), getattr(quantity, "name", quantity)
+
+
+def convert_to_decibels(data):
+    """Convert an array to decibels, in place."""
+    with np.errstate(divide="ignore"):
+        np.log10(data, out=data)
+    data *= data.dtype.type(10)
+    return data
+
+
+def set_resolution_and_available_polarizations(configured_datasets, resolution, polarizations):
+    """Set the resolution of the datasets of a file handler and make only its polarizations available.
+
+    This is to be used as the ``available_datasets`` method of file handlers for which the resolution of the data
+    is known only when the file is read.
+    """
+    for is_avail, ds_info in (configured_datasets or []):
+        if is_avail is not None:
+            yield is_avail, ds_info
+            continue
+        ds_info = {**ds_info, "resolution": resolution}
+        yield ds_info.get("polarization") in [None, *polarizations], ds_info
 
 
 def change_quantity(data, quantity):
