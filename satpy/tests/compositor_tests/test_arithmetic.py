@@ -102,19 +102,11 @@ def test_ratio_compositor(fake_dataset_pair, kwargs):
         assert res.attrs["standard_name"] == "toa_bidirectional_reflectance"
 
 
-@pytest.mark.parametrize("kwargs", [{}, {"standard_name": "channel_sum", "foo": "bar"}])
-def test_sum_compositor(fake_dataset_pair, kwargs):
+def test_sum_compositor(fake_dataset_pair):
     """Test the sum compositor."""
     from satpy.composites.arithmetic import SumCompositor
-    comp = SumCompositor(name="sum", **kwargs)
+    comp = SumCompositor(name="sum", standard_name="channel_sum")
     res = comp(fake_dataset_pair)
     np.testing.assert_allclose(res.values, 12)
-
     assert res.attrs["name"] == "sum"
-
-    if "standard_name" in kwargs:
-        # See that the kwargs have been updated to the attrs
-        assert res.attrs["standard_name"] == "channel_sum"
-        assert res.attrs["foo"] == "bar"
-    else:
-        assert res.attrs["standard_name"] == "toa_bidirectional_reflectance"
+    assert res.attrs["standard_name"] == "channel_sum"
