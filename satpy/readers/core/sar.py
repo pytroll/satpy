@@ -18,6 +18,7 @@
 import os
 from contextlib import suppress
 
+import dask.array as da
 import defusedxml.ElementTree as ElementTree
 import numpy as np
 import rasterio
@@ -27,6 +28,7 @@ from geotiepoints.geointerpolator import lonlat2xyz, xyz2lonlat
 from geotiepoints.interpolator import MultipleSplineInterpolator
 
 from satpy.readers.core.remote import open_file_or_filename
+from satpy.utils import get_chunk_size_limit
 
 
 def read_xml(filename):
@@ -42,7 +44,15 @@ def read_xml(filename):
     return root
 
 
-def open_geotiff(filename, chunks):
+def block_aligned_chunks(shape, block_shape):
+    """Get the chunks to use for an image of a given shape, aligned with the blocks of its file."""
+    previous_chunks = tuple(da.core.normalize_chunks(block_size, shape=(size,))[0]
+                            for block_size, size in zip(block_shape, shape))
+    return da.core.normalize_chunks("auto", shape=shape, dtype=np.float32, limit=get_chunk_size_limit(np.float32),
+                                    previous_chunks=previous_chunks)
+
+
+def open_geotiff(filename, chunks=None):
     """Open the first band of a GeoTIFF file as a (lazy) 2d data array with its georeferencing.
 
     Local files are read without lock, such that the blocks of the file can be read and decompressed in parallel.
@@ -51,8 +61,13 @@ def open_geotiff(filename, chunks):
 
     Args:
         filename: the path or :class:`~satpy.readers.core.remote.FSFile` of the file to open.
-        chunks: the (y, x) chunks to use.
+        chunks: the (y, x) chunks to use. By default, chunks aligned with the blocks of the file are used.
     """
+    if chunks is None:
+        image = rioxarray.open_rasterio(open_file_or_filename(filename, mode="rb"))
+        block_shape = (image.encoding["preferred_chunks"]["y"], image.encoding["preferred_chunks"]["x"])
+        chunks = block_aligned_chunks(image.shape[1:], block_shape)
+        image.close()
     file_or_filename = open_file_or_filename(filename, mode="rb")
     lock = False if isinstance(file_or_filename, (str, os.PathLike)) else None
     y_chunks, x_chunks = chunks
@@ -87,17 +102,6 @@ def set_resolution_and_available_polarizations(configured_datasets, resolution, 
             continue
         ds_info = {**ds_info, "resolution": resolution}
         yield ds_info.get("polarization") in [None, *polarizations], ds_info
-
-
-def change_quantity(data, quantity):
-    """Change quantity to dB if needed."""
-    if quantity == "dB":
-        data.data = 10 * np.log10(data.data)
-        data.attrs["units"] = "dB"
-    else:
-        data.attrs["units"] = "1"
-
-    return data
 
 
 def interpolate_tie_points(tie_points, tie_lons, tie_lats, tie_alts, fine_points, chunks):

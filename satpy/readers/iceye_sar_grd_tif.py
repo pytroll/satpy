@@ -55,13 +55,13 @@ import xarray as xr
 from satpy.readers.core.file_handlers import BaseFileHandler
 from satpy.readers.core.remote import open_file_or_filename
 from satpy.readers.core.sar import (
+    block_aligned_chunks,
     convert_to_decibels,
     get_calibration_and_quantity,
     open_geotiff,
     set_resolution_and_available_polarizations,
     tie_points_to_lonlats,
 )
-from satpy.utils import get_chunk_size_limit
 
 
 def _parse_time(time_string):
@@ -100,10 +100,7 @@ class SARICEYEFileHandler(BaseFileHandler):
     @cached_property
     def chunks(self):
         """Chunks to use for the full resolution arrays, aligned with the blocks of the file."""
-        previous_chunks = tuple(da.core.normalize_chunks(block_size, shape=(size,))[0]
-                                for block_size, size in zip(self._block_shape, self.shape))
-        return da.core.normalize_chunks("auto", shape=self.shape, dtype=np.float32,
-                                        limit=get_chunk_size_limit(np.float32), previous_chunks=previous_chunks)
+        return block_aligned_chunks(self.shape, self._block_shape)
 
     @cached_property
     def _image(self):
