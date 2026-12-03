@@ -45,7 +45,7 @@ https://sar.iceye.com/latest/productFormats/metadata/
 
 import datetime as dt
 import json
-from functools import cached_property
+from functools import cached_property, partial
 
 import dask.array as da
 import numpy as np
@@ -57,6 +57,7 @@ from satpy.readers.core.remote import open_file_or_filename
 from satpy.readers.core.sar import (
     block_aligned_chunks,
     convert_to_decibels,
+    digital_numbers_to_intensity,
     get_calibration_and_quantity,
     open_geotiff,
     set_resolution_and_available_polarizations,
@@ -123,9 +124,9 @@ class SARICEYEFileHandler(BaseFileHandler):
         grid_shape = (lines.size, pixels.size)
         if lines.size * pixels.size != len(tie_points):
             raise ValueError("The ground control points are not on a regular grid.")
-        longitudes, latitudes = tie_points_to_lonlats((lines, pixels), tie_points[:, 2].reshape(grid_shape),
-                                                      tie_points[:, 3].reshape(grid_shape),
-                                                      tie_points[:, 4].reshape(grid_shape), self.shape, self.chunks)
+        longitudes, latitudes = tie_points_to_lonlats(
+            (lines, pixels), tuple(tie_points[:, index].reshape(grid_shape) for index in (2, 3, 4)),
+            self.shape, self.chunks)
         return {"longitude": longitudes, "latitude": latitudes}
 
     def _get_calibration_factors(self, calibration):
@@ -161,10 +162,12 @@ class SARICEYEFileHandler(BaseFileHandler):
         image = self._image
         exponent, scale = self._get_power_exponent()
         factors = self._get_calibration_factors(calibration) / np.float32(scale ** 2)
-        range_index = "yx"[self._range_axis]
+        # the factors are along the range: make them 2d, such that they are multiplied along the right axis
         factors = da.from_array(factors, chunks=(image.chunks[self._range_axis],))
-        data = da.blockwise(_calibrate, "yx", image, "yx", factors, range_index, exponent=exponent,
-                            range_axis=self._range_axis, to_db=to_db, dtype=np.float32)
+        factors = factors[:, np.newaxis] if self._range_axis == 0 else factors[np.newaxis, :]
+        data = da.blockwise(_calibrate, "yx", image, "yx", factors, "yx",
+                            to_intensity=partial(digital_numbers_to_intensity, exponent=exponent), to_db=to_db,
+                            dtype=np.float32)
         attrs = {**ds_info, "units": "dB" if to_db else "1", "platform_name": self.platform_name,
                  "orbit_direction": self.orbit_direction}
         return xr.DataArray(data, dims=("y", "x"), attrs=attrs)
@@ -174,19 +177,14 @@ class SARICEYEFileHandler(BaseFileHandler):
         return set_resolution_and_available_polarizations(configured_datasets, self.resolution, [self.polarization])
 
 
-def _calibrate(image, factors, exponent, range_axis, to_db):
+def _calibrate(image, factors, to_intensity, to_db):
     """Calibrate a block of the image.
 
-    The image is the amplitude of the signal, possibly mapped with a power function, so it is raised to *exponent* to
-    get the intensity. The pixels without data (0) are set to nan.
+    The image is the amplitude of the signal, possibly mapped with a power function, which *to_intensity* converts to
+    intensity with the pixels without data (0) set to nan.
     """
-    data = image.astype(np.float32)
-    data[image == 0] = np.nan
-    if exponent == 2:
-        np.square(data, out=data)
-    else:
-        np.power(data, np.float32(exponent), out=data)
-    data *= factors[:, np.newaxis] if range_axis == 0 else factors
+    data = to_intensity(image)
+    data *= factors
     if to_db:
         convert_to_decibels(data)
     return data

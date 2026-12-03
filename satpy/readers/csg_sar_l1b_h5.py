@@ -42,7 +42,7 @@ https://www.asi.it/wp-content/uploads/2021/03/CSG-Mission-and-Products-Descripti
 """
 
 import datetime as dt
-from functools import cached_property
+from functools import cached_property, partial
 
 import dask.array as da
 import h5py
@@ -55,6 +55,7 @@ from satpy.readers.core.file_handlers import BaseFileHandler
 from satpy.readers.core.remote import open_file_or_filename
 from satpy.readers.core.sar import (
     convert_to_decibels,
+    digital_numbers_to_intensity,
     get_calibration_and_quantity,
     set_resolution_and_available_polarizations,
     tie_points_to_lonlats,
@@ -150,9 +151,9 @@ class SARCSGFileHandler(BaseFileHandler):
 
         geodetic_to_ecef = Transformer.from_crs("EPSG:4979", "EPSG:4978", always_xy=True)
         points, incidence_angles = zero_doppler_geolocation(
-            orbit(times), orbit.derivative()(times), slant_ranges,
+            (orbit(times), orbit.derivative()(times)), slant_ranges,
             self._interpolate_corners(line_grid, pixel_grid, geodetic_to_ecef),
-            root_attrs["Ellipsoid Semimajor Axis"], root_attrs["Ellipsoid Semiminor Axis"])
+            (root_attrs["Ellipsoid Semimajor Axis"], root_attrs["Ellipsoid Semiminor Axis"]))
         lons, lats, _ = geodetic_to_ecef.transform(*points.T, direction="INVERSE")
         grid_shape = (lines.size, pixels.size)
         return lines, pixels, lons.reshape(grid_shape), lats.reshape(grid_shape), incidence_angles.reshape(grid_shape)
@@ -173,7 +174,7 @@ class SARCSGFileHandler(BaseFileHandler):
     def _lonlats(self):
         """Interpolate the tie points to the full resolution longitudes and latitudes (lazily)."""
         lines, pixels, lons, lats, _ = self._tie_points
-        longitudes, latitudes = tie_points_to_lonlats((lines, pixels), lons, lats, np.zeros_like(lons),
+        longitudes, latitudes = tie_points_to_lonlats((lines, pixels), (lons, lats, np.zeros_like(lons)),
                                                       self.shape, self.chunks)
         return {"longitude": longitudes, "latitude": latitudes}
 
@@ -216,9 +217,10 @@ class SARCSGFileHandler(BaseFileHandler):
         image = da.from_array(self._image, chunks=self.chunks)
         factors = da.from_array(self._get_calibration_factors(calibration),
                                 chunks=(image.chunks[1],))
-        data = da.blockwise(_calibrate, "yx", image, "yx", factors, "x",
-                            invalid_value=self._h5_file.attrs["Invalid Value"], is_amplitude=image_scale == "LINEAR",
-                            to_db=to_db, dtype=np.float32)
+        to_intensity = partial(digital_numbers_to_intensity, invalid_value=self._h5_file.attrs["Invalid Value"],
+                               exponent=2 if image_scale == "LINEAR" else 1)
+        data = da.blockwise(_calibrate, "yx", image, "yx", factors, "x", to_intensity=to_intensity, to_db=to_db,
+                            dtype=np.float32)
         attrs = {**ds_info, "units": "dB" if to_db else "1", "platform_name": self.platform_name,
                  "orbit_direction": self.orbit_direction}
         return xr.DataArray(data, dims=("y", "x"), attrs=attrs)
@@ -228,15 +230,13 @@ class SARCSGFileHandler(BaseFileHandler):
         return set_resolution_and_available_polarizations(configured_datasets, self.resolution, [self.polarization])
 
 
-def _calibrate(image, factors, invalid_value, is_amplitude, to_db):
+def _calibrate(image, factors, to_intensity, to_db):
     """Calibrate a block of the image.
 
-    The image is the amplitude of the signal, or its power. The invalid pixels are set to nan.
+    The image is the amplitude of the signal, or its power, which *to_intensity* converts to intensity with the
+    invalid pixels set to nan.
     """
-    data = image.astype(np.float32)
-    data[image == invalid_value] = np.nan
-    if is_amplitude:
-        np.square(data, out=data)
+    data = to_intensity(image)
     data *= factors
     if to_db:
         convert_to_decibels(data)

@@ -82,6 +82,21 @@ def get_calibration_and_quantity(dataid):
     return getattr(calibration, "name", calibration), getattr(quantity, "name", quantity)
 
 
+def digital_numbers_to_intensity(digital_numbers, invalid_value=0, exponent=2):
+    """Convert digital numbers to (uncalibrated) intensity as 32 bits floats, with the invalid pixels set to nan.
+
+    The digital numbers are raised to *exponent*: 2 when they are the amplitude of the signal, 1 when they are
+    already its power.
+    """
+    data = digital_numbers.astype(np.float32)
+    data[digital_numbers == invalid_value] = np.nan
+    if exponent == 2:
+        np.square(data, out=data)
+    elif exponent != 1:
+        np.power(data, np.float32(exponent), out=data)
+    return data
+
+
 def convert_to_decibels(data):
     """Convert an array to decibels, in place."""
     with np.errstate(divide="ignore"):
@@ -104,22 +119,21 @@ def set_resolution_and_available_polarizations(configured_datasets, resolution, 
         yield ds_info.get("polarization") in [None, *polarizations], ds_info
 
 
-def interpolate_tie_points(tie_points, tie_lons, tie_lats, tie_alts, fine_points, chunks):
+def interpolate_tie_points(tie_points, tie_coordinates, fine_points, chunks):
     """Interpolate a regular grid of geolocation tie points to the full image.
 
     The interpolation is done lazily with 2d splines of order 2, in cartesian coordinates.
 
     Args:
         tie_points: tuple of the 1d line and pixel coordinates of the tie points grid.
-        tie_lons: 2d array of the longitudes of the tie points.
-        tie_lats: 2d array of the latitudes of the tie points.
-        tie_alts: 2d array of the altitudes of the tie points.
+        tie_coordinates: tuple of the 2d arrays of the longitudes, latitudes and altitudes of the tie points.
         fine_points: tuple of the 1d line and pixel coordinates to interpolate to.
         chunks: the chunks of the resulting arrays.
 
     Returns:
         A tuple of the longitudes, latitudes and altitudes as DataArrays.
     """
+    tie_lons, tie_lats, tie_alts = tie_coordinates
     x, y, z = lonlat2xyz(tie_lons, tie_lats)
     interpolator = MultipleSplineInterpolator(tie_points, x, y, z, tie_alts, kx=2, ky=2)
     hx, hy, hz, altitudes = interpolator.interpolate(fine_points, chunks=chunks)
@@ -130,7 +144,7 @@ def interpolate_tie_points(tie_points, tie_lons, tie_lats, tie_alts, fine_points
             xr.DataArray(altitudes, dims=["y", "x"]))
 
 
-def tie_points_to_lonlats(tie_points, tie_lons, tie_lats, tie_alts, shape, chunks):
+def tie_points_to_lonlats(tie_points, tie_coordinates, shape, chunks):
     """Get the full resolution longitudes and latitudes from a regular grid of tie points.
 
     The tie points are given for pixel centers, with the center of the first pixel of the image as (0, 0). The
@@ -140,9 +154,7 @@ def tie_points_to_lonlats(tie_points, tie_lons, tie_lats, tie_alts, shape, chunk
 
     Args:
         tie_points: tuple of the 1d line and pixel coordinates of the tie points grid.
-        tie_lons: 2d array of the longitudes of the tie points.
-        tie_lats: 2d array of the latitudes of the tie points.
-        tie_alts: 2d array of the altitudes of the tie points.
+        tie_coordinates: tuple of the 2d arrays of the longitudes, latitudes and altitudes of the tie points.
         shape: the shape of the image.
         chunks: the chunks of the resulting arrays.
 
@@ -150,7 +162,8 @@ def tie_points_to_lonlats(tie_points, tie_lons, tie_lats, tie_alts, shape, chunk
         A tuple of the longitudes and latitudes as DataArrays.
     """
     fine_points = [np.arange(size) for size in shape]
-    longitudes, latitudes, _ = interpolate_tie_points(tie_points, tie_lons, tie_lats, tie_alts, fine_points, chunks)
+    longitudes, latitudes, _ = interpolate_tie_points(tie_points, tie_coordinates, fine_points, chunks)
+    tie_lons, tie_lats, tie_alts = tie_coordinates
     lines, pixels = np.meshgrid(*tie_points, indexing="ij")
     gcps = [rasterio.control.GroundControlPoint(row=line + 0.5, col=pixel + 0.5, x=lon, y=lat, z=alt)
             for line, pixel, lon, lat, alt in zip(lines.ravel().tolist(), pixels.ravel().tolist(),
@@ -161,31 +174,29 @@ def tie_points_to_lonlats(tie_points, tie_lons, tie_lats, tie_alts, shape, chunk
     return longitudes, latitudes
 
 
-def zero_doppler_geolocation(sat_positions, sat_velocities, slant_ranges, first_guess,
-                             semi_major_axis, semi_minor_axis, height=0.0):
+def zero_doppler_geolocation(sat_states, slant_ranges, first_guess, ellipsoid_axes):
     """Locate points on the ellipsoid from their slant range and zero-Doppler satellite state.
 
     Each point is on the sphere centered on the satellite with the slant range as radius, on the plane perpendicular
-    to the velocity of the satellite (zero Doppler), and on the ellipsoid inflated by *height*. This system is solved
-    with Newton iterations, starting from *first_guess*, which has to be on the side the radar is looking at.
+    to the velocity of the satellite (zero Doppler), and on the ellipsoid. This system is solved with Newton
+    iterations, starting from *first_guess*, which has to be on the side the radar is looking at.
 
     Args:
-        sat_positions: array of shape (n, 3) of the positions of the satellite in earth-centered earth-fixed
-            coordinates, in meters.
-        sat_velocities: array of shape (n, 3) of the corresponding velocities of the satellite.
+        sat_states: tuple of the positions and of the velocities of the satellite, as arrays of shape (n, 3), in
+            earth-centered earth-fixed coordinates, in meters and meters per second.
         slant_ranges: array of the n distances between the satellite and the points, in meters.
         first_guess: array of shape (n, 3) of approximate positions of the points.
-        semi_major_axis: semi major axis of the ellipsoid, in meters.
-        semi_minor_axis: semi minor axis of the ellipsoid, in meters.
-        height: height of the points above the ellipsoid, in meters.
+        ellipsoid_axes: tuple of the semi major and semi minor axes of the ellipsoid the points are on, in meters.
+            For points at a given height above the reference ellipsoid, add this height to both axes.
 
     Returns:
         A tuple of the positions of the points in earth-centered earth-fixed coordinates as an array of shape
         (n, 3), and of the incidence angles at these points in degrees.
     """
+    sat_positions, sat_velocities = sat_states
+    semi_major_axis, semi_minor_axis = ellipsoid_axes
     points = np.array(first_guess, dtype=np.float64)
-    inverse_square_axes = 1 / np.array([semi_major_axis + height, semi_major_axis + height,
-                                        semi_minor_axis + height]) ** 2
+    inverse_square_axes = 1 / np.array([semi_major_axis, semi_major_axis, semi_minor_axis]) ** 2
     for _ in range(50):
         look_vectors = points - sat_positions
         residuals = np.stack([np.sum(look_vectors ** 2, axis=1) - slant_ranges ** 2,

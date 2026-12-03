@@ -55,6 +55,7 @@ import xarray as xr
 from satpy.readers.core.file_handlers import BaseFileHandler
 from satpy.readers.core.sar import (
     convert_to_decibels,
+    digital_numbers_to_intensity,
     get_calibration_and_quantity,
     open_geotiff,
     read_xml,
@@ -155,11 +156,9 @@ class SARRS02ProductFileHandler(BaseFileHandler):
         grid_shape = (lines.size, pixels.size)
         if lines.size * pixels.size != len(self._tie_points):
             raise ValueError("The geolocation tie points are not on a regular grid.")
-        longitudes, latitudes = tie_points_to_lonlats((lines, pixels),
-                                                      self._tie_points[:, 2].reshape(grid_shape),
-                                                      self._tie_points[:, 3].reshape(grid_shape),
-                                                      self._tie_points[:, 4].reshape(grid_shape),
-                                                      self.shape, self.chunks)
+        longitudes, latitudes = tie_points_to_lonlats(
+            (lines, pixels), tuple(self._tie_points[:, index].reshape(grid_shape) for index in (2, 3, 4)),
+            self.shape, self.chunks)
         return {"longitude": longitudes, "latitude": latitudes}
 
     def get_dataset(self, dataid, ds_info):
@@ -211,9 +210,14 @@ class SARRS02CalibrationFileHandler(BaseFileHandler):
 class SARRS02MeasurementFileHandler(BaseFileHandler):
     """File handler for the imagery files of RADARSAT-2 products."""
 
-    def __init__(self, filename, filename_info, filetype_info, product_fh, cal_beta_fh, cal_sigma_fh, cal_gamma_fh):
-        """Initialize the file handler."""
+    def __init__(self, filename, filename_info, filetype_info, *required_fhs):
+        """Initialize the file handler.
+
+        The required file handlers are the ones of the product file and of the beta nought, sigma nought and gamma
+        look-up tables, in this order.
+        """
         super().__init__(filename, filename_info, filetype_info)
+        product_fh, cal_beta_fh, cal_sigma_fh, cal_gamma_fh = required_fhs
         self._product_fh = product_fh
         self._calibration_fhs = {"beta_nought": cal_beta_fh, "sigma_nought": cal_sigma_fh, "gamma": cal_gamma_fh}
         self.polarization = self.filename_info["polarization"].lower()
@@ -242,26 +246,26 @@ class SARRS02MeasurementFileHandler(BaseFileHandler):
         to_db = quantity == "dB"
         digital_numbers = self._digital_numbers
         x_chunks = (digital_numbers.chunks[1],)
-        gains = da.from_array(calibration_fh.gains, chunks=x_chunks)
-        noise = da.from_array(self._product_fh.get_noise_level(calibration, self.polarization), chunks=x_chunks)
-        data = da.blockwise(_calibrate_and_denoise, "yx", digital_numbers, "yx", gains, "x", noise, "x",
-                            offset=calibration_fh.offset, to_db=to_db, dtype=np.float32)
+        gains = calibration_fh.gains
+        # (DN² + offset) / gains - noise is computed as DN² / gains - (noise - offset / gains)
+        noise = self._product_fh.get_noise_level(calibration, self.polarization) - calibration_fh.offset / gains
+        data = da.blockwise(_calibrate_and_denoise, "yx", digital_numbers, "yx",
+                            da.from_array(gains, chunks=x_chunks), "x",
+                            da.from_array(noise.astype(np.float32), chunks=x_chunks), "x",
+                            to_db=to_db, dtype=np.float32)
         attrs = {**ds_info, "units": "dB" if to_db else "1", "platform_name": self._product_fh.platform_name,
                  "orbit_direction": self._product_fh.orbit_direction}
         return xr.DataArray(data, dims=("y", "x"), attrs=attrs)
 
 
-def _calibrate_and_denoise(digital_numbers, gains, noise, offset, to_db):
+def _calibrate_and_denoise(digital_numbers, gains, noise, to_db):
     """Calibrate and denoise a block of digital numbers.
 
-    The digital numbers are the magnitude of the signal, so they are squared to get the intensity. The noise is
-    subtracted from the calibrated data, and the result is clipped to 0. The pixels without data (0) are set to nan.
+    The digital numbers are the magnitude of the signal, so they are squared to get the intensity. The noise (which
+    includes the offset of the calibration) is subtracted from the calibrated data, and the result is clipped to 0.
+    The pixels without data (0) are set to nan.
     """
-    data = digital_numbers.astype(np.float32)
-    data[digital_numbers == 0] = np.nan
-    np.square(data, out=data)
-    if offset:
-        data += np.float32(offset)
+    data = digital_numbers_to_intensity(digital_numbers)
     data /= gains
     data -= noise
     np.maximum(data, 0, out=data)

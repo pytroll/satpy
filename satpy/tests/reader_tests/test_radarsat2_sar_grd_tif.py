@@ -135,14 +135,30 @@ def _gains(lut):
     return (start - 4.5e5 * np.arange(SHAPE[1])).astype(np.float32)
 
 
+def _noise_levels_xml():
+    """Create the xml of the fake noise levels."""
+    return "".join(noise_level_xml.format(calibration=NOISE_NAMES[lut], first_pixel=NOISE_PIXELS[0],
+                                          step=NOISE_PIXELS[1] - NOISE_PIXELS[0], number=len(values),
+                                          values=" ".join(f"{value:.8e}" for value in values))
+                   for lut, values in NOISE_LEVELS.items())
+
+
+def _write_images(product_dir, tie_points):
+    """Write the fake images of the product, with the tie points as ground control points."""
+    gcps = [rasterio.control.GroundControlPoint(row=line + 0.5, col=pixel + 0.5, x=lon, y=lat, z=327.33)
+            for line, pixel, lon, lat in tie_points]
+    for polarization in ["HH", "HV"]:
+        with rasterio.open(product_dir / f"imagery_{polarization}.tif", "w", driver="GTiff",
+                           height=SHAPE[0], width=SHAPE[1], count=1, dtype=np.uint16, blockysize=7,
+                           gcps=gcps, crs="EPSG:4326") as dst:
+            dst.write(_digital_numbers(polarization), 1)
+
+
 def _write_product(product_dir, first_line_time="2022-01-14T04:52:16.660284Z",
                    last_line_time="2022-01-14T04:53:32.542742Z", with_noise_levels=True):
     """Write a fake RADARSAT-2 product to disk."""
     product_dir.mkdir(parents=True)
-    noise_levels = "".join(noise_level_xml.format(calibration=NOISE_NAMES[lut], first_pixel=NOISE_PIXELS[0],
-                                                  step=NOISE_PIXELS[1] - NOISE_PIXELS[0], number=len(values),
-                                                  values=" ".join(f"{value:.8e}" for value in values))
-                           for lut, values in NOISE_LEVELS.items()) if with_noise_levels else ""
+    noise_levels = _noise_levels_xml() if with_noise_levels else ""
     tie_points = [(line, pixel, *_tie_point_lonlat(line, pixel)) for pixel in TIE_PIXELS for line in TIE_LINES]
     tie_points_xml = "".join(tie_point_xml.format(line=line, pixel=pixel, lon=lon, lat=lat)
                              for line, pixel, lon, lat in tie_points)
@@ -154,13 +170,7 @@ def _write_product(product_dir, first_line_time="2022-01-14T04:52:16.660284Z",
     for lut, offset in OFFSETS.items():
         gains = " ".join(f"{gain:e}" for gain in _gains(lut))
         (product_dir / f"lut{lut}.xml").write_text(lut_xml.format(offset=offset, gains=gains))
-    gcps = [rasterio.control.GroundControlPoint(row=line + 0.5, col=pixel + 0.5, x=lon, y=lat, z=327.33)
-            for line, pixel, lon, lat in tie_points]
-    for polarization in ["HH", "HV"]:
-        with rasterio.open(product_dir / f"imagery_{polarization}.tif", "w", driver="GTiff",
-                           height=SHAPE[0], width=SHAPE[1], count=1, dtype=np.uint16, blockysize=7,
-                           gcps=gcps, crs="EPSG:4326") as dst:
-            dst.write(_digital_numbers(polarization), 1)
+    _write_images(product_dir, tie_points)
     (product_dir / "Readme.txt").write_text("Some other file.")
     return product_dir
 

@@ -78,8 +78,8 @@ def _locate(lines, columns):
     positions, velocities = _satellite_state(_line_time(lines))
     first_guess = np.stack(GEODETIC_TO_ECEF.transform(np.full(lines.size, 8.0), np.full(lines.size, 60.0),
                                                       np.zeros(lines.size)), axis=-1)
-    points, incidence_angles = zero_doppler_geolocation(positions, velocities, _slant_range(columns), first_guess,
-                                                        SEMI_MAJOR_AXIS, SEMI_MINOR_AXIS)
+    points, incidence_angles = zero_doppler_geolocation((positions, velocities), _slant_range(columns), first_guess,
+                                                        (SEMI_MAJOR_AXIS, SEMI_MINOR_AXIS))
     lons, lats, _ = GEODETIC_TO_ECEF.transform(*points.T, direction="INVERSE")
     return lons, lats, incidence_angles
 

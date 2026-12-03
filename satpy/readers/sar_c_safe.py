@@ -64,7 +64,12 @@ from xarray import DataArray
 from satpy.dataset.data_dict import DatasetDict
 from satpy.dataset.dataid import DataID
 from satpy.readers.core.file_handlers import BaseFileHandler
-from satpy.readers.core.sar import convert_to_decibels, interpolate_tie_points, open_geotiff
+from satpy.readers.core.sar import (
+    convert_to_decibels,
+    digital_numbers_to_intensity,
+    interpolate_tie_points,
+    open_geotiff,
+)
 from satpy.readers.core.yaml_reader import GenericYAMLReader
 from satpy.utils import get_legacy_chunk_size
 
@@ -439,9 +444,7 @@ def _generate_array(fill_function, shape, chunks, **kwargs):
 def _calibrate_and_denoise(digital_numbers, calibration_vectors, noise_blocks, to_decibels, block_info=None):
     """Calibrate and denoise a chunk of digital numbers."""
     lines, samples = block_info[0]["array-location"]
-    data = digital_numbers.astype(np.float32)
-    data[digital_numbers == 0] = np.nan
-    np.square(data, out=data)
+    data = digital_numbers_to_intensity(digital_numbers)
     work = np.empty_like(data)
     data -= _fill_noise(lines, samples, work, noise_blocks)
     np.square(_fill_calibration(lines, samples, work, calibration_vectors), out=work)
@@ -600,7 +603,7 @@ class SAFEGRD(BaseFileHandler):
         (xpoints, ypoints), (gcp_lons, gcp_lats, gcp_alts), (gcps, crs) = self.get_gcps()
 
         fine_points = [np.arange(size) for size in shape]
-        longitudes, latitudes, altitudes = interpolate_tie_points((ypoints, xpoints), gcp_lons, gcp_lats, gcp_alts,
+        longitudes, latitudes, altitudes = interpolate_tie_points((ypoints, xpoints), (gcp_lons, gcp_lats, gcp_alts),
                                                                   fine_points, self.chunks)
 
         longitudes.attrs["gcps"] = gcps

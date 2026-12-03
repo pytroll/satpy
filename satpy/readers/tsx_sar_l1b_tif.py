@@ -58,6 +58,7 @@ from scipy.interpolate import CubicHermiteSpline
 from satpy.readers.core.file_handlers import BaseFileHandler
 from satpy.readers.core.sar import (
     convert_to_decibels,
+    digital_numbers_to_intensity,
     get_calibration_and_quantity,
     open_geotiff,
     read_xml,
@@ -203,40 +204,40 @@ class SARTSXMeasurementFileHandler(BaseFileHandler):
             return None
         calibration, quantity = get_calibration_and_quantity(dataid)
         to_db = quantity == "dB"
-        angle_factors = None
+        factors = self._product_fh.get_calibration_factor(self.polarization)
         if calibration != "beta_nought":
             rows, columns, angles = self._product_fh.get_incidence_angles(self._area)
             angles = np.deg2rad(angles)
-            angle_factors = (rows, columns, np.sin(angles) if calibration == "sigma_nought" else np.tan(angles))
+            angle_factors = np.sin(angles) if calibration == "sigma_nought" else np.tan(angles)
+            factors = (rows, columns, factors * angle_factors)
         data = da.map_blocks(_calibrate, self._image.data, dtype=np.float32, meta=np.array((), dtype=np.float32),
-                             calibration_factor=self._product_fh.get_calibration_factor(self.polarization),
-                             angle_factors=angle_factors, to_db=to_db)
+                             factors=factors, to_db=to_db)
         attrs = {**ds_info, "units": "dB" if to_db else "1", "platform_name": self._product_fh.platform_name,
                  "orbit_direction": self._product_fh.orbit_direction}
         return xr.DataArray(data, dims=("y", "x"), attrs=attrs)
 
 
-def _calibrate(digital_numbers, calibration_factor, angle_factors, to_db, block_info=None):
+def _calibrate(digital_numbers, factors, to_db, block_info=None):
     """Calibrate a block of digital numbers.
 
     The digital numbers are the amplitude of the signal, so they are squared to get the intensity. The pixels without
-    data (0) are set to nan. The *angle_factors*, if any, are given as (rows, columns, factors) on a coarse grid of
-    the image and are interpolated linearly to the pixels of the block.
+    data (0) are set to nan. The *factors* are either one factor for the whole image, or (rows, columns, factors) on
+    a coarse grid of the image, that are interpolated linearly to the pixels of the block.
     """
-    data = digital_numbers.astype(np.float32)
-    data[digital_numbers == 0] = np.nan
-    np.square(data, out=data)
-    data *= np.float32(calibration_factor)
-    if angle_factors is not None:
+    data = digital_numbers_to_intensity(digital_numbers)
+    if isinstance(factors, tuple):
         (first_row, end_row), (first_column, end_column) = block_info[0]["array-location"]
-        data *= _interpolate(*angle_factors, np.arange(first_row, end_row), np.arange(first_column, end_column))
+        data *= _interpolate(factors, np.arange(first_row, end_row), np.arange(first_column, end_column))
+    else:
+        data *= np.float32(factors)
     if to_db:
         convert_to_decibels(data)
     return data
 
 
-def _interpolate(grid_rows, grid_columns, grid, rows, columns):
-    """Interpolate a coarse grid bilinearly to the given rows and columns."""
+def _interpolate(coarse_grid, rows, columns):
+    """Interpolate a coarse grid, given as (rows, columns, values), bilinearly to the given rows and columns."""
+    grid_rows, grid_columns, grid = coarse_grid
     along_columns = np.stack([np.interp(columns, grid_columns, grid_line) for grid_line in grid]).astype(np.float32)
     indices = np.clip(np.searchsorted(grid_rows, rows, side="right") - 1, 0, len(grid_rows) - 2)
     weights = (rows - grid_rows[indices]) / (grid_rows[indices + 1] - grid_rows[indices])
