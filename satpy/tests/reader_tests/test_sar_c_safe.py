@@ -410,13 +410,13 @@ noise_xml = b"""<?xml version="1.0" encoding="UTF-8"?>
       <noiseRangeLut count="6">0.00000e+00 2.00000e+00 4.00000e+00 6.00000e+00 8.00000e+00 9.00000e+00</noiseRangeLut>
     </noiseRangeVector>
     <noiseRangeVector>
-      <azimuthTime>2020-03-15T05:04:28.137817</azimuthTime>
+      <azimuthTime>2020-03-15T05:04:28.167809</azimuthTime>
       <line>5</line>
       <pixel count="6">0 2 4 7 8 9</pixel>
       <noiseRangeLut count="6">0.00000e+00 2.00000e+00 4.00000e+00 7.00000e+00 8.00000e+00 9.00000e+00</noiseRangeLut>
     </noiseRangeVector>
     <noiseRangeVector>
-      <azimuthTime>2020-03-15T05:04:28.137817</azimuthTime>
+      <azimuthTime>2020-03-15T05:04:28.191802</azimuthTime>
       <line>9</line>
       <pixel count="6">0 2 5 7 8 9</pixel>
       <noiseRangeLut count="6">0.00000e+00 2.00000e+00 5.00000e+00 7.00000e+00 8.00000e+00 9.00000e+00</noiseRangeLut>
@@ -509,13 +509,13 @@ noise_xml_with_holes = b"""<?xml version="1.0" encoding="UTF-8"?>
       <noiseRangeLut count="6">0.00000e+00 2.00000e+00 4.00000e+00 6.00000e+00 8.00000e+00 9.00000e+00</noiseRangeLut>
     </noiseRangeVector>
     <noiseRangeVector>
-      <azimuthTime>2020-03-15T05:04:28.137817</azimuthTime>
+      <azimuthTime>2020-03-15T05:04:28.167809</azimuthTime>
       <line>5</line>
       <pixel count="6">0 2 4 7 8 9</pixel>
       <noiseRangeLut count="6">0.00000e+00 2.00000e+00 4.00000e+00 7.00000e+00 8.00000e+00 9.00000e+00</noiseRangeLut>
     </noiseRangeVector>
     <noiseRangeVector>
-      <azimuthTime>2020-03-15T05:04:28.137817</azimuthTime>
+      <azimuthTime>2020-03-15T05:04:28.191802</azimuthTime>
       <line>9</line>
       <pixel count="6">0 2 5 7 8 9</pixel>
       <noiseRangeLut count="6">0.00000e+00 2.00000e+00 5.00000e+00 7.00000e+00 8.00000e+00 9.00000e+00</noiseRangeLut>
@@ -796,6 +796,24 @@ class TestSAFEXMLNoise:
         res = legacy_noise_filehandler.get_dataset(query, {})
         np.testing.assert_allclose(res, self.expected_legacy_noise)
         assert res.dtype == np.float32
+
+    def test_noise_vector_lines_are_computed_from_their_time(self, annotation_filehandler, tmp_path):
+        """Test that the time of the noise vectors is used for their line when the line times are available."""
+        # shift the line numbers of the range vectors, that are on lines 0, 5 and 9 according to their time
+        shifted_noise_xml = (noise_xml.replace(b"<line>5</line>", b"<line>7</line>")
+                             .replace(b"<line>9</line>", b"<line>12</line>"))
+        assert shifted_noise_xml != noise_xml
+        noise_file = tmp_path / "shifted_noise.xml"
+        noise_file.write_bytes(shifted_noise_xml)
+        filename_info = dict(start_time=START_TIME, end_time=END_TIME, polarization="vv")
+        query = DataQuery(name="noise", polarization="vv")
+
+        shifted = Denoiser(noise_file, filename_info, None, image_shape=annotation_filehandler.image_shape)
+        assert not np.allclose(shifted.get_dataset(query, {}), self.expected_noise, equal_nan=True)
+
+        timed = Denoiser(noise_file, filename_info, None, image_shape=annotation_filehandler.image_shape,
+                         line_times=annotation_filehandler.line_times)
+        np.testing.assert_allclose(timed.get_dataset(query, {}), self.expected_noise)
 
     @pytest.mark.parametrize("chunks", [3, (4, 7)])
     def test_get_noise_dataset_has_right_chunk_size(self, noise_filehandler, chunks):
