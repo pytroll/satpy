@@ -486,6 +486,16 @@ class TestLongitudeMaskingCompositor:
         res = comp([a])
         np.testing.assert_allclose(res.data, expected.data)
 
+        comp = LongitudeMaskingCompositor(name="test", lon_min=0., lon_max=120.)
+        expected = xr.DataArray(np.array([np.nan, np.nan, np.nan, 4, 5, 6, np.nan]))
+        res = comp([a])
+        np.testing.assert_allclose(res.data, expected.data)
+
+        comp = LongitudeMaskingCompositor(name="test", lon_min=-120., lon_max=0.)
+        expected = xr.DataArray(np.array([np.nan, 2, 3, 4, np.nan, np.nan, np.nan]))
+        res = comp([a])
+        np.testing.assert_allclose(res.data, expected.data)
+
 
 class TestFireMaskCompositor:
     """Test fire mask compositors."""
