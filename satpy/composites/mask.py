@@ -224,9 +224,9 @@ class LongitudeMaskingCompositor(SingleBandCompositor):
         if self.lon_min is None and self.lon_max is None:
             raise ValueError("Masking conditions not defined. \
                 At least lon_min or lon_max has to be specified.")
-        if not self.lon_min:
+        if self.lon_min is None:
             self.lon_min = -180.
-        if not self.lon_max:
+        if self.lon_max is None:
             self.lon_max = 180.
         super().__init__(name, **kwargs)
 
