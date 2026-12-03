@@ -71,21 +71,35 @@ def _parse_time(time_string):
 class SARCSGFileHandler(BaseFileHandler):
     """File handler for COSMO-SkyMed Second Generation ground range products."""
 
+    platform_names = PLATFORM_NAMES
+
     def __init__(self, filename, filename_info, filetype_info):
         """Initialize the file handler."""
         super().__init__(filename, filename_info, filetype_info)
         self._h5_file = h5py.File(open_file_or_filename(self.filename, mode="rb"), "r")
-        self._image = self._h5_file["IMG"]
+        self._image = self._get_image()
         root_attrs = self._h5_file.attrs
         self.shape = self._image.shape
-        self.polarization = _decode(root_attrs["Polarization"]).lower()
+        self.polarization = self._get_polarization().lower()
         satellite_id = _decode(root_attrs["Satellite ID"])
-        self.platform_name = PLATFORM_NAMES.get(satellite_id, satellite_id)
+        self.platform_name = self.platform_names.get(satellite_id, satellite_id)
         self.orbit_direction = _decode(root_attrs["Orbit Direction"]).capitalize()
         self.resolution = float(self._image.attrs["Column Spacing"])
         self._reference_time = _parse_time(root_attrs["Reference UTC"])
         self._line_times = (float(self._image.attrs["Zero Doppler Azimuth First Time"]),
                             float(self._image.attrs["Zero Doppler Azimuth Last Time"]))
+
+    def _get_image(self):
+        """Get the image dataset of the file."""
+        return self._h5_file["IMG"]
+
+    def _get_polarization(self):
+        """Get the polarization of the image."""
+        return _decode(self._h5_file.attrs["Polarization"])
+
+    def _get_rescaling(self):
+        """Get the factor to get sigma nought from the power of the signal."""
+        return 1 / float(self._image.attrs["Rescaling Factor"]) ** 2
 
     @property
     def start_time(self):
@@ -125,7 +139,7 @@ class SARCSGFileHandler(BaseFileHandler):
         times = first_line_time + line_grid * (last_line_time - first_line_time) / (self.shape[0] - 1)
         slant_ranges = (root_attrs["Ground Projection Polynomial Reference Range"]
                         + np.polynomial.polynomial.polyval(
-                            pixel_grid - root_attrs["Ground Projection Polynomial Reference Column"],
+                            pixel_grid - root_attrs.get("Ground Projection Polynomial Reference Column", 0),
                             root_attrs["Ground to Slant Polynomial"]))
 
         geodetic_to_ecef = Transformer.from_crs("EPSG:4979", "EPSG:4978", always_xy=True)
@@ -170,7 +184,7 @@ class SARCSGFileHandler(BaseFileHandler):
         """Get the factors to get the calibrated data from the squared amplitude, for each pixel of an image line."""
         if self._h5_file.attrs["Calibration Constant Compensation Flag"] != 1:
             raise NotImplementedError("Cannot calibrate data without the calibration constant applied.")
-        rescaling = 1 / float(self._image.attrs["Rescaling Factor"]) ** 2
+        rescaling = self._get_rescaling()
         if calibration == "sigma_nought":
             factors = np.full(self.shape[1], rescaling)
         elif calibration == "gamma":
