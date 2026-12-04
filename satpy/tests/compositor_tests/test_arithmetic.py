@@ -108,3 +108,5 @@ def test_sum_compositor(fake_dataset_pair):
     comp = SumCompositor(name="sum", standard_name="channel_sum")
     res = comp(fake_dataset_pair)
     np.testing.assert_allclose(res.values, 12)
+    assert res.attrs["name"] == "sum"
+    assert res.attrs["standard_name"] == "channel_sum"
