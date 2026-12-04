@@ -1,7 +1,6 @@
 
 """Tests for compositors creating masks."""
 
-import unittest
 from unittest import mock
 
 import dask
@@ -452,50 +451,31 @@ class TestMaskingCompositor:
                               mode="YCbCrA")
 
 
-class TestLongitudeMaskingCompositor(unittest.TestCase):
-    """Test case for the LongitudeMaskingCompositor compositor."""
+@pytest.mark.parametrize(
+    ("kwargs", "expected"),
+    [
+        ({"lon_min": -40., "lon_max": 120.}, [np.nan, np.nan, np.nan, 4, 5, 6, np.nan]),
+        ({"lon_min": -40.}, [np.nan, np.nan, np.nan, 4, 5, 6, 7]),
+        ({"lon_max": 120.}, [1, 2, 3, 4, 5, 6, np.nan]),
+        ({"lon_min": 120., "lon_max": -40.}, [1, 2, 3, np.nan, np.nan, np.nan, 7]),
+        ({"lon_min": 0., "lon_max": 120.}, [np.nan, np.nan, np.nan, 4, 5, 6, np.nan]),
+        ({"lon_min": -120., "lon_max": 0.}, [np.nan, 2, 3, 4, np.nan, np.nan, np.nan]),
+    ],
+)
+def test_longitude_masking(kwargs, expected):
+    """Test longitude masking."""
+    from satpy.composites.mask import LongitudeMaskingCompositor
 
-    def test_masking(self):
-        """Test longitude masking."""
-        from satpy.composites.mask import LongitudeMaskingCompositor
+    area = mock.MagicMock()
+    lons = np.array([-180., -100., -50., 0., 50., 100., 180.])
+    area.get_lonlats = mock.MagicMock(return_value=[lons, []])
+    a = xr.DataArray(np.array([1, 2, 3, 4, 5, 6, 7]),
+                     attrs={"area": area, "units": "K"})
 
-        area = mock.MagicMock()
-        lons = np.array([-180., -100., -50., 0., 50., 100., 180.])
-        area.get_lonlats = mock.MagicMock(return_value=[lons, []])
-        a = xr.DataArray(np.array([1, 2, 3, 4, 5, 6, 7]),
-                         attrs={"area": area, "units": "K"})
-
-        comp = LongitudeMaskingCompositor(name="test", lon_min=-40., lon_max=120.)
-        expected = xr.DataArray(np.array([np.nan, np.nan, np.nan, 4, 5, 6, np.nan]))
-        res = comp([a])
-        np.testing.assert_allclose(res.data, expected.data)
-        assert "units" in res.attrs
-        assert res.attrs["units"] == "K"
-
-        comp = LongitudeMaskingCompositor(name="test", lon_min=-40.)
-        expected = xr.DataArray(np.array([np.nan, np.nan, np.nan, 4, 5, 6, 7]))
-        res = comp([a])
-        np.testing.assert_allclose(res.data, expected.data)
-
-        comp = LongitudeMaskingCompositor(name="test", lon_max=120.)
-        expected = xr.DataArray(np.array([1, 2, 3, 4, 5, 6, np.nan]))
-        res = comp([a])
-        np.testing.assert_allclose(res.data, expected.data)
-
-        comp = LongitudeMaskingCompositor(name="test", lon_min=120., lon_max=-40.)
-        expected = xr.DataArray(np.array([1, 2, 3, np.nan, np.nan, np.nan, 7]))
-        res = comp([a])
-        np.testing.assert_allclose(res.data, expected.data)
-
-        comp = LongitudeMaskingCompositor(name="test", lon_min=0., lon_max=120.)
-        expected = xr.DataArray(np.array([np.nan, np.nan, np.nan, 4, 5, 6, np.nan]))
-        res = comp([a])
-        np.testing.assert_allclose(res.data, expected.data)
-
-        comp = LongitudeMaskingCompositor(name="test", lon_min=-120., lon_max=0.)
-        expected = xr.DataArray(np.array([np.nan, 2, 3, 4, np.nan, np.nan, np.nan]))
-        res = comp([a])
-        np.testing.assert_allclose(res.data, expected.data)
+    comp = LongitudeMaskingCompositor(name="test", **kwargs)
+    res = comp([a])
+    np.testing.assert_allclose(res.data, np.array(expected))
+    assert res.attrs["units"] == "K"
 
 
 class TestFireMaskCompositor:
