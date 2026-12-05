@@ -81,7 +81,10 @@ class HDF5SGLI(BaseFileHandler):
         h5dataset = self.h5file[file_key]
         band_resolution = np.asarray(h5dataset.attrs.get("Spatial_resolution", self.resolution)).item()
         if not key["name"].startswith(("longitude", "latitude")) and key["resolution"] != band_resolution:
-            return
+            raise ValueError(
+                f"Requested {key['name']} at {key['resolution']} m, "
+                f"but {self.filename} stores it at {band_resolution:g} m"
+            )
 
         chunks = normalize_chunks(("auto", "auto"), h5dataset.shape, previous_chunks=h5dataset.chunks, dtype=np.float32)
         dataset = da.from_array(h5dataset, chunks=chunks)

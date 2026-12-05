@@ -388,7 +388,8 @@ def test_mixed_resolution_irs(tmp_path, tie_interval):
         np.testing.assert_allclose(area.lons, -40 + 0.01 * x, rtol=0, atol=2e-5)
 
     handler = HDF5SGLI(filename, {"resolution": "Q"}, {})
-    assert handler.get_dataset({"name": "SW3", "resolution": 1000}, {"file_key": "Image_data/Lt_SW03"}) is None
+    with pytest.raises(ValueError, match=r"Requested SW3 at 1000 m, but .* stores it at 250 m"):
+        handler.get_dataset({"name": "SW3", "resolution": 1000}, {"file_key": "Image_data/Lt_SW03"})
     geo_key = {"name": "latitude_ir", "resolution": 500}
     assert handler.get_dataset(geo_key, {"file_key": "Geometry_data/Latitude"}) is None
 
