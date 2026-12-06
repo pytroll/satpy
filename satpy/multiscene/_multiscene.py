@@ -269,8 +269,13 @@ class MultiScene(object):
 
     @property
     def all_same_area(self):
-        """Determine if all contained Scenes have the same 'area'."""
-        return self._all_same_area(self.loaded_dataset_ids)
+        """Determine whether each loaded dataset has the same area across scenes.
+
+        Areas are compared only between occurrences of the same dataset ID.
+        Different datasets can use different areas, and missing datasets or
+        missing area metadata do not participate in the comparison.
+        """
+        return all(self._all_same_area([ds_id]) for ds_id in self.loaded_dataset_ids)
 
     @staticmethod
     def _call_scene_func(gen, func_name, create_new_scene, *args, **kwargs):
