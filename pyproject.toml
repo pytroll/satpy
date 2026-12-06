@@ -92,6 +92,23 @@ tests = ["behave", "h5py", "netCDF4", "pyhdf", "imageio",
          "s3fs", "eccodes", "h5netcdf", "xarray>=2024.10.0",
          "skyfield", "ephem", "pint-xarray", "astropy", "dask-image", "python-geotiepoints", "numba"]
 dev = ["satpy[doc,tests]"]
+# All user-facing extras (readers, writers, composites, etc.). This pulls in a large
+# number of dependencies; installing only the extras you need is recommended.
+all = [
+    # Readers:
+    "satpy[avhrr_l1b_eps,avhrr_l1b_gaclac,modis_l1b,geocat,goci2,generic_image,acspo,clavrx,vii_l1b,viirs_l1b]",
+    "satpy[viirs_sdr,viirs_compact,omps_edr,amsr2_l1b,hrpt,hrit_msg,msi_safe,nc_nwcsaf_msg,sar_c,abi_l1b]",
+    "satpy[seviri_l1b_hrit,seviri_l1b_native,seviri_l1b_nc,seviri_l2_bufr,seviri_l2_grib,hsaf_grib]",
+    "satpy[remote_reading,insat_3d,gms5-vissr_l1b]",
+    # Writers:
+    "satpy[cf,awips_tiled,geotiff,ninjo,units]",
+    # Composites/Modifiers:
+    "satpy[rayleigh,angles,filters]",
+    # MultiScene:
+    "satpy[animations]",
+    # Other
+    "satpy[geoviews,holoviews,hvplot,overlays,satpos_from_tle]",
+]
 
 [project.scripts]
 satpy_retrieve_all_aux_data = "satpy.aux_download:retrieve_all_cmd"
