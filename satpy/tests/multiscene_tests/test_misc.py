@@ -51,6 +51,12 @@ class TestMultiScene(unittest.TestCase):
 
         assert mscn.loaded_dataset_ids == {ds1_id, ds2_id, ds3_id, ds4_id}
         assert mscn.shared_dataset_ids == {ds1_id, ds2_id}
+        assert mscn.all_same_area
+
+        scenes[1]["ds4"] = _create_test_dataset("ds4", shape=(20, 40), area=bigger_area)
+        assert mscn.all_same_area
+
+        scenes[1]["ds4"] = _create_test_dataset("ds4", area=area)
         assert not mscn.all_same_area
 
     def test_from_files(self):
