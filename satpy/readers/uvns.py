@@ -14,6 +14,9 @@ The file handler:
 * normalises known byte-string attribute representations;
 * performs no shape-based coordinate guessing.
 
+Metadata index structures (records, name registry, coordinate resolution)
+live in :mod:`satpy.readers._uvns_metadata`.
+
 Legacy recovery logic is intentionally not included here. It should be added
 later only for representative products that demonstrably require it.
 """
@@ -22,8 +25,7 @@ from __future__ import annotations
 
 import logging
 from collections import Counter
-from dataclasses import dataclass
-from typing import Any, Iterable, Mapping
+from typing import Any, Mapping
 
 import h5py
 import netCDF4
@@ -31,34 +33,17 @@ import numpy as np
 import xarray as xr
 from pyresample.geometry import SwathDefinition
 
+from satpy.readers._uvns_metadata import (
+    DIMENSION_RENAMES,
+    SYNTHETIC_DIMENSION_PREFIXES,
+    AttributeNormalizer,
+    CoordinateResolver,
+    DatasetNameRegistry,
+    VariableRecord,
+)
 from satpy.readers.core.netcdf import H5NetcdfAccessor, NetCDF4FileHandler
 
 logger = logging.getLogger(__name__)
-
-DIMENSION_RENAMES = {
-    "scanline": "y",
-    "ground_pixel": "x",
-}
-
-LATITUDE_UNITS = {
-    "degree_north",
-    "degrees_north",
-    "degree_n",
-    "degrees_n",
-}
-
-LONGITUDE_UNITS = {
-    "degree_east",
-    "degrees_east",
-    "degree_e",
-    "degrees_e",
-}
-
-SYNTHETIC_DIMENSION_PREFIXES = (
-    "phony_dim",
-    "phony_dimension",
-)
-
 
 _DTYPE_TO_FILL_KEY = {
     np.dtype("int8"): "i1",
@@ -80,469 +65,6 @@ _DTYPE_TO_FILL_KEY = {
 # while preserving VLEN special handling.
 #
 LAZY_LIMIT = 4096
-
-@dataclass(frozen=True)
-class VariableRecord:
-    """Immutable description of a discovered file variable.
-
-    VariableRecord instances form the reader's internal metadata index.
-
-    Records contain:
-
-    * canonical internal path
-    * original variable name
-    * generated dataset name
-    * dimensions
-    * shape
-    * dtype
-    * normalised attributes
-    * VLEN metadata
-
-    Records contain metadata only and never hold variable data.
-    """
-
-    path: str
-    name: str
-    dataset_name: str
-    dimensions: tuple[str, ...]
-    shape: tuple[int, ...]
-    dtype: str
-    attrs: Mapping[str, Any]
-    is_vlen_string: bool = False
-
-
-class AttributeNormalizer:
-    """Normalise backend-dependent NetCDF and HDF5 attribute values."""
-
-    @classmethod
-    def normalise_value(cls, value: Any) -> Any:
-        """Return a stable representation of an attribute value.
-
-        Existing Python strings are left intact other than removal of trailing
-        NUL padding. Scalar byte strings are decoded as UTF-8. NumPy byte-string
-        arrays are decoded element by element.
-
-        Numeric values and arrays are returned unchanged.
-        """
-        if isinstance(value, str):
-            return value.rstrip("\x00")
-
-        if isinstance(value, (bytes, np.bytes_)):
-            return (
-                bytes(value)
-                .decode(
-                    "utf-8",
-                    errors="strict",
-                )
-                .rstrip("\x00")
-            )
-
-        if isinstance(value, np.ndarray) and value.dtype.kind == "S":
-            decoded = np.char.decode(
-                value,
-                "utf-8",
-                errors="strict",
-            )
-            return np.char.rstrip(decoded, "\x00")
-
-        if isinstance(value, tuple):
-            return tuple(cls.normalise_value(item) for item in value)
-
-        if isinstance(value, list):
-            return [cls.normalise_value(item) for item in value]
-
-        return value
-
-    @classmethod
-    def normalise_attrs(
-        cls,
-        attrs: Mapping[str, Any],
-    ) -> dict[str, Any]:
-        """Normalise all values in an attribute mapping."""
-        return {str(key): cls.normalise_value(value) for key, value in attrs.items()}
-
-
-class DatasetNameRegistry:
-    """Generate deterministic Satpy dataset names.
-
-    Unique basenames are preserved.
-
-    Duplicate basenames are disambiguated using the shortest
-    unique path suffix.
-    """
-
-    def __init__(self, variable_paths: Iterable[str]):
-        """Create a registry for the supplied internal paths."""
-        self._paths = tuple(
-            sorted(self.normalise_path(path) for path in variable_paths)
-        )
-        self._path_to_name = self._build_name_registry(self._paths)
-        self._name_to_path = {
-            dataset_name: path for path, dataset_name in self._path_to_name.items()
-        }
-
-    @staticmethod
-    def normalise_path(path: str) -> str:
-        """Return a canonical NetCDF internal path without a leading slash."""
-        return str(path).strip().lstrip("/")
-
-    @staticmethod
-    def _short_name(path: str) -> str:
-        """Return the basename of an internal path."""
-        return path.rsplit("/", 1)[-1]
-
-    @classmethod
-    def _build_name_registry(
-        cls,
-        paths: tuple[str, ...],
-    ) -> dict[str, str]:
-        """Generate the shortest deterministic unique name for every path."""
-        basename_counts = Counter(cls._short_name(path) for path in paths)
-        result: dict[str, str] = {}
-
-        for path in paths:
-            parts = path.split("/")
-            basename = parts[-1]
-
-            if basename_counts[basename] == 1:
-                result[path] = basename
-                continue
-
-            result[path] = cls._shortest_unique_suffix(path, paths)
-
-        cls._validate_unique_names(result)
-        return result
-
-    @staticmethod
-    def _shortest_unique_suffix(
-        path: str,
-        all_paths: tuple[str, ...],
-    ) -> str:
-        """Return the shortest path suffix that uniquely identifies a path."""
-        parts = path.split("/")
-
-        for suffix_length in range(2, len(parts) + 1):
-            suffix = parts[-suffix_length:]
-
-            matching_paths = [
-                candidate
-                for candidate in all_paths
-                if candidate.split("/")[-suffix_length:] == suffix
-            ]
-
-            if len(matching_paths) == 1:
-                return "__".join(suffix)
-
-        return "__".join(parts)
-
-    @staticmethod
-    def _validate_unique_names(mapping: Mapping[str, str]) -> None:
-        """Raise if a generated Satpy dataset name is not unique."""
-        counts = Counter(mapping.values())
-        duplicates = sorted(name for name, count in counts.items() if count > 1)
-
-        if duplicates:
-            raise ValueError(
-                "Could not generate unique dynamic dataset names: " f"{duplicates!r}"
-            )
-
-    def dataset_name(self, path: str) -> str:
-        """Return the Satpy dataset name for an internal variable path."""
-        return self._path_to_name[self.normalise_path(path)]
-
-    def variable_path(self, dataset_name: str) -> str:
-        """Return the internal path for a Satpy dataset name."""
-        return self._name_to_path[dataset_name]
-
-    def contains_path(self, path: str) -> bool:
-        """Return whether an internal path exists in the registry."""
-        return self.normalise_path(path) in self._path_to_name
-
-
-class CoordinateResolver:
-    """Resolve explicit geographic coordinate relationships.
-
-    Only coordinate variables explicitly referenced through the
-    NetCDF ``coordinates`` attribute are considered.
-
-    No file-wide search, shape heuristics or name guessing are used.
-    """
-
-    def __init__(
-        self,
-        records: Mapping[str, VariableRecord],
-        names: DatasetNameRegistry,
-    ):
-        """Create a resolver for an indexed file."""
-        self._records = records
-        self._names = names
-        self._referenced_coordinate_paths: set[str] = set()
-
-    @property
-    def referenced_coordinate_paths(self) -> frozenset:
-        """Return every coordinate variable referenced by a dataset."""
-        return frozenset(self._referenced_coordinate_paths)
-
-    @staticmethod
-    def geographic_role(attrs: Mapping[str, Any]) -> str | None:
-        """Return latitude or longitude when metadata identifies the role."""
-        standard_name = str(attrs.get("standard_name", "")).strip().lower()
-
-        if standard_name == "latitude":
-            return "latitude"
-
-        if standard_name == "longitude":
-            return "longitude"
-
-        units = str(attrs.get("units", "")).strip().lower()
-
-        if units in LATITUDE_UNITS:
-            return "latitude"
-
-        if units in LONGITUDE_UNITS:
-            return "longitude"
-
-        return None
-
-    @staticmethod
-    def _parse_coordinate_paths(value: Any) -> tuple[str, ...]:
-        """Parse a NetCDF coordinates attribute into canonical paths."""
-        if value is None:
-            return ()
-
-        raw_values: list[str]
-
-        if isinstance(value, str):
-            raw_values = value.split()
-        elif isinstance(value, (tuple, list, np.ndarray)):
-            raw_values = [str(v) for v in value]
-        else:
-            logger.warning(
-                "Ignoring unsupported coordinates attribute type %s",
-                type(value).__name__,
-            )
-            return ()
-
-        return tuple(
-            DatasetNameRegistry.normalise_path(path)
-            for path in raw_values
-            if path.strip()
-        )
-
-    @staticmethod
-    def _coordinates_are_compatible(
-        source: VariableRecord,
-        longitude: VariableRecord,
-        latitude: VariableRecord,
-    ) -> bool:
-        """Validate a geographic coordinate pair against a source variable."""
-        if longitude.dimensions != latitude.dimensions:
-            logger.warning(
-                "Longitude %r and latitude %r have different dimensions: " "%r and %r",
-                longitude.path,
-                latitude.path,
-                longitude.dimensions,
-                latitude.dimensions,
-            )
-            return False
-
-        if longitude.shape != latitude.shape:
-            logger.warning(
-                "Longitude %r and latitude %r have different shapes: " "%r and %r",
-                longitude.path,
-                latitude.path,
-                longitude.shape,
-                latitude.shape,
-            )
-            return False
-
-        source_dimensions = set(source.dimensions)
-        coordinate_dimensions = set(longitude.dimensions)
-
-        if not coordinate_dimensions.issubset(source_dimensions):
-            logger.warning(
-                "Coordinate dimensions %r are not a subset of dimensions %r "
-                "for dataset %r",
-                longitude.dimensions,
-                source.dimensions,
-                source.path,
-            )
-            return False
-
-        return True
-
-    def resolve(self, record: VariableRecord) -> tuple[str, ...]:
-        """Return Satpy dataset names for explicit geographic coordinates.
-
-        Only variables referenced by the source variable's ``coordinates``
-        attribute are considered. No whole-file latitude or longitude search is
-        performed.
-        """
-        coordinate_paths = self._parse_coordinate_paths(record.attrs.get("coordinates"))
-
-        if not coordinate_paths:
-            return ()
-
-        geographic_records: dict[str, VariableRecord] = {}
-
-        for coordinate_reference in coordinate_paths:
-            coordinate_record = self._resolve_coordinate_reference(
-                coordinate_reference,
-                record,
-            )
-
-            if coordinate_record is None:
-                logger.warning(
-                    "Dataset %r references missing coordinate variable %r",
-                    record.path,
-                    coordinate_reference,
-                )
-                continue
-
-            role = self.geographic_role(coordinate_record.attrs)
-
-            if role is None:
-                logger.debug(
-                    "Ignoring non-geographic coordinate %r referenced by %r",
-                    coordinate_record.path,
-                    record.path,
-                )
-                continue
-
-            previous_record = geographic_records.get(role)
-
-            if (
-                previous_record is not None
-                and previous_record.path != coordinate_record.path
-            ):
-                logger.warning(
-                    "Dataset %r references more than one %s coordinate: " "%r and %r",
-                    record.path,
-                    role,
-                    previous_record.path,
-                    coordinate_record.path,
-                )
-                return ()
-
-            geographic_records[role] = coordinate_record
-
-        if set(geographic_records) != {"longitude", "latitude"}:
-            if geographic_records:
-                logger.warning(
-                    "Dataset %r has an incomplete geographic coordinate pair: %r",
-                    record.path,
-                    {role: rec.path for role, rec in geographic_records.items()},
-                )
-            return ()
-
-        longitude_record = geographic_records["longitude"]
-        latitude_record = geographic_records["latitude"]
-
-        if not self._coordinates_are_compatible(
-            record,
-            longitude_record,
-            latitude_record,
-        ):
-            return ()
-
-        self._referenced_coordinate_paths.update(
-            (
-                longitude_record.path,
-                latitude_record.path,
-            )
-        )
-
-        return (
-            self._names.dataset_name(longitude_record.path),
-            self._names.dataset_name(latitude_record.path),
-        )
-
-    def _resolve_coordinate_reference(
-        self,
-        reference: str,
-        source_record: VariableRecord,
-    ) -> VariableRecord | None:
-        """Resolve a coordinate reference.
-
-        Resolution order:
-
-            1. Full path match.
-
-            2. Same-group lookup relative to
-               the requesting dataset.
-
-            3. Unique basename lookup.
-
-            4. Ambiguity failure.
-        """
-        reference = DatasetNameRegistry.normalise_path(reference)
-
-        #
-        # 1. Full-path lookup.
-        #
-
-        record = self._records.get(reference)
-
-        if record is not None:
-            return record
-
-        #
-        # 2. Namespace-local lookup.
-        #
-        # Example:
-        #
-        # source:
-        #   data/band1a/geolocation_data/solar_zenith_angle
-        #
-        # coordinate:
-        #   longitude
-        #
-        # candidate:
-        #   data/band1a/geolocation_data/longitude
-        #
-
-        parent_group = source_record.path.rsplit(
-            "/",
-            1,
-        )[0]
-
-        local_candidate = f"{parent_group}/{reference}"
-
-        record = self._records.get(local_candidate)
-
-        if record is not None:
-
-            logger.debug(
-                "Resolved coordinate %r for %r " "via namespace-local lookup: %r",
-                reference,
-                source_record.path,
-                local_candidate,
-            )
-
-            return record
-
-        #
-        # 3. Global unique-basename lookup.
-        #
-
-        matches = [
-            candidate
-            for candidate in self._records.values()
-            if candidate.name == reference
-        ]
-
-        if len(matches) == 1:
-            return matches[0]
-
-        if len(matches) > 1:
-
-            logger.warning(
-                "Coordinate reference %r is ambiguous: %r",
-                reference,
-                [match.path for match in matches],
-            )
-
-        return None
 
 
 class BackendCompatibility:
@@ -636,7 +158,6 @@ class BackendCompatibility:
                 dtype.names,
                 view.names,
             )
-
             return True
 
         if dtype.itemsize != view.itemsize:
@@ -648,7 +169,6 @@ class BackendCompatibility:
                 dtype.itemsize,
                 view.itemsize,
             )
-
             return True
 
         return False
@@ -1437,7 +957,6 @@ class UVNSFileHandler(NetCDF4FileHandler):
                 lon_name,
                 lat_name,
             )
-
             lons = lons.isel(time=0)
             lats = lats.isel(time=0)
 
@@ -1693,7 +1212,6 @@ class UVNSFileHandler(NetCDF4FileHandler):
                 fill_value,
                 name,
             )
-
             ds[name] = var.where(var != fill_value)
 
         return ds
@@ -1767,7 +1285,6 @@ class UVNSFileHandler(NetCDF4FileHandler):
                         name,
                         value,
                     )
-
                     bad_vars.append(name)
 
             return bad_vars
@@ -1881,7 +1398,6 @@ class Sentinel5WavelengthHandler(WavelengthHandler):
 
             if band_path in processed_bands:
                 continue
-
             processed_bands.add(band_path)
 
             prefix = band_path.replace("/", "__")
@@ -2317,7 +1833,7 @@ class Sentinel4WavelengthHandler(WavelengthHandler):
         Raises:
         ------
         KeyError
-        If the spectral map contains no Chebyshev coefficients.
+            If the spectral map contains no Chebyshev coefficients.
         """
         da = self.fh[f"{detector_path}/{coefficient_name}"]
 
