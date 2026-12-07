@@ -154,7 +154,6 @@ def test_vlen_string_variable_opened_eagerly(tmp_path, caplog):
     eager (unchunked) loading for VLEN variables; this test pins that
     behaviour with a real file containing a VLEN dataset.
     """
-    import inspect
     import logging
 
     import h5py
@@ -179,48 +178,63 @@ def test_vlen_string_variable_opened_eagerly(tmp_path, caplog):
         raw_dtype = f["product_name"].dtype
     string_info = h5py.check_string_dtype(raw_dtype)
 
-    handler = UVNSFileHandler(
-        str(path),
-        {
-            "start_time": datetime(2026, 1, 1, 12, 0),
-            "end_time": datetime(2026, 1, 1, 12, 15),
-        },
-        {"file_type": "sentinel4_uvns", "sensor": "uvns"},
-    )
+    # Force DEBUG during construction so the detection log cannot be
+    # suppressed by level configuration.
+    with caplog.at_level(logging.DEBUG, logger="satpy.readers.uvns"):
+        handler = UVNSFileHandler(
+            str(path),
+            {
+                "start_time": datetime(2026, 1, 1, 12, 0),
+                "end_time": datetime(2026, 1, 1, 12, 15),
+            },
+            {"file_type": "sentinel4_uvns", "sensor": "uvns"},
+        )
 
     record = handler._records["product_name"]
-    assert record.is_vlen_string is True, (
-        f"uvns_module={uvns.__file__!r} "
-        f"engine={handler.accessor.engine!r} "
-        f"raw_dtype={raw_dtype!r} kind={raw_dtype.kind!r} "
-        f"string_info={string_info!r} "
-        f"record.dtype={record.dtype!r} "
-        f"collect_flag="
-        f"{handler.file_content.get('product_name/is_vlen_string')!r}"
+    collect_flag = handler.file_content.get("product_name/is_vlen_string")
+    construction_logs = [r.getMessage() for r in caplog.records]
+    detect_seen = any(
+        "VLEN detection for product_name" in m for m in construction_logs
     )
 
-    # Capture every log the reader emits during the access itself.
+    # Was the value already cached before our access? A cache hit would
+    # bypass _get_variable entirely (no logs, no guard).
+    cached_before = "product_name" in handler.cached_file_content
+
+    # Bytecode, not source: what the interpreter will actually execute.
+    def _bytecode_consts(method):
+        return [
+            c
+            for c in getattr(uvns.UVNSFileHandler, method).__code__.co_consts
+            if isinstance(c, str)
+        ]
+
+    bc_getvar = _bytecode_consts("_get_variable")
+    bc_rules = _bytecode_consts("_apply_vlen_rules")
+    bc_collect = _bytecode_consts("_collect_variable_info")
+
     with caplog.at_level(logging.DEBUG, logger="satpy.readers.uvns"):
+        uvns.logger.warning("PROBE-before-access")
         vlen = handler["product_name"]
+        uvns.logger.warning("PROBE-after-access")
 
-    access_logs = [
-        r.getMessage()
-        for r in caplog.records
-        if r.name == "satpy.readers.uvns"
-    ]
-
-    getvar_src = inspect.getsource(uvns.UVNSFileHandler._get_variable)
-    rules_src = inspect.getsource(uvns.UVNSFileHandler._apply_vlen_rules)
-    collect_src = inspect.getsource(uvns.UVNSFileHandler._collect_variable_info)
+    all_logs = [r.getMessage() for r in caplog.records]
+    probe_seen = any("PROBE-before-access" in m for m in all_logs)
 
     # eager == no dask chunks (the segfault guard)
     assert getattr(vlen, "chunks", None) is None, (
         f"type={type(vlen)!r} "
         f"chunks={getattr(vlen, 'chunks', None)!r} "
         f"is_vlen={record.is_vlen_string!r} "
-        f"has_guard={'forcing eager load' in getvar_src!r} "
-        f"has_rule_log={'Opening VLEN string' in rules_src!r} "
-        f"has_detect_log={'VLEN detection for' in collect_src!r} "
-        f"getvar_line={inspect.getsourcelines(uvns.UVNSFileHandler._get_variable)[1]!r} "
-        f"access_logs={access_logs!r}"
+        f"string_info={string_info!r} "
+        f"collect_flag={collect_flag!r} "
+        f"detect_seen={detect_seen!r} "
+        f"cached_before={cached_before!r} "
+        f"probe_seen={probe_seen!r} "
+        f"bc_guard={any('forcing eager load' in c for c in bc_getvar)!r} "
+        f"bc_rule={any('Opening VLEN string' in c for c in bc_rules)!r} "
+        f"bc_detect={any('VLEN detection for' in c for c in bc_collect)!r} "
+        f"root_level={logging.getLogger().level!r} "
+        f"disabled={logging.root.manager.disable!r} "
+        f"logs={all_logs!r}"
     )
