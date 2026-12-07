@@ -117,7 +117,7 @@ class TestSEVIRIICAREReader:
         for v in datasets.values():
             date = dt.datetime(2004, 12, 29, 12, 27, 44)
             assert v.attrs["end_time"] == date
-            assert v.attrs["calibration"] == "reflectance"
+            assert v.attrs["calibration"] == "unnormalized_reflectance"
 
     def test_load_dataset_ir(self):
         """Test loading all datasets from a full swath file."""

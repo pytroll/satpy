@@ -146,12 +146,3 @@ class TestGOESNCEUMFileHandlerVIS:
                 # ... this only compares the valid (unmasked) elements
                 assert np.all(self.vis_data == data.to_masked_array()), \
                     f"get_dataset() returns invalid unnormalized_reflectance for channel {ch}"
-
-    # 8< v1.0
-    def test_reflectance_warns(self):
-        """Test that requesting reflectance calibration issues a warning."""
-        import pytest
-        with pytest.warns(DeprecationWarning, match="is missing Solar Zenith Angle"):
-            _ = self.reader.get_dataset(
-                key=make_dataid(name="00_7", calibration="reflectance"), info={})
-    # >8 v1.0

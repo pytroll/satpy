@@ -168,7 +168,6 @@ from __future__ import absolute_import, division, print_function, unicode_litera
 import datetime as dt
 import logging
 from functools import cached_property
-from warnings import warn
 
 import numpy as np
 import xarray as xr
@@ -442,9 +441,6 @@ class FCIL1cNCFileHandler(NetCDF4FsspecFileHandler):
 
         # remove unpacking parameters for calibrated data
         if key["calibration"] in ["brightness_temperature",
-                                  # 8< v1.0
-                                  "reflectance",
-                                  # >8 v1.0
                                   "unnormalized_reflectance",
                                   "radiance"]:
             resattrs.pop("add_offset")
@@ -708,9 +704,6 @@ class FCIL1cNCFileHandler(NetCDF4FsspecFileHandler):
     def calibrate(self, data, key):
         """Calibrate data."""
         if key["calibration"] in ["brightness_temperature",
-                                  # 8< v1.0
-                                  "reflectance",
-                                  # >8 v1.0
                                   "unnormalized_reflectance",
                                   "radiance"]:
             data = self.calibrate_counts_to_physical_quantity(data, key)
@@ -718,9 +711,6 @@ class FCIL1cNCFileHandler(NetCDF4FsspecFileHandler):
             logger.error(
                 "Received unknown calibration key.  Expected "
                 "'brightness_temperature', "
-                # 8< v1.0
-                "'reflectance', "
-                # >8 v1.0
                 "'radiance', 'unnormalized_reflectance' or 'counts', got "
                 + key["calibration"] + ".")
 
@@ -735,20 +725,7 @@ class FCIL1cNCFileHandler(NetCDF4FsspecFileHandler):
         if key["calibration"] == "brightness_temperature":
             data = self.calibrate_rad_to_bt(data, key)
         elif key["calibration"] in [
-                # 8< v1.0
-                "reflectance",
-                # >8 v1.0
                 "unnormalized_reflectance"]:
-            # 8< v1.0
-            if key["calibration"] == "reflectance":
-                warn(
-                    "The 'reflectance' calibration for FCI L1b is missing Solar Zenith Angle (SZA) "
-                    "normalization and is actually unnormalized reflectance. To reflect this, "
-                    "'reflectance' is deprecated; please use 'unnormalized_reflectance' instead. "
-                    "The underlying data remain identical.",
-                    DeprecationWarning,
-                    stacklevel=2)
-            # >8 v1.0
             data = self.calibrate_rad_to_refl(data, key)
 
         return data

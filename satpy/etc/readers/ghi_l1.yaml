@@ -47,11 +47,6 @@ datasets:
       500: { file_type: ghi_l1_0500m }
       2000: { file_type: ghi_l1_2000m }
     calibration:
-      # 8< v1.0
-      reflectance:
-        standard_name: toa_bidirectional_reflectance
-        units: "%"
-      # >8 v1.0
       unnormalized_reflectance:
         standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
@@ -69,11 +64,6 @@ datasets:
       1000: { file_type: ghi_l1_1000m }
       2000: { file_type: ghi_l1_2000m }
     calibration:
-      # 8< v1.0
-      reflectance:
-        standard_name: toa_bidirectional_reflectance
-        units: "%"
-      # >8 v1.0
       unnormalized_reflectance:
         standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
@@ -91,11 +81,6 @@ datasets:
       1000: { file_type: ghi_l1_1000m }
       2000: { file_type: ghi_l1_2000m }
     calibration:
-      # 8< v1.0
-      reflectance:
-        standard_name: toa_bidirectional_reflectance
-        units: "%"
-      # >8 v1.0
       unnormalized_reflectance:
         standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
@@ -113,11 +98,6 @@ datasets:
       1000: { file_type: ghi_l1_1000m }
       2000: { file_type: ghi_l1_2000m }
     calibration:
-      # 8< v1.0
-      reflectance:
-        standard_name: toa_bidirectional_reflectance
-        units: "%"
-      # >8 v1.0
       unnormalized_reflectance:
         standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
@@ -135,11 +115,6 @@ datasets:
       1000: { file_type: ghi_l1_1000m }
       2000: { file_type: ghi_l1_2000m }
     calibration:
-      # 8< v1.0
-      reflectance:
-        standard_name: toa_bidirectional_reflectance
-        units: "%"
-      # >8 v1.0
       unnormalized_reflectance:
         standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
@@ -157,11 +132,6 @@ datasets:
       1000: { file_type: ghi_l1_1000m }
       2000: { file_type: ghi_l1_2000m }
     calibration:
-      # 8< v1.0
-      reflectance:
-        standard_name: toa_bidirectional_reflectance
-        units: "%"
-      # >8 v1.0
       unnormalized_reflectance:
         standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"

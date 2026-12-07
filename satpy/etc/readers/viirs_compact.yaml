@@ -44,11 +44,6 @@ datasets:
     wavelength: [0.402, 0.412, 0.422]
     resolution: 742
     calibration:
-      # 8< v1.0
-      reflectance:
-        standard_name: toa_bidirectional_reflectance
-        units: "%"
-      # >8 v1.0
       unnormalized_reflectance:
         standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
@@ -64,11 +59,6 @@ datasets:
     wavelength: [0.436, 0.445, 0.454]
     resolution: 742
     calibration:
-      # 8< v1.0
-      reflectance:
-        standard_name: toa_bidirectional_reflectance
-        units: "%"
-      # >8 v1.0
       unnormalized_reflectance:
         standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
@@ -84,11 +74,6 @@ datasets:
     wavelength: [0.478, 0.488, 0.498]
     resolution: 742
     calibration:
-      # 8< v1.0
-      reflectance:
-        standard_name: toa_bidirectional_reflectance
-        units: "%"
-      # >8 v1.0
       unnormalized_reflectance:
         standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
@@ -104,11 +89,6 @@ datasets:
     wavelength: [0.545, 0.555, 0.565]
     resolution: 742
     calibration:
-      # 8< v1.0
-      reflectance:
-        standard_name: toa_bidirectional_reflectance
-        units: "%"
-      # >8 v1.0
       unnormalized_reflectance:
         standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
@@ -124,11 +104,6 @@ datasets:
     wavelength: [0.662, 0.672, 0.682]
     resolution: 742
     calibration:
-      # 8< v1.0
-      reflectance:
-        standard_name: toa_bidirectional_reflectance
-        units: "%"
-      # >8 v1.0
       unnormalized_reflectance:
         standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
@@ -144,11 +119,6 @@ datasets:
     wavelength: [0.739, 0.746, 0.754]
     resolution: 742
     calibration:
-      # 8< v1.0
-      reflectance:
-        standard_name: toa_bidirectional_reflectance
-        units: "%"
-      # >8 v1.0
       unnormalized_reflectance:
         standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
@@ -164,11 +134,6 @@ datasets:
     wavelength: [0.846, 0.865, 0.885]
     resolution: 742
     calibration:
-      # 8< v1.0
-      reflectance:
-        standard_name: toa_bidirectional_reflectance
-        units: "%"
-      # >8 v1.0
       unnormalized_reflectance:
         standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
@@ -184,11 +149,6 @@ datasets:
     wavelength: [1.230, 1.240, 1.250]
     resolution: 742
     calibration:
-      # 8< v1.0
-      reflectance:
-        standard_name: toa_bidirectional_reflectance
-        units: "%"
-      # >8 v1.0
       unnormalized_reflectance:
         standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
@@ -204,11 +164,6 @@ datasets:
     resolution: 742
     wavelength: [1.371, 1.378, 1.386]
     calibration:
-      # 8< v1.0
-      reflectance:
-        standard_name: toa_bidirectional_reflectance
-        units: "%"
-      # >8 v1.0
       unnormalized_reflectance:
         standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
@@ -224,11 +179,6 @@ datasets:
     wavelength: [1.580, 1.610, 1.640]
     resolution: 742
     calibration:
-      # 8< v1.0
-      reflectance:
-        standard_name: toa_bidirectional_reflectance
-        units: "%"
-      # >8 v1.0
       unnormalized_reflectance:
         standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
@@ -244,11 +194,6 @@ datasets:
     resolution: 742
     wavelength: [2.225, 2.250, 2.275]
     calibration:
-      # 8< v1.0
-      reflectance:
-        standard_name: toa_bidirectional_reflectance
-        units: "%"
-      # >8 v1.0
       unnormalized_reflectance:
         standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"

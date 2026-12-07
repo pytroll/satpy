@@ -83,13 +83,6 @@ DICT_CALIBRATION = {"radiance": {"dtype": np.float32,
                                                 },
                                  },
 
-                    # 8< v1.0
-                    "reflectance": {"dtype": np.float32,
-                                    "attrs_dict": {"calibration": "reflectance",
-                                                   "units": "%"
-                                                   },
-                                    },
-                    # >8 v1.0
                     "unnormalized_reflectance": {"dtype": np.float32,
                                         "attrs_dict": {"calibration": "unnormalized_reflectance",
                                                        "units": "%"
@@ -633,15 +626,9 @@ class ModuleTestFCIL1cNcReader:
         """Test the value for different channels."""
         self._get_assert_attrs(res, ch, dict_arg["attrs_dict"])
         if dict_arg["attrs_dict"]["calibration"] in ["radiance", "brightness_temperature",
-                                                     # 8< v1.0
-                                                     "reflectance",
-                                                     # >8 v1.0
                                                      "unnormalized_reflectance"]:
             self._get_assert_erased_attrs(res, ch)
         if dict_arg["attrs_dict"]["calibration"] in [
-                # 8< v1.0
-                "reflectance",
-                # >8 v1.0
                 "unnormalized_reflectance"]:
             self._unnormalized_reflectance_test(res[ch], filenames)
         else:
@@ -705,9 +692,6 @@ class TestFCIL1cNCReader(ModuleTestFCIL1cNcReader):
         assert len(files) == 0
 
     @pytest.mark.parametrize("calibration", ["counts", "radiance", "brightness_temperature",
-                                             # 8< v1.0
-                                             "reflectance",
-                                             # >8 v1.0
                                              "unnormalized_reflectance"])
     @pytest.mark.parametrize(("fh_param", "res_type", "engine"), [
             *[(lazy_fixture("FakeFCIFileHandlerFDHSI_fixture"), "hdfi", engine) for engine in ENGINES],
@@ -728,13 +712,6 @@ class TestFCIL1cNCReader(ModuleTestFCIL1cNcReader):
             list_grid = fh_param["channels"]["solar_grid_type"]
             expected_res_n["hdfi"] = 8
             expected_res_n["hrfi"] = 2
-        # 8< v1.0
-        elif calibration == "reflectance":
-            list_chan = fh_param["channels"]["solar"]
-            list_grid = fh_param["channels"]["solar_grid_type"]
-            expected_res_n["hdfi"] = 8
-            expected_res_n["hrfi"] = 2
-        # >8 v1.0
         elif calibration == "brightness_temperature":
             list_chan = fh_param["channels"]["terran"]
             list_grid = fh_param["channels"]["terran_grid_type"]
@@ -809,7 +786,7 @@ class TestFCIL1cNCReader(ModuleTestFCIL1cNcReader):
         assert "_FillValue" not in res["ir_105"].attrs
 
         reader = _get_reader_with_filehandlers(fh_param["filenames"], reader_configs)
-        did = make_dataid(name="vis_06", calibration="reflectance")
+        did = make_dataid(name="vis_06", calibration="unnormalized_reflectance")
         res = reader.load([did], pad_data=False)
         assert "_FillValue" not in res["vis_06"].attrs
 
@@ -1128,9 +1105,6 @@ class TestFCIL1cNCReaderBadData:
 
     @pytest.mark.parametrize("engine", ENGINES)
     @pytest.mark.parametrize("calibration", [
-        # 8< v1.0
-        "reflectance",
-        # >8 v1.0
         "unnormalized_reflectance"])
     def test_handling_bad_data_vis(self, reader_configs, caplog, calibration, fdhsi_bad_data_file, engine):
         """Test handling of bad VIS data."""

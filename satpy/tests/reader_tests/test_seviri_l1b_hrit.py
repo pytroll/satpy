@@ -427,15 +427,9 @@ class TestHRITMSGCalibration(TestFileHandlerCalibrationBase):
             ("VIS006", "counts", "NOMINAL", False),
             ("VIS006", "radiance", "NOMINAL", False),
             ("VIS006", "radiance", "GSICS", False),
-            # 8< v1.0
-            ("VIS006", "reflectance", "NOMINAL", False),
-            # >8 v1.0
             ("VIS006", "unnormalized_reflectance", "NOMINAL", False),
             # VIS channel, external coefficients (mode should have no effect)
             ("VIS006", "radiance", "GSICS", True),
-            # 8< v1.0
-            ("VIS006", "reflectance", "NOMINAL", True),
-            # >8 v1.0
             ("VIS006", "unnormalized_reflectance", "NOMINAL", True),
             # IR channel, internal coefficients
             ("IR_108", "counts", "NOMINAL", False),
@@ -450,15 +444,9 @@ class TestHRITMSGCalibration(TestFileHandlerCalibrationBase):
             ("HRV", "counts", "NOMINAL", False),
             ("HRV", "radiance", "NOMINAL", False),
             ("HRV", "radiance", "GSICS", False),
-            # 8< v1.0
-            ("HRV", "reflectance", "NOMINAL", False),
-            # >8 v1.0
             ("HRV", "unnormalized_reflectance", "NOMINAL", False),
             # HRV channel, external coefficients (mode should have no effect)
             ("HRV", "radiance", "GSICS", True),
-            # 8< v1.0
-            ("HRV", "reflectance", "NOMINAL", True),
-            # >8 v1.0
             ("HRV", "unnormalized_reflectance", "NOMINAL", True),
         ]
     )

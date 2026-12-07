@@ -480,14 +480,6 @@ class TestAHICalibration:
                                calibration="brightness_temperature")
         np.testing.assert_allclose(bt, bt_exp)
 
-        # 8< v1.0
-        # Reflectance
-        refl_exp = np.array([[2.92676, 2.214325],
-                             [1.50189, 0.]])
-        with pytest.warns(DeprecationWarning, match="is missing Solar Zenith Angle"):
-            refl = self.fh.calibrate(data=self.counts, calibration="reflectance")
-        assert np.allclose(refl, refl_exp)
-        # >8 v1.0
 
         # unnormalized_reflectance
         refl_exp = np.array([[2.92676, 2.214325],

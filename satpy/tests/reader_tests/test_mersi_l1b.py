@@ -519,15 +519,16 @@ class MERSI12llL1BTester(MERSIL1BTester):
                         res.__getitem__(band)
 
             if resolution in ["all", "250"]:
-                _assert_bands_mda_as_exp(res, self.vis_250_bands, ("reflectance", "%", (2 * 40, 2048 * 2)))
+                _assert_bands_mda_as_exp(res, self.vis_250_bands, ("unnormalized_reflectance", "%", (2 * 40, 2048 * 2)))
                 _assert_bands_mda_as_exp(res, self.ir_250_bands, ("brightness_temperature", "K", (2 * 40, 2048 * 2)))
 
                 if resolution == "all":
-                    _assert_bands_mda_as_exp(res, self.vis_1000_bands, ("reflectance", "%", (2 * 10, 2048)))
+                    _assert_bands_mda_as_exp(
+                        res, self.vis_1000_bands, ("unnormalized_reflectance", "%", (2 * 10, 2048)))
                     _assert_bands_mda_as_exp(res, self.ir_1000_bands, ("brightness_temperature", "K", (2 * 10, 2048)))
             else:
-                _assert_bands_mda_as_exp(res, self.vis_250_bands, ("reflectance", "%", (2 * 10, 2048)))
-                _assert_bands_mda_as_exp(res, self.vis_1000_bands, ("reflectance", "%", (2 * 10, 2048)))
+                _assert_bands_mda_as_exp(res, self.vis_250_bands, ("unnormalized_reflectance", "%", (2 * 10, 2048)))
+                _assert_bands_mda_as_exp(res, self.vis_1000_bands, ("unnormalized_reflectance", "%", (2 * 10, 2048)))
                 _assert_bands_mda_as_exp(res, self.ir_250_bands, ("brightness_temperature", "K", (2 * 10, 2048)))
                 _assert_bands_mda_as_exp(res, self.ir_1000_bands, ("brightness_temperature", "K", (2 * 10, 2048)))
 
@@ -701,17 +702,3 @@ class TestMERSIRML1B(MERSIL1BTester):
             assert res[band_name].shape == (20, 4096)
             assert res[band_name].attrs["calibration"] == "radiance"
             assert res[band_name].attrs["units"] == "mW/ (m2 cm-1 sr)"
-
-    # 8< v1.0
-    def test_reflectance_warns(self):
-        """Test that loading reflectances issue a warning."""
-        from satpy.readers.core.loading import load_reader
-        from satpy.tests.utils import make_dataid
-        filenames = self.filenames_500m
-        reader = load_reader(self.reader_configs)
-        files = reader.select_files_from_pathnames(filenames)
-        reader.create_filehandlers(files)
-
-        with pytest.warns(DeprecationWarning, match="is missing Solar Zenith Angle"):
-            _ = reader.load([make_dataid(name="1", calibration="reflectance")])
-    # >8 v1.0

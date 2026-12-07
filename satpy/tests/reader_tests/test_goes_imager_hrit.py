@@ -149,16 +149,6 @@ class TestHRITGOESFileHandler:
                                                    "projection_latitude": 0.0,
                                                    "projection_altitude": ALTITUDE}
 
-    # 8< v1.0
-    @mock.patch("satpy.readers.goes_imager_hrit.HRITFileHandler.get_dataset")
-    def test_reflectance_warns(self, base_get_dataset):
-        """Test get_dataset."""
-        import pytest
-        key = make_dataid(name="CH1", calibration="reflectance")
-        base_get_dataset.return_value = DataArray(np.arange(25).reshape(5, 5))
-        with pytest.warns(DeprecationWarning, match="is missing Solar Zenith Angle"):
-            _ = self.reader.get_dataset(key, {})
-    # >8 v1.0
 
     def test_get_area_def(self):
         """Test getting the area definition."""

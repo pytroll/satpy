@@ -22,11 +22,6 @@ datasets:
     wavelength: [0.58, 0.63, 0.68]
     resolution: 1050
     calibration:
-      # 8< v1.0
-      reflectance:
-        standard_name: toa_bidirectional_reflectance
-        units: "%"
-      # >8 v1.0
       unnormalized_reflectance:
         standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
@@ -39,11 +34,6 @@ datasets:
     wavelength: [0.725, 0.8625, 1.0]
     resolution: 1050
     calibration:
-      # 8< v1.0
-      reflectance:
-        standard_name: toa_bidirectional_reflectance
-        units: "%"
-      # >8 v1.0
       unnormalized_reflectance:
         standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
@@ -56,11 +46,6 @@ datasets:
     wavelength: [1.58, 1.61, 1.64]
     resolution: 1050
     calibration:
-      # 8< v1.0
-      reflectance:
-        standard_name: toa_bidirectional_reflectance
-        units: "%"
-      # >8 v1.0
       unnormalized_reflectance:
         standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
@@ -73,11 +58,6 @@ datasets:
     wavelength: [1.58, 1.61, 1.64]
     resolution: 1050
     calibration:
-      # 8< v1.0
-      reflectance:
-        standard_name: toa_bidirectional_reflectance
-        units: "%"
-      # >8 v1.0
       unnormalized_reflectance:
         standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"

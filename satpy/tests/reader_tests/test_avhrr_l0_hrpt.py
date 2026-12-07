@@ -93,11 +93,6 @@ class TestHRPTGetCalibratedVIS:
         result = hrpt_fh.get_dataset(make_dataid(name="1", calibration="unnormalized_reflectance"), {})
         np.testing.assert_allclose(result.values.mean(), 57.772733)
 
-    def test_reflectance_warns(self, hrpt_fh):
-        """Test that asking for reflectance issues a warning."""
-        with pytest.warns(DeprecationWarning, match="is missing Solar Zenith Angle"):
-            _ = hrpt_fh.get_dataset(make_dataid(name="1", calibration="reflectance"), {})
-
 
 
 class TestHRPTGetCalibratedBT:

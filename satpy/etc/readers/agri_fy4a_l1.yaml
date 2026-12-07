@@ -53,11 +53,6 @@ datasets:
       2000: { file_type: agri_l1_2000m }
       4000: { file_type: agri_l1_4000m }
     calibration:
-      # 8< v1.0
-      reflectance:
-        standard_name: toa_bidirectional_reflectance
-        units: "%"
-      # >8 v1.0
       unnormalized_reflectance:
         standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
@@ -76,11 +71,6 @@ datasets:
       2000: { file_type: agri_l1_2000m }
       4000: { file_type: agri_l1_4000m }
     calibration:
-      # 8< v1.0
-      reflectance:
-        standard_name: toa_bidirectional_reflectance
-        units: "%"
-      # >8 v1.0
       unnormalized_reflectance:
         standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
@@ -98,11 +88,6 @@ datasets:
       2000: { file_type: agri_l1_2000m }
       4000: { file_type: agri_l1_4000m }
     calibration:
-      # 8< v1.0
-      reflectance:
-        standard_name: toa_bidirectional_reflectance
-        units: "%"
-      # >8 v1.0
       unnormalized_reflectance:
         standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
@@ -119,11 +104,6 @@ datasets:
       2000: { file_type: agri_l1_2000m }
       4000: { file_type: agri_l1_4000m }
     calibration:
-      # 8< v1.0
-      reflectance:
-        standard_name: toa_bidirectional_reflectance
-        units: "%"
-      # >8 v1.0
       unnormalized_reflectance:
         standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
@@ -140,11 +120,6 @@ datasets:
       2000: { file_type: agri_l1_2000m }
       4000: { file_type: agri_l1_4000m }
     calibration:
-      # 8< v1.0
-      reflectance:
-        standard_name: toa_bidirectional_reflectance
-        units: "%"
-      # >8 v1.0
       unnormalized_reflectance:
         standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
@@ -161,11 +136,6 @@ datasets:
       2000: { file_type: agri_l1_2000m }
       4000: { file_type: agri_l1_4000m }
     calibration:
-      # 8< v1.0
-      reflectance:
-        standard_name: toa_bidirectional_reflectance
-        units: "%"
-      # >8 v1.0
       unnormalized_reflectance:
         standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
