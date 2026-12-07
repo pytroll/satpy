@@ -39,7 +39,6 @@ import pytest
         "RatioCompositor",
         "RatioSharpenedRGB",
         "RealisticColors",
-        "RGBCompositor",
         "SandwichCompositor",
         "SelfSharpenedRGB",
         "SimpleFireMaskCompositor",

@@ -296,7 +296,7 @@ composites:
     high_resolution_band: blue
 
   natural_color_sun:
-    compositor: !!python/name:satpy.composites.core.RGBCompositor
+    compositor: !!python/name:satpy.composites.core.GenericCompositor
     prerequisites:
     - name: I03
       modifiers: [sunz_corrected_iband]
@@ -307,7 +307,7 @@ composites:
     standard_name: natural_color
 
   natural_color_surf:
-    compositor: !!python/name:satpy.composites.core.RGBCompositor
+    compositor: !!python/name:satpy.composites.core.GenericCompositor
     prerequisites:
     - name: surf_refl_I03
     - name: surf_refl_I02
@@ -315,7 +315,7 @@ composites:
     standard_name: natural_color
 
   natural_color_lowres_surf:
-    compositor: !!python/name:satpy.composites.core.RGBCompositor
+    compositor: !!python/name:satpy.composites.core.GenericCompositor
     prerequisites:
     - name: surf_refl_M10
     - name: surf_refl_M07
@@ -335,7 +335,7 @@ composites:
 
 
   true_color_lowres_surf:
-    compositor: !!python/name:satpy.composites.core.RGBCompositor
+    compositor: !!python/name:satpy.composites.core.GenericCompositor
     prerequisites:
     - name: surf_refl_M05
     - name: surf_refl_M04
@@ -354,7 +354,7 @@ composites:
     high_resolution_band: red
 
   natural_color_sun_lowres:
-    compositor: !!python/name:satpy.composites.core.RGBCompositor
+    compositor: !!python/name:satpy.composites.core.GenericCompositor
     prerequisites:
     - name: M10
       modifiers: [sunz_corrected]
