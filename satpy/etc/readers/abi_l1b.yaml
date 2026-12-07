@@ -153,11 +153,6 @@ datasets:
       radiance:
         standard_name: toa_outgoing_radiance_per_unit_wavelength
         units: W m-2 um-1 sr-1
-      # 8< v1.0
-      reflectance:
-        standard_name: toa_bidirectional_reflectance
-        units: "%"
-      # >8 v1.0
       unnormalized_reflectance:
         standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
@@ -174,11 +169,6 @@ datasets:
       radiance:
         standard_name: toa_outgoing_radiance_per_unit_wavelength
         units: W m-2 um-1 sr-1
-      # 8< v1.0
-      reflectance:
-        standard_name: toa_bidirectional_reflectance
-        units: "%"
-      # >8 v1.0
       unnormalized_reflectance:
         standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
@@ -195,11 +185,6 @@ datasets:
       radiance:
         standard_name: toa_outgoing_radiance_per_unit_wavelength
         units: W m-2 um-1 sr-1
-      # 8< v1.0
-      reflectance:
-        standard_name: toa_bidirectional_reflectance
-        units: "%"
-      # >8 v1.0
       unnormalized_reflectance:
         standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
@@ -216,11 +201,6 @@ datasets:
       radiance:
         standard_name: toa_outgoing_radiance_per_unit_wavelength
         units: W m-2 um-1 sr-1
-      # 8< v1.0
-      reflectance:
-        standard_name: toa_bidirectional_reflectance
-        units: "%"
-      # >8 v1.0
       unnormalized_reflectance:
         standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
@@ -237,11 +217,6 @@ datasets:
       radiance:
         standard_name: toa_outgoing_radiance_per_unit_wavelength
         units: W m-2 um-1 sr-1
-      # 8< v1.0
-      reflectance:
-        standard_name: toa_bidirectional_reflectance
-        units: "%"
-      # >8 v1.0
       unnormalized_reflectance:
         standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
@@ -258,11 +233,6 @@ datasets:
       radiance:
         standard_name: toa_outgoing_radiance_per_unit_wavelength
         units: W m-2 um-1 sr-1
-      # 8< v1.0
-      reflectance:
-        standard_name: toa_bidirectional_reflectance
-        units: "%"
-      # >8 v1.0
       unnormalized_reflectance:
         standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"

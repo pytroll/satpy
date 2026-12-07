@@ -297,9 +297,6 @@ class AVHRRAAPPL1BFile(AAPPL1BaseFileHandler):
             calib_coeffs = {}
 
         units = {
-            # 8< v1.0
-            "reflectance": "%",
-            # >8 v1.0
             "unnormalized_reflectance": "%",
             "brightness_temperature": "K",
             "counts": "",
@@ -534,25 +531,11 @@ def _vis_calibrate(data,
     *calib_type* in count, unnormalized_reflectance, radiance.
 
     """
-    # 8< v1.0
-    import warnings
-    if calib_type == "reflectance":
-        warnings.warn(
-                "The 'reflectance' calibration for AVHRR AAPP L1b is missing Solar Zenith Angle (SZA) "
-                "normalization and is actually unnormalized reflectance. To reflect this, "
-                "'reflectance' is deprecated; please use 'unnormalized_reflectance' instead. "
-                "The underlying data remain identical.",
-                DeprecationWarning,
-                stacklevel=2)
-    # >8 v1.0
     # Calibration count to albedo, the calibration is performed separately for
     # two value ranges.
     if calib_type not in [
             "counts",
             "radiance",
-            # 8< v1.0
-            "reflectance",
-            # >8 v1.0
             "unnormalized_reflectance"]:
         raise ValueError("Calibration " + calib_type + " unknown!")
 

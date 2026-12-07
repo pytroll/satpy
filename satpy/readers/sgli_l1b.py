@@ -17,7 +17,6 @@ Use dataset names ``T1`` and ``T2`` for the 10.8 and 12.0 µm thermal infrared r
 
 import datetime as dt
 import logging
-from warnings import warn
 
 import dask.array as da
 import h5py
@@ -113,23 +112,10 @@ class HDF5SGLI(BaseFileHandler):
         if calibration == "counts":
             return dataset
         if calibration in [
-                # 8< v1.0
-                "reflectance",
-                # >8 v1.0
                 "unnormalized_reflectance"]:
             calibrated = (dataset * attrs["Slope_reflectance"] + attrs["Offset_reflectance"]) * 100
         elif calibration == "radiance":
             calibrated = dataset * attrs["Slope"] + attrs["Offset"]
-        # 8< v1.0
-        if calibration == "reflectance":
-            warn(
-                "The 'reflectance' calibration for SGLI L1b is missing Solar Zenith Angle (SZA) "
-                "normalization and is actually unnormalized reflectance. To reflect this, "
-                "'reflectance' is deprecated; please use 'unnormalized_reflectance' instead. "
-                "The underlying data remain identical.",
-                DeprecationWarning,
-                stacklevel=2)
-        # >8 v1.0
         missing, _ = self.get_missing_and_saturated(attrs)
         return calibrated.where(dataset < missing)
 

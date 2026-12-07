@@ -14,7 +14,6 @@ For more information on this format, the reader can refer to the
 
 import datetime as dt
 import logging
-import warnings
 from contextlib import suppress
 
 import dask.array as da
@@ -233,9 +232,6 @@ class VIIRSCompactFileHandler(BaseFileHandler):
         if dataset_key["calibration"] == "counts":
             raise NotImplementedError("Can't get counts from this data")
         if dataset_key["calibration"] in ["unnormalized_reflectance",
-                                          # 8< v1.0
-                                          "reflectance",
-                                          # >8 v1.0
                                           "brightness_temperature"]:
             # do calibrate
             try:
@@ -245,16 +241,6 @@ class VIIRSCompactFileHandler(BaseFileHandler):
                 dse = h5attrs["EarthSunDistanceNormalised"]
                 rads *= 100 * np.pi * a_vis / b_vis * (dse**2)
                 unit = "%"
-                # 8< v1.0
-                if dataset_key["calibration"] == "reflectance":
-                    warnings.warn(
-                        "The 'reflectance' calibration for VIIRS Compact is missing Solar Zenith Angle (SZA) "
-                        "normalization and is actually unnormalized reflectance. To reflect this, "
-                        "'reflectance' is deprecated; please use 'unnormalized_reflectance' instead. "
-                        "The underlying data remain identical.",
-                        DeprecationWarning,
-                        stacklevel=2)
-                # >8 v1.0
             except KeyError:
                 # Maybe it's IR data?
                 try:

@@ -109,15 +109,6 @@ class TestSCMIFileHandler(unittest.TestCase):
         assert orb_params["projection_latitude"] == 0.0
         assert orb_params["projection_altitude"] == 35785831.0
 
-    # 8< v1.0
-    def test_load_reflectance_warns(self):
-        """Test that using reflectance as calibration issues a warning."""
-        from satpy.tests.utils import make_dataid
-
-        with pytest.warns(DeprecationWarning, match="is missing Solar Zenith Angle"):
-            _ = self.reader.get_dataset(
-                make_dataid(name="C05", calibration="reflectance"), {})
-    # >8 v1.0
 
 
 class TestSCMIFileHandlerArea(unittest.TestCase):

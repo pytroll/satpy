@@ -127,9 +127,6 @@ class EPSAVHRRFile(BaseFileHandler):
     sensors = {"AVHR": "avhrr-3"}
 
     units = {
-        # 8< v1.0
-        "reflectance": "%",
-        # >8 v1.0
         "unnormalized_reflectance": "%",
         "brightness_temperature": "K",
         "radiance":  "W m^-2 sr^-1"}
@@ -266,17 +263,6 @@ class EPSAVHRRFile(BaseFileHandler):
 
     def get_dataset(self, key, info):
         """Get calibrated channel data."""
-        # 8< v1.0
-        import warnings
-        if "calibration" in key and key["calibration"] == "reflectance":
-            warnings.warn(
-                "The 'reflectance' calibration for AVHRR EPS L1b is missing Solar Zenith Angle (SZA) "
-                "normalization and is actually unnormalized reflectance. To reflect this, "
-                "'reflectance' is deprecated; please use 'unnormalized_reflectance' instead. "
-                "The underlying data remain identical.",
-                DeprecationWarning,
-                stacklevel=2)
-        # >8 v1.0
         if self.sections is None:
             self._read_all()
 
@@ -334,9 +320,6 @@ class EPSAVHRRFile(BaseFileHandler):
     def _get_calibrated_dataarray(self, key):
         """Get a calibrated dataarray."""
         if key["calibration"] not in [
-                # 8< v1.0
-                "reflectance",
-                # >8 v1.0
                 "unnormalized_reflectance",
                 "brightness_temperature",
                 "radiance"]:
@@ -352,9 +335,6 @@ class EPSAVHRRFile(BaseFileHandler):
 
         if channel_name in ["1", "2", "3A"]:
             if key["calibration"] in [
-                    # 8< v1.0
-                    "reflectance",
-                    # >8 v1.0
                     "unnormalized_reflectance",
                     ]:
                 array = radiance_to_unnormalized_reflectance(array,

@@ -76,27 +76,12 @@ class DscovrEpicL1BH5FileHandler(HDF5FileHandler):
     def calibrate(data, ds_name, calibration=None):
         """Convert counts input reflectance."""
         if calibration in [
-                # 8< v1.0
-                "reflectance",
-                # >8 v1.0
                 "unnormalized_reflectance"]:
             return data * CALIB_COEFS[ds_name] * 100.
         return data
 
     def get_dataset(self, dataset_id, ds_info):
         """Load a dataset."""
-        # 8< v1.0
-        import warnings
-        if "calibration" in dataset_id and dataset_id["calibration"] == "reflectance":
-            warnings.warn(
-                "The 'reflectance' calibration for EPIC L1b is missing Solar Zenith Angle (SZA) "
-                "normalization and is actually unnormalized reflectance. To reflect this, "
-                "'reflectance' is deprecated; please use 'unnormalized_reflectance' instead. "
-                "The underlying data remain identical.",
-                DeprecationWarning,
-                stacklevel=2)
-        # >8 v1.0
-
         ds_name = dataset_id["name"]
 
         logger.debug("Reading in get_dataset %s.", ds_name)

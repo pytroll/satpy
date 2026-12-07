@@ -332,17 +332,6 @@ class GMS5VISSRFileHandler(BaseFileHandler):
 
     def get_dataset(self, dataset_id, ds_info):
         """Get dataset from file."""
-        # 8< v1.0
-        import warnings
-        if dataset_id.get("calibration") == "reflectance":
-            warnings.warn(
-                "The 'reflectance' calibration for GMS-5/VISSR is missing Solar Zenith Angle (SZA) "
-                "normalization and is actually unnormalized reflectance. To reflect this, "
-                "'reflectance' is deprecated; please use 'unnormalized_reflectance' instead. "
-                "The underlying data remain identical.",
-                DeprecationWarning,
-                stacklevel=2)
-        # >8 v1.0
         image_data = self._get_image_data()
         counts = self._get_counts(image_data)
         dataset = self._calibrate(counts, dataset_id)

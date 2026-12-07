@@ -228,3 +228,10 @@ Reflectance:
 
 where L_vis is the measured radiance, d is the Sun-Earth distance (in AU) at the time of observation,
 E_sun is the solar irradiance of the channel at 1 AU, and sza is the sun zenith angle.
+
+For readers where the old ``reflectance`` calibration returned unnormalized
+values, Satpy 1.0 removes that alias. Request ``unnormalized_reflectance``
+instead, for example with
+``DataQuery(name="C01", calibration="unnormalized_reflectance")``.
+Readers that provide actual reflectance, such as Landsat Level 2 surface
+reflectance, retain the ``reflectance`` calibration.

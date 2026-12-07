@@ -228,9 +228,6 @@ class TestVIIRSL1BReaderDay:
         assert len(datasets) == (11 if self.has_reflectance_bands else 0)
         for v in datasets.values():
             assert v.attrs["calibration"] in [
-                    # 8< v1.0
-                    "reflectance",
-                    # >8 v1.0
                     "unnormalized_reflectance"
                     ]
             assert v.attrs["units"] == "%"

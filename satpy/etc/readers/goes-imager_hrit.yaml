@@ -123,11 +123,6 @@ datasets:
     resolution: 3000
     wavelength: [0.55, 0.7, 0.75]
     calibration:
-      # 8< v1.0
-      reflectance:
-        standard_name: toa_bidirectional_reflectance
-        units: "%"
-      # >8 v1.0
       unnormalized_reflectance:
         standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
