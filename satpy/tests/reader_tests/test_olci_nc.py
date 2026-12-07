@@ -1,10 +1,9 @@
 """Module for testing the satpy.readers.olci_nc module."""
 import datetime
-import unittest
 import unittest.mock as mock
 
 
-class TestOLCIReader(unittest.TestCase):
+class TestOLCIReader:
     """Test various olci_nc filehandlers."""
 
     @mock.patch("xarray.open_dataset")
@@ -279,7 +278,7 @@ class TestOLCIReader(unittest.TestCase):
         assert res.values[-1, -1] == 1e29
 
 
-class TestL2BitFlags(unittest.TestCase):
+class TestL2BitFlags:
     """Test the bitflag reading."""
 
     def test_bitflags(self):
@@ -413,7 +412,7 @@ class TestL2BitFlags(unittest.TestCase):
         assert all(mask == expected)
 
 
-class TestL1bBitFlags(unittest.TestCase):
+class TestL1bBitFlags:
     """Test the bitflag reading."""
 
     def test_bitflags(self):

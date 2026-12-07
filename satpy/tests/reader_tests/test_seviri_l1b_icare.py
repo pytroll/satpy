@@ -1,6 +1,5 @@
 """Tests for the SEVIRI L1b HDF4 from ICARE reader."""
 import os
-import unittest
 from unittest import mock
 
 import dask.array as da
@@ -61,12 +60,12 @@ class FakeHDF4FileHandler2(FakeHDF4FileHandler):
         return file_content
 
 
-class TestSEVIRIICAREReader(unittest.TestCase):
+class TestSEVIRIICAREReader:
     """Test SEVIRI L1b HDF4 from ICARE Reader."""
 
     yaml_file = "seviri_l1b_icare.yaml"
 
-    def setUp(self):
+    def setup_method(self):
         """Wrap HDF4 file handler with own fake file handler."""
         from satpy._config import config_search_paths
         from satpy.readers.seviri_l1b_icare import SEVIRI_ICARE
@@ -75,7 +74,7 @@ class TestSEVIRIICAREReader(unittest.TestCase):
         self.fake_handler = self.p.start()
         self.p.is_local = True
 
-    def tearDown(self):
+    def teardown_method(self):
         """Stop wrapping the HDF4 file handler."""
         self.p.stop()
 

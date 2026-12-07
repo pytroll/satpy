@@ -2,7 +2,6 @@
 
 import datetime
 import os
-import unittest
 from unittest import mock
 
 import numpy as np
@@ -145,12 +144,12 @@ class FakeNetCDF4FileHandler2(FakeNetCDF4FileHandler):
         return file_content
 
 
-class TestNUCAPSReader(unittest.TestCase):
+class TestNUCAPSReader:
     """Test NUCAPS Reader."""
 
     yaml_file = "nucaps.yaml"
 
-    def setUp(self):
+    def setup_method(self):
         """Wrap NetCDF4 file handler with our own fake handler."""
         from satpy._config import config_search_paths
         from satpy.readers.nucaps import NUCAPSFileHandler
@@ -160,7 +159,7 @@ class TestNUCAPSReader(unittest.TestCase):
         self.fake_handler = self.p.start()
         self.p.is_local = True
 
-    def tearDown(self):
+    def teardown_method(self):
         """Stop wrapping the NetCDF4 file handler."""
         self.p.stop()
 
@@ -359,12 +358,12 @@ class TestNUCAPSReader(unittest.TestCase):
         assert pl_ds.shape == (1,)
 
 
-class TestNUCAPSScienceEDRReader(unittest.TestCase):
+class TestNUCAPSScienceEDRReader:
     """Test NUCAPS Science EDR Reader."""
 
     yaml_file = "nucaps.yaml"
 
-    def setUp(self):
+    def setup_method(self):
         """Wrap NetCDF4 file handler with our own fake handler."""
         from satpy._config import config_search_paths
         from satpy.readers.nucaps import NUCAPSFileHandler
@@ -374,7 +373,7 @@ class TestNUCAPSScienceEDRReader(unittest.TestCase):
         self.fake_handler = self.p.start()
         self.p.is_local = True
 
-    def tearDown(self):
+    def teardown_method(self):
         """Stop wrapping the NetCDF4 file handler."""
         self.p.stop()
 
