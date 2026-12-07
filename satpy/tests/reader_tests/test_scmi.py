@@ -36,18 +36,27 @@ class FakeDataset(object):
         return
 
 
+def _raw_rad_data():
+    rad_data = (np.arange(10.).reshape((2, 5)) + 1.)
+    rad_data = (rad_data + 1.) / 0.5
+    return rad_data.astype(np.int16)
+
+
 class TestSCMIFileHandler:
     """Test the SCMIFileHandler reader."""
 
-    @mock.patch("satpy.readers.scmi.xr")
-    def setup_method(self, method, xr_):
-        """Set up for test."""
+    @pytest.fixture
+    def expected_rad(self):
+        """Get the expected calibrated radiances."""
+        expected_rad = _raw_rad_data().astype(np.float64) * 0.5 + -1.
+        expected_rad[-1, -2] = np.nan
+        return expected_rad
+
+    @pytest.fixture
+    def reader(self):
+        """Create a file handler for a fake dataset."""
         from satpy.readers.scmi import SCMIFileHandler
-        rad_data = (np.arange(10.).reshape((2, 5)) + 1.)
-        rad_data = (rad_data + 1.) / 0.5
-        rad_data = rad_data.astype(np.int16)
-        self.expected_rad = rad_data.astype(np.float64) * 0.5 + -1.
-        self.expected_rad[-1, -2] = np.nan
+        rad_data = _raw_rad_data()
         time = xr.DataArray(0.)
         rad = xr.DataArray(
             rad_data,
@@ -62,7 +71,7 @@ class TestSCMIFileHandler:
                 "time": time,
             }
         )
-        xr_.open_dataset.return_value = FakeDataset(
+        fake_dataset = FakeDataset(
             {
                 "Sectorized_CMI": rad,
                 "nominal_satellite_subpoint_lat": np.array(0.0),
@@ -79,26 +88,28 @@ class TestSCMIFileHandler:
             {"y": 2, "x": 5},
         )
 
-        self.reader = SCMIFileHandler("filename",
-                                      {"platform_shortname": "G16"},
-                                      {"filetype": "info"})
+        with mock.patch("satpy.readers.scmi.xr") as xr_:
+            xr_.open_dataset.return_value = fake_dataset
+            return SCMIFileHandler("filename",
+                                   {"platform_shortname": "G16"},
+                                   {"filetype": "info"})
 
-    def test_basic_attributes(self):
+    def test_basic_attributes(self, reader):
         """Test getting basic file attributes."""
         import datetime as dt
 
         from satpy.tests.utils import make_dataid
-        assert self.reader.start_time == dt.datetime(2017, 7, 29, 12, 0, 0, 0)
-        assert self.reader.end_time == dt.datetime(2017, 7, 29, 12, 0, 0, 0)
-        assert self.reader.get_shape(make_dataid(name="C05"), {}) == (2, 5)
+        assert reader.start_time == dt.datetime(2017, 7, 29, 12, 0, 0, 0)
+        assert reader.end_time == dt.datetime(2017, 7, 29, 12, 0, 0, 0)
+        assert reader.get_shape(make_dataid(name="C05"), {}) == (2, 5)
 
-    def test_data_load(self):
+    def test_data_load(self, reader, expected_rad):
         """Test data loading."""
         from satpy.tests.utils import make_dataid
-        res = self.reader.get_dataset(
+        res = reader.get_dataset(
             make_dataid(name="C05", calibration="unnormalized_reflectance"), {})
 
-        np.testing.assert_allclose(res.data, self.expected_rad, equal_nan=True)
+        np.testing.assert_allclose(res.data, expected_rad, equal_nan=True)
         assert "scale_factor" not in res.attrs
         assert "_FillValue" not in res.attrs
         assert res.attrs["standard_name"] == "product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance"  # noqa
@@ -109,12 +120,12 @@ class TestSCMIFileHandler:
         assert orb_params["projection_altitude"] == 35785831.0
 
     # 8< v1.0
-    def test_load_reflectance_warns(self):
+    def test_load_reflectance_warns(self, reader):
         """Test that using reflectance as calibration issues a warning."""
         from satpy.tests.utils import make_dataid
 
         with pytest.warns(DeprecationWarning, match="is missing Solar Zenith Angle"):
-            _ = self.reader.get_dataset(
+            _ = reader.get_dataset(
                 make_dataid(name="C05", calibration="reflectance"), {})
     # >8 v1.0
 
