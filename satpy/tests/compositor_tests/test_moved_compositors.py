@@ -1,5 +1,5 @@
 
-"""Tests that compositors which were moved from package init to new modules raise warnings."""
+"""Tests for removal of old compositor import paths."""
 
 import pytest
 
@@ -50,7 +50,7 @@ import pytest
     ]
 )
 def test_import_from_package_init_warns(name):
-    """Test that compositor classes and helper functions raise warnings when imported from package."""
+    """Moved names cannot be imported from the old location."""
     from satpy import composites
-    with pytest.warns(UserWarning, match="has been moved to"):
+    with pytest.raises(AttributeError):
         getattr(composites, name)

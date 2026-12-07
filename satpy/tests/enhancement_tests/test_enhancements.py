@@ -214,21 +214,21 @@ def _assert_nwcsaf_palettized(im, case, fake_data):
                          ]
                          )
 def test_stretching_warns(name):
-    """Test that there's a warning when importing stretching functions from old location."""
+    """Moved names cannot be imported from the old location."""
     from satpy import enhancements
-    with pytest.warns(UserWarning, match="has been moved to"):
+    with pytest.raises(AttributeError):
         getattr(enhancements, name)
 
 
 def test_jma_true_color_repropdution_warns():
-    """Test that there's a warning when importing jma_true_color_reproduction from old location."""
-    with pytest.warns(UserWarning, match="has been moved to"):
+    """Moved names cannot be imported from the old location."""
+    with pytest.raises(ImportError):
         from satpy.enhancements import jma_true_color_reproduction  # noqa
 
 
 def test_convolution_warns():
-    """Test that there's a warning when importing three_d_effect from old location."""
-    with pytest.warns(UserWarning, match="has been moved to"):
+    """Moved names cannot be imported from the old location."""
+    with pytest.raises(ImportError):
         from satpy.enhancements import three_d_effect  # noqa
 
 
@@ -239,9 +239,9 @@ def test_convolution_warns():
                          ]
                          )
 def test_wrappers_warns(name):
-    """Test that there's a warning when importing wrapper functions from old location."""
+    """Moved names cannot be imported from the old location."""
     from satpy import enhancements
-    with pytest.warns(UserWarning, match="has been moved to"):
+    with pytest.raises(AttributeError):
         getattr(enhancements, name)
 
 
@@ -253,7 +253,7 @@ def test_wrappers_warns(name):
                          ]
                          )
 def test_color_mapping_warns(name):
-    """Test that there's a warning when importing color mapping functions from old location."""
+    """Moved names cannot be imported from the old location."""
     from satpy import enhancements
-    with pytest.warns(UserWarning, match="has been moved to"):
+    with pytest.raises(AttributeError):
         getattr(enhancements, name)

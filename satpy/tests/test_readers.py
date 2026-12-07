@@ -1286,9 +1286,9 @@ def test_open_file_or_filename(file_thing, create_read_func):
                           "load_reader",
                           ]
                          )
-def test_init_import_warns(name):
+def test_removed_reader_package_import(name):
     """Test that importing non-reader functions from __init__.py issue a warning."""
     from satpy import readers
 
-    with pytest.warns(UserWarning, match=".*has been moved.*"):
+    with pytest.raises(AttributeError, match=name):
         _ = getattr(readers, name)

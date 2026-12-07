@@ -727,7 +727,7 @@ class TestBucketFraction(unittest.TestCase):
                           ]
                          )
 def test_moved_import_warns(name):
-    """Test that imports done directly from satpy.resample sub-package issue a warning."""
+    """Moved names cannot be imported from the old location."""
     import satpy.resample
-    with pytest.warns(UserWarning, match=".*has been moved.*"):
+    with pytest.raises(AttributeError):
         _ = getattr(satpy.resample, name)
