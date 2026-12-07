@@ -277,7 +277,10 @@ class GeoTIFFWriter(ImageWriter):
 
     def _get_gdal_options(self, kwargs):
         if "include_scale_offset" in kwargs:
-            raise TypeError("The 'include_scale_offset' option was removed. Use 'scale_offset_tags' instead.")
+            raise TypeError(
+                "The 'include_scale_offset' option was removed. "
+                "Use scale_offset_tags=('scale', 'offset') to write the tags, or omit it to leave them out."
+            )
 
         # Update global GDAL options with these specific ones
         gdal_options = self.gdal_options.copy()
