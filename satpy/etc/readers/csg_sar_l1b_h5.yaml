@@ -2,7 +2,10 @@ reader:
   name: csg_sar_l1b_h5
   short_name: CSG SAR L1b
   long_name: COSMO-SkyMed Second Generation SAR Level 1b ground range (HDF5)
-  description: Reader for COSMO-SkyMed Second Generation SAR ground range products
+  description: >
+    Reader for COSMO-SkyMed Second Generation SAR ground range products. The format is described in
+    `COSMO-SkyMed Seconda Generazione: System and Products Description
+    <https://www.asi.it/wp-content/uploads/2021/03/CSG-Mission-and-Products-Description-defpdf.pdf>`_.
   status: Beta
   supports_fsspec: true
   sensors: [sar]

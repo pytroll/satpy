@@ -2,7 +2,13 @@ reader:
   name: tsx_sar_l1b_tif
   short_name: TSX SAR L1b
   long_name: TerraSAR-X, TanDEM-X and PAZ SAR Level 1b geocoded (GeoTIFF)
-  description: Reader for TerraSAR-X, TanDEM-X and PAZ geocoded SAR level 1b products
+  description: >
+    Reader for TerraSAR-X, TanDEM-X and PAZ geocoded SAR level 1b products. The products are described in the
+    `TerraSAR-X Basic Product Specification Document
+    <https://www.dlr.de/en/media/publications/miscellaneous/2011/basic-product-specification_44/@@download/file>`_,
+    and the format in the `PAZ Level 1b Product Format Specification
+    <https://www.inta.es/export/sites/default/.galleries/Paz-Ciencia-Descarga/PAZ_Level_1b_Product_Format_Specification_v1.1.pdf>`_,
+    which is derived from the TerraSAR-X one.
   status: Beta
   supports_fsspec: true
   sensors: [sar]

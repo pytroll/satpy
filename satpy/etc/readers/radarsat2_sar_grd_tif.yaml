@@ -2,7 +2,10 @@ reader:
   name: radarsat2_sar_grd_tif
   short_name: RADARSAT-2 SAR GRD
   long_name: RADARSAT-2 SAR Ground Range Detected (GeoTIFF)
-  description: Reader for RADARSAT-2 SAR ground range products
+  description: >
+    Reader for RADARSAT-2 SAR ground range products. The format is described in the
+    `RADARSAT-2 Product Format Definition
+    <https://earth.esa.int/eogateway/documents/20142/0/Radarsat-2-Product-Format-Definition.pdf/1ca0cf1e-5a15-a29b-6187-9e5cb1650048>`_.
   status: Beta
   supports_fsspec: true
   sensors: [sar]

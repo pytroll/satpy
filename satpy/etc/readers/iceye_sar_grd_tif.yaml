@@ -2,7 +2,11 @@ reader:
   name: iceye_sar_grd_tif
   short_name: ICEYE SAR GRD
   long_name: ICEYE SAR Ground Range Detected (Cloud Optimized GeoTIFF)
-  description: Reader for ICEYE SAR ground range detected products in Cloud Optimized GeoTIFF format
+  description: >
+    Reader for ICEYE SAR ground range detected products in Cloud Optimized GeoTIFF format. The format is described
+    in the ICEYE product documentation, see the
+    `data products <https://sar.iceye.com/latest/productspecification/dataproducts/>`_ and the
+    `product metadata <https://sar.iceye.com/latest/productFormats/metadata/>`_.
   status: Beta
   supports_fsspec: true
   sensors: [sar]

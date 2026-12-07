@@ -2,7 +2,10 @@ reader:
   name: csk_sar_l1b_h5
   short_name: CSK SAR L1b
   long_name: COSMO-SkyMed SAR Level 1b ground range (HDF5)
-  description: Reader for COSMO-SkyMed SAR ground range products
+  description: >
+    Reader for COSMO-SkyMed SAR ground range products. The format is described in
+    `COSMO-SkyMed Mission and Products Description
+    <https://www.asi.it/wp-content/uploads/2019/08/COSMO-SkyMed-Mission-and-Products-Description_rev3-2.pdf>`_.
   status: Beta
   supports_fsspec: true
   sensors: [sar]

@@ -43,6 +43,11 @@ compared to reading the extracted file.
 Format description:
 TerraSAR-X Ground Segment Basic Product Specification Document
 TX-GS-DD-3302, Issue 1.9, 09.10.2013
+https://www.dlr.de/en/media/publications/miscellaneous/2011/basic-product-specification_44/@@download/file
+(issue 1.7)
+
+PAZ Level 1b Product Format Specification (derived from the TerraSAR-X one)
+https://www.inta.es/export/sites/default/.galleries/Paz-Ciencia-Descarga/PAZ_Level_1b_Product_Format_Specification_v1.1.pdf
 """
 
 from functools import cached_property
