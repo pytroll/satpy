@@ -20,7 +20,8 @@ One common parameter across almost all Writers is ``filename`` and
 .. versionchanged:: 0.10
 
     The `file_pattern` keyword argument was renamed to `filename` to match
-    the `save_dataset` method"s keyword argument.
+    the `save_dataset` method's keyword argument. Satpy 1.0 removes the old
+    name from writer configuration and keyword arguments.
 
 .. _writer_table:
 
