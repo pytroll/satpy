@@ -7,8 +7,6 @@
 
 import datetime as dt
 import os
-import shutil
-import tempfile
 from unittest import mock
 
 import pytest
@@ -24,19 +22,8 @@ from satpy.tests.multiscene_tests.test_utils import (
 class TestMultiSceneSave:
     """Test saving a MultiScene to various formats."""
 
-    def setup_method(self):
-        """Create temporary directory to save files to."""
-        self.base_dir = tempfile.mkdtemp()
-
-    def teardown_method(self):
-        """Remove the temporary directory created for a test."""
-        try:
-            shutil.rmtree(self.base_dir, ignore_errors=True)
-        except OSError:
-            pass
-
     @mock.patch("satpy.enhancements.enhancer.get_enhanced_image", _fake_get_enhanced_image)
-    def test_save_mp4_distributed(self):
+    def test_save_mp4_distributed(self, tmp_path):
         """Save a series of fake scenes to an mp4 video."""
         from satpy import MultiScene
         area = _create_test_area()
@@ -55,7 +42,7 @@ class TestMultiSceneSave:
 
         mscn = MultiScene(scenes)
         fn = os.path.join(
-            self.base_dir,
+            str(tmp_path),
             "test_save_mp4_{name}_{start_time:%Y%m%d_%H}_{end_time:%Y%m%d_%H}.mp4")
         writer_mock = mock.MagicMock()
         client_mock = mock.MagicMock()
@@ -77,7 +64,7 @@ class TestMultiSceneSave:
         # Test no distributed client found
         mscn = MultiScene(scenes)
         fn = os.path.join(
-            self.base_dir,
+            str(tmp_path),
             "test_save_mp4_{name}_{start_time:%Y%m%d_%H}_{end_time:%Y%m%d_%H}.mp4")
         writer_mock = mock.MagicMock()
         client_mock = mock.MagicMock()
@@ -98,7 +85,7 @@ class TestMultiSceneSave:
         assert filenames[2] == "test_save_mp4_ds3_20180102_00_20180102_12.mp4"
 
     @mock.patch("satpy.enhancements.enhancer.get_enhanced_image", _fake_get_enhanced_image)
-    def test_save_mp4_no_distributed(self):
+    def test_save_mp4_no_distributed(self, tmp_path):
         """Save a series of fake scenes to an mp4 video when distributed isn't available."""
         from satpy import MultiScene
         area = _create_test_area()
@@ -117,7 +104,7 @@ class TestMultiSceneSave:
 
         mscn = MultiScene(scenes)
         fn = os.path.join(
-            self.base_dir,
+            str(tmp_path),
             "test_save_mp4_{name}_{start_time:%Y%m%d_%H}_{end_time:%Y%m%d_%H}.mp4")
         writer_mock = mock.MagicMock()
         client_mock = mock.MagicMock()
@@ -138,7 +125,7 @@ class TestMultiSceneSave:
         assert filenames[2] == "test_save_mp4_ds3_20180102_00_20180102_12.mp4"
 
     @mock.patch("satpy.enhancements.enhancer.get_enhanced_image", _fake_get_enhanced_image)
-    def test_save_datasets_simple(self):
+    def test_save_datasets_simple(self, tmp_path):
         """Save a series of fake scenes to an PNG images."""
         from satpy import MultiScene
         area = _create_test_area()
@@ -162,14 +149,14 @@ class TestMultiSceneSave:
         with mock.patch("satpy.multiscene._multiscene.Scene.save_datasets") as save_datasets:
             save_datasets.return_value = [True]  # some arbitrary return value
             # force order of datasets by specifying them
-            mscn.save_datasets(base_dir=self.base_dir, client=False, datasets=["ds1", "ds2", "ds3"],
+            mscn.save_datasets(base_dir=str(tmp_path), client=False, datasets=["ds1", "ds2", "ds3"],
                                writer="simple_image")
 
         # 2 for each scene
         assert save_datasets.call_count == 2
 
     @mock.patch("satpy.enhancements.enhancer.get_enhanced_image", _fake_get_enhanced_image)
-    def test_save_datasets_distributed_delayed(self):
+    def test_save_datasets_distributed_delayed(self, tmp_path):
         """Test distributed save for writers returning delayed obejcts e.g. simple_image."""
         from dask.delayed import Delayed
 
@@ -197,14 +184,14 @@ class TestMultiSceneSave:
         with mock.patch("satpy.multiscene._multiscene.Scene.save_datasets") as save_datasets:
             save_datasets.return_value = [future_mock]  # some arbitrary return value
             # force order of datasets by specifying them
-            mscn.save_datasets(base_dir=self.base_dir, client=client_mock, datasets=["ds1", "ds2", "ds3"],
+            mscn.save_datasets(base_dir=str(tmp_path), client=client_mock, datasets=["ds1", "ds2", "ds3"],
                                writer="simple_image")
 
         # 2 for each scene
         assert save_datasets.call_count == 2
 
     @mock.patch("satpy.enhancements.enhancer.get_enhanced_image", _fake_get_enhanced_image)
-    def test_save_datasets_distributed_source_target(self):
+    def test_save_datasets_distributed_source_target(self, tmp_path):
         """Test distributed save for writers returning sources and targets e.g. geotiff writer."""
         import dask.array as da
 
@@ -234,7 +221,7 @@ class TestMultiSceneSave:
             save_datasets.return_value = ([source_mock], [target_mock])  # some arbitrary return value
             # force order of datasets by specifying them
             with pytest.raises(NotImplementedError):
-                mscn.save_datasets(base_dir=self.base_dir, client=client_mock, datasets=["ds1", "ds2", "ds3"],
+                mscn.save_datasets(base_dir=str(tmp_path), client=client_mock, datasets=["ds1", "ds2", "ds3"],
                                    writer="geotiff")
 
     def test_crop(self):
