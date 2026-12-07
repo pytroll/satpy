@@ -5,7 +5,7 @@ import pytest
 
 # NOTE:
 # The following fixtures are not defined in this file, but are used and injected by Pytest:
-# - tmp_path
+# - tmp_path_factory
 
 try:
     from satpy.readers.core.hdf5 import HDF5FileHandler
@@ -46,10 +46,10 @@ class FakeHDF5FileHandler(HDF5FileHandler):
         raise NotImplementedError("Fake File Handler subclass must implement 'get_test_content'")
 
 
-@pytest.fixture
-def hdf5_file(tmp_path):
+@pytest.fixture(scope="module")
+def hdf5_file(tmp_path_factory):
     """Create a test HDF5 file."""
-    filename = tmp_path / "test.h5"
+    filename = tmp_path_factory.mktemp("hdf5") / "test.h5"
     import h5py
     h = h5py.File(filename, "w")
     # Create Group

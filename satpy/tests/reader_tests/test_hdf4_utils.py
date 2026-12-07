@@ -6,7 +6,7 @@ import xarray as xr
 
 # NOTE:
 # The following fixtures are not defined in this file, but are used and injected by Pytest:
-# - tmp_path
+# - tmp_path_factory
 
 try:
     from satpy.readers.core.hdf4 import HDF4FileHandler
@@ -46,11 +46,11 @@ class FakeHDF4FileHandler(HDF4FileHandler):
         raise NotImplementedError("Fake File Handler subclass must implement 'get_test_content'")
 
 
-@pytest.fixture
-def hdf4_file(tmp_path):
+@pytest.fixture(scope="module")
+def hdf4_file(tmp_path_factory):
     """Create a test HDF4 file."""
     # pyhdf only accepts str filenames
-    filename = str(tmp_path / "test.hdf")
+    filename = str(tmp_path_factory.mktemp("hdf4") / "test.hdf")
     from pyhdf.SD import SD, SDC
     h = SD(filename, SDC.WRITE | SDC.CREATE | SDC.TRUNC)
     data = np.arange(10. * 100, dtype=np.float32).reshape((10, 100))
