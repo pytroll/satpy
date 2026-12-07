@@ -31,7 +31,6 @@ import h5py
 import netCDF4
 import numpy as np
 import xarray as xr
-from pyresample.geometry import SwathDefinition
 
 from satpy.readers._uvns_metadata import (
     DIMENSION_RENAMES,
@@ -511,8 +510,12 @@ class UVNSFileHandler(NetCDF4FileHandler):
 
             geographic_role = self._coordinate_resolver.geographic_role(record.attrs)
 
-            # Latitude and longitude datasets must not depend on themselves.
-            if geographic_role is None:
+            if geographic_role is not None:
+                # yaml_reader's coordinate fallback identifies lon/lat
+                # exclusively via standard_name.
+                ds_info.setdefault("standard_name", geographic_role)
+            else:
+                # Latitude and longitude datasets must not depend on themselves.
                 coordinates = self._coordinate_resolver.resolve(record)
 
                 if coordinates:
@@ -855,6 +858,12 @@ class UVNSFileHandler(NetCDF4FileHandler):
 
         data = self._normalise_dimensions(data)
 
+        # yaml_reader builds SwathDefinitions from (lons, lats) pairs and
+        # cannot handle a leading size-1 time dimension (TROPOMI-style
+        # (time, y, x) coordinates).
+        if data.dims and data.dims[0] == "time" and data.shape[0] == 1:
+            data = data.isel(time=0)
+
         attrs = AttributeNormalizer.normalise_attrs(data.attrs)
 
         attrs.update(self._public_dataset_metadata(ds_info))
@@ -885,93 +894,6 @@ class UVNSFileHandler(NetCDF4FileHandler):
     def iter_dataset_infos(self):
         """Return cached discovery metadata."""
         yield from self._dataset_infos.items()
-
-    def get_area_def(self, dsid):
-        """Create a SwathDefinition for datasets with lon/lat coordinates."""
-        ds_name = dsid["name"]
-
-        if ds_name in self._derived_dataset_infos:
-            return None
-
-        record = self._records[self._name_registry.variable_path(ds_name)]
-
-        #
-        # Geographic coordinate datasets do not themselves
-        # have area definitions.
-        #
-        if self._coordinate_resolver.geographic_role(record.attrs) is not None:
-            return None
-
-        ds_info = self._dataset_infos.get(ds_name)
-
-        if ds_info is None:
-            return None
-
-        coordinates = ds_info.get("coordinates")
-
-        if not coordinates:
-            return None
-
-        lon_name, lat_name = coordinates
-
-        lon_info = self._dataset_infos.get(lon_name)
-        lat_info = self._dataset_infos.get(lat_name)
-
-        if lon_info is None or lat_info is None:
-            logger.warning(
-                "Missing coordinate dataset metadata for %s " "(lon=%s, lat=%s)",
-                ds_name,
-                lon_name,
-                lat_name,
-            )
-            return None
-
-        lon_dsid = {"name": lon_name}
-        lat_dsid = {"name": lat_name}
-
-        lons = self.get_dataset(
-            lon_dsid,
-            lon_info,
-        )
-
-        lats = self.get_dataset(
-            lat_dsid,
-            lat_info,
-        )
-
-        #
-        # TROPOMI-style coordinates:
-        #
-        #     (time, y, x)
-        #
-        # with time == 1.
-        #
-        if (
-            lons.ndim == 3
-            and lats.ndim == 3
-            and lons.shape[0] == 1
-            and lats.shape[0] == 1
-        ):
-            logger.info(
-                "Collapsing singleton time dimension " "for coordinate pair %r/%r",
-                lon_name,
-                lat_name,
-            )
-            lons = lons.isel(time=0)
-            lats = lats.isel(time=0)
-
-        #
-        # Reject anything pyresample still can't handle.
-        #
-        if lons.ndim > 2 or lats.ndim > 2:
-            raise ValueError(
-                "Cannot build SwathDefinition from " f"{lons.shape=} {lats.shape=}"
-            )
-
-        return SwathDefinition(
-            lons=lons,
-            lats=lats,
-        )
 
     def _create_wavelength_handler(self):
         """Create the wavelength handler for the current product.
