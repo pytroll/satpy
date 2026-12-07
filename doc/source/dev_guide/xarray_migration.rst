@@ -305,8 +305,8 @@ time, and current versions of dask incur a performance penalty when delayed
 objects are mixed into an array graph. Satpy is migrating away from it; the
 remaining uses in the codebase are legacy and should not be copied.
 
-This advice applies to *constructing arrays*. Returning a
-:class:`~dask.delayed.Delayed` object from a writer's ``save_datasets`` or
+This advice applies to *constructing arrays*. Returning a list of
+:class:`~dask.delayed.Delayed` objects from a writer's ``save_datasets`` or
 ``save_dataset`` when ``compute=False`` is a separate, supported pattern --
 see :func:`~satpy.writers.core.compute.compute_writer_results`.
 

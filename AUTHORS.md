@@ -104,6 +104,7 @@ The following people have made contributions to this project:
 - [Jean-Luc Shaw (jeanlucshaw)](https://github.com/jeanlucshaw)
 - [Dario Stelitano (bornagain1981)](https://github.com/bornagain1981)
 - [Johan Strandgren (strandgren)](https://github.com/strandgren)
+- [Mahdi Taghi (mahdi-taghi)](https://github.com/mahdi-taghi)
 - [Matias Takala (elfsprite)](https://github.com/elfsprite)
 - [Taiga Tsukada (tsukada-cs)](https://github.com/tsukada-cs)
 - [Antonio Valentino](https://github.com/avalentino)
