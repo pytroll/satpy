@@ -99,3 +99,11 @@ def test_removed_file_pattern(kind, tmp_path):
 
     with pytest.raises(ValueError, match="file_pattern.*filename"):
         Writer(config_files=[config], **kwargs)
+
+
+def test_removed_file_pattern_public_writer_loader():
+    """Writer creation reports the replacement through the public entry point."""
+    from satpy.writers.core.config import load_writer
+
+    with pytest.raises(ValueError, match="file_pattern.*filename"):
+        load_writer("geotiff", file_pattern="old.tif")
