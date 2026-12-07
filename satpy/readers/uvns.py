@@ -349,39 +349,49 @@ class UVNSFileHandler(NetCDF4FileHandler):
 
     # Inherited
     def _collect_variable_info(
+        self,
+        var_name,
+        var_obj,
+    ):
+        NetCDF4FileHandler._collect_variable_info(
             self,
             var_name,
             var_obj,
-        ):
-            NetCDF4FileHandler._collect_variable_info(
-                self,
-                var_name,
-                var_obj,
-            )
+        )
 
-            if self.accessor.engine == "h5netcdf":
-                is_vlen_string = False
+        is_vlen_string = False
 
-                try:
-                    info = h5py.check_string_dtype(var_obj._h5ds.dtype)
-                    is_vlen_string = info is not None and info.length is None
-                except Exception:
-                    logger.warning(
-                        "VLEN detection via h5py failed for %s",
-                        var_name,
-                        exc_info=True,
-                    )
+        # h5py's precise detection, only available on the h5netcdf path.
+        if self.accessor.engine == "h5netcdf":
+            try:
+                info = h5py.check_string_dtype(var_obj._h5ds.dtype)
+                is_vlen_string = info is not None and info.length is None
+            except Exception:
+                logger.warning(
+                    "VLEN detection via h5py failed for %s",
+                    var_name,
+                    exc_info=True,
+                )
 
-                # Public-API fallback: object-dtype variables are VLEN-backed
-                # and must be opened eagerly regardless of h5py's opinion.
-                if not is_vlen_string and np.dtype(var_obj.dtype).kind == "O":
-                    logger.debug(
-                        "Detecting VLEN string variable via object dtype: %s",
-                        var_name,
-                    )
-                    is_vlen_string = True
+        # Engine-independent fallback: object-dtype variables are
+        # VLEN-backed and must be opened eagerly.
+        if not is_vlen_string:
+            try:
+                is_vlen_string = np.dtype(var_obj.dtype).kind == "O"
+            except Exception:
+                logger.warning(
+                    "dtype inspection failed for %s", var_name, exc_info=True
+                )
 
-                self.file_content[var_name + "/is_vlen_string"] = is_vlen_string
+        logger.info(
+            "VLEN detection for %s: engine=%s dtype=%s -> %s",
+            var_name,
+            self.accessor.engine,
+            getattr(var_obj, "dtype", "<unavailable>"),
+            is_vlen_string,
+        )
+
+        self.file_content[var_name + "/is_vlen_string"] = is_vlen_string
 
     @property
     def start_time(self):
