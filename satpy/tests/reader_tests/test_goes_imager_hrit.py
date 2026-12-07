@@ -4,6 +4,7 @@ import datetime
 from unittest import mock
 
 import numpy as np
+import pytest
 from xarray import DataArray
 
 from satpy.readers.goes_imager_hrit import (
@@ -109,33 +110,35 @@ class TestHRITGOESPrologueFileHandler:
 class TestHRITGOESFileHandler:
     """Test the HRITFileHandler."""
 
-    @mock.patch("satpy.readers.goes_imager_hrit.HRITFileHandler.__init__")
-    def setup_method(self, method, new_fh_init):
+    @pytest.fixture
+    def reader(self, monkeypatch):
         """Set up the hrit file handler for testing."""
         blob = "$HALFTONE:=10\r\n_NAME:=albedo\r\n_UNIT:=percent\r\n0:=0.0\r\n1023:=100.0\r\n".encode()
         mda = {"projection_parameters": {"SSP_longitude": -123.0},
                "spectral_channel_id": 1,
                "image_data_function": blob}
-        HRITGOESFileHandler.filename = "filename"
-        HRITGOESFileHandler.mda = mda
-        self.prologue = mock.MagicMock()
-        self.prologue.prologue = test_pro
-        self.reader = HRITGOESFileHandler("filename", {}, {}, self.prologue)
+        # The base class __init__ is mocked, so provide the attributes it would set
+        monkeypatch.setattr(HRITGOESFileHandler, "filename", "filename", raising=False)
+        monkeypatch.setattr(HRITGOESFileHandler, "mda", mda, raising=False)
+        prologue = mock.MagicMock()
+        prologue.prologue = test_pro
+        with mock.patch("satpy.readers.goes_imager_hrit.HRITFileHandler.__init__"):
+            return HRITGOESFileHandler("filename", {}, {}, prologue)
 
-    def test_init(self):
+    def test_init(self, reader):
         """Test the init."""
         blob = "$HALFTONE:=10\r\n_NAME:=albedo\r\n_UNIT:=percent\r\n0:=0.0\r\n1023:=100.0\r\n".encode()
         mda = {"spectral_channel_id": 1,
                "projection_parameters": {"SSP_longitude": 100.1640625},
                "image_data_function": blob}
-        assert self.reader.mda == mda
+        assert reader.mda == mda
 
     @mock.patch("satpy.readers.goes_imager_hrit.HRITFileHandler.get_dataset")
-    def test_get_dataset(self, base_get_dataset):
+    def test_get_dataset(self, base_get_dataset, reader):
         """Test get_dataset."""
         key = make_dataid(name="CH1", calibration="unnormalized_reflectance")
         base_get_dataset.return_value = DataArray(np.arange(25).reshape(5, 5))
-        res = self.reader.get_dataset(key, {})
+        res = reader.get_dataset(key, {})
         expected = np.array([[np.nan, 0.097752, 0.195503, 0.293255, 0.391007],
                              [0.488759, 0.58651, 0.684262, 0.782014, 0.879765],
                              [0.977517, 1.075269, 1.173021, 1.270772, 1.368524],
@@ -144,27 +147,26 @@ class TestHRITGOESFileHandler:
 
         assert np.allclose(res.values, expected, equal_nan=True)
         assert res.attrs["units"] == "%"
-        ssp_longitude = self.reader.mda["projection_parameters"]["SSP_longitude"]
+        ssp_longitude = reader.mda["projection_parameters"]["SSP_longitude"]
         assert res.attrs["orbital_parameters"] == {"projection_longitude": ssp_longitude,
                                                    "projection_latitude": 0.0,
                                                    "projection_altitude": ALTITUDE}
 
     # 8< v1.0
     @mock.patch("satpy.readers.goes_imager_hrit.HRITFileHandler.get_dataset")
-    def test_reflectance_warns(self, base_get_dataset):
+    def test_reflectance_warns(self, base_get_dataset, reader):
         """Test get_dataset."""
-        import pytest
         key = make_dataid(name="CH1", calibration="reflectance")
         base_get_dataset.return_value = DataArray(np.arange(25).reshape(5, 5))
         with pytest.warns(DeprecationWarning, match="is missing Solar Zenith Angle"):
-            _ = self.reader.get_dataset(key, {})
+            _ = reader.get_dataset(key, {})
     # >8 v1.0
 
-    def test_get_area_def(self):
+    def test_get_area_def(self, reader):
         """Test getting the area definition."""
         from pyproj import CRS
 
-        self.reader.mda.update({
+        reader.mda.update({
             "cfac": 10216334,
             "lfac": 10216334,
             "coff": 1408.0,
@@ -174,7 +176,7 @@ class TestHRITGOESFileHandler:
         })
         dsid = make_dataid(name="CH1", calibration="unnormalized_reflectance",
                            resolution=3000)
-        area = self.reader.get_area_def(dsid)
+        area = reader.get_area_def(dsid)
 
         expected_crs = CRS(dict(h=ALTITUDE, lon_0=100.1640625, proj="geos", units="m",
                                 rf=295.488065897001, a=6378169))
