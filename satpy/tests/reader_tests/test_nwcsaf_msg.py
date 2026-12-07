@@ -1,15 +1,18 @@
 """Unittests for NWC SAF MSG (2013) reader."""
 
-import os
-import tempfile
 from collections import OrderedDict
 
 import h5py
 import numpy as np
 import pytest
+from pytest_lazy_fixtures import lf as lazy_fixture
 
 from satpy.tests.reader_tests.utils import fill_h5
 from satpy.tests.utils import RANDOM_GEN
+
+# NOTE:
+# The following fixtures are not defined in this file, but are used and injected by Pytest:
+# - tmp_path_factory
 
 CTYPE_TEST_ARRAY = (RANDOM_GEN.random((1856, 3712)) * 255).astype(np.uint8)
 CTYPE_TEST_FRAME = (np.arange(100).reshape(10, 10) / 100. * 20).astype(np.uint8)
@@ -422,109 +425,73 @@ AREA_DEF_DICT = {
 }
 
 
-class TestH5NWCSAF:
-    """Test the nwcsaf msg reader."""
+def _cut_h5_object_ref(root, attr):
+    if isinstance(attr, str) and attr.startswith("<HDF5 object reference>"):
+        return root[attr[24:]].ref
+    return attr
 
-    def setup_method(self):
-        """Set up the tests."""
-        self.filename_ct = os.path.join(
-            tempfile.gettempdir(),
-            "SAFNWC_MSG3_CT___201611090800_MSG-N_______.PLAX.CTTH.0.h5",
-        )
 
-        self.filename_ctth = os.path.join(
-            tempfile.gettempdir(),
-            "SAFNWC_MSG3_CTTH_201611090800_MSG-N_______.PLAX.CTTH.0.h5",
-        )
-
-        def cut_h5_object_ref(root, attr):
-            if isinstance(attr, str) and attr.startswith("<HDF5 object reference>"):
-                return root[attr[24:]].ref
-            return attr
-
-        h5f = h5py.File(self.filename_ct, mode="w")
-        fill_h5(h5f, fake_ct, attr_processor=cut_h5_object_ref)
-        for attr, val in fake_ct["attrs"].items():
+def _write_fake_file(filename, contents):
+    with h5py.File(filename, mode="w") as h5f:
+        fill_h5(h5f, contents, attr_processor=_cut_h5_object_ref)
+        for attr, val in contents["attrs"].items():
             h5f.attrs[attr] = val
-        h5f.close()
+    return filename
 
-        h5f = h5py.File(self.filename_ctth, mode="w")
-        fill_h5(h5f, fake_ctth, attr_processor=cut_h5_object_ref)
-        for attr, val in fake_ctth["attrs"].items():
-            h5f.attrs[attr] = val
-        h5f.close()
 
-    def test_get_area_def(self):
-        """Get the area definition."""
-        from pyproj import CRS
+@pytest.fixture(scope="module")
+def ct_file(tmp_path_factory):
+    """Create a fake NWCSAF cloud type file."""
+    filename = tmp_path_factory.mktemp("nwcsaf_msg") / "SAFNWC_MSG3_CT___201611090800_MSG-N_______.PLAX.CTTH.0.h5"
+    return _write_fake_file(filename, fake_ct)
 
-        from satpy.readers.nwcsaf_msg2013_hdf5 import Hdf5NWCSAF
-        from satpy.tests.utils import make_dataid
 
-        filename_info = {}
-        filetype_info = {}
-        dsid = make_dataid(name="ct")
-        test = Hdf5NWCSAF(self.filename_ct, filename_info, filetype_info)
+@pytest.fixture(scope="module")
+def ctth_file(tmp_path_factory):
+    """Create a fake NWCSAF cloud top temperature and height file."""
+    filename = tmp_path_factory.mktemp("nwcsaf_msg") / "SAFNWC_MSG3_CTTH_201611090800_MSG-N_______.PLAX.CTTH.0.h5"
+    return _write_fake_file(filename, fake_ctth)
 
-        area_def = test.get_area_def(dsid)
 
-        aext_res = AREA_DEF_DICT["area_extent"]
-        for i in range(4):
-            assert area_def.area_extent[i] == pytest.approx(aext_res[i], abs=1e-4)
+def test_get_area_def(ct_file):
+    """Get the area definition."""
+    from pyproj import CRS
 
-        expected_crs = CRS(AREA_DEF_DICT["proj_dict"])
-        assert expected_crs == area_def.crs
+    from satpy.readers.nwcsaf_msg2013_hdf5 import Hdf5NWCSAF
+    from satpy.tests.utils import make_dataid
 
-        assert AREA_DEF_DICT["x_size"] == area_def.width
-        assert AREA_DEF_DICT["y_size"] == area_def.height
+    dsid = make_dataid(name="ct")
+    test = Hdf5NWCSAF(ct_file, {}, {})
 
-        assert AREA_DEF_DICT["area_id"] == area_def.area_id
+    area_def = test.get_area_def(dsid)
 
-    def test_get_dataset(self):
-        """Retrieve datasets from a NWCSAF msgv2013 hdf5 file."""
-        from satpy.readers.nwcsaf_msg2013_hdf5 import Hdf5NWCSAF
-        from satpy.tests.utils import make_dataid
+    np.testing.assert_allclose(area_def.area_extent, AREA_DEF_DICT["area_extent"], rtol=0, atol=1e-4)
 
-        filename_info = {}
-        filetype_info = {}
-        dsid = make_dataid(name="ct")
-        test = Hdf5NWCSAF(self.filename_ct, filename_info, filetype_info)
-        ds = test.get_dataset(dsid, {"file_key": "CT"})
-        assert ds.shape == (1856, 3712)
-        assert ds.dtype == np.uint8
-        np.testing.assert_allclose(ds.data[1000:1010, 1000:1010].compute(), CTYPE_TEST_FRAME)
+    expected_crs = CRS(AREA_DEF_DICT["proj_dict"])
+    assert expected_crs == area_def.crs
 
-        filename_info = {}
-        filetype_info = {}
-        dsid = make_dataid(name="ctth_alti")
-        test = Hdf5NWCSAF(self.filename_ctth, filename_info, filetype_info)
-        ds = test.get_dataset(dsid, {"file_key": "CTTH_HEIGHT"})
-        assert ds.shape == (1856, 3712)
-        assert ds.dtype == np.float32
-        np.testing.assert_allclose(ds.data[1000:1010, 1000:1010].compute(), CTTH_HEIGHT_TEST_FRAME_RES)
+    assert AREA_DEF_DICT["x_size"] == area_def.width
+    assert AREA_DEF_DICT["y_size"] == area_def.height
 
-        filename_info = {}
-        filetype_info = {}
-        dsid = make_dataid(name="ctth_pres")
-        test = Hdf5NWCSAF(self.filename_ctth, filename_info, filetype_info)
-        ds = test.get_dataset(dsid, {"file_key": "CTTH_PRESS"})
-        assert ds.shape == (1856, 3712)
-        assert ds.dtype == np.float32
-        np.testing.assert_allclose(ds.data[1000:1010, 1000:1010].compute(), CTTH_PRESSURE_TEST_FRAME_RES)
+    assert AREA_DEF_DICT["area_id"] == area_def.area_id
 
-        filename_info = {}
-        filetype_info = {}
-        dsid = make_dataid(name="ctth_tempe")
-        test = Hdf5NWCSAF(self.filename_ctth, filename_info, filetype_info)
-        ds = test.get_dataset(dsid, {"file_key": "CTTH_TEMPER"})
-        assert ds.shape == (1856, 3712)
-        assert ds.dtype == np.float32
-        np.testing.assert_allclose(ds.data[1000:1010, 1000:1010].compute(), CTTH_TEMPERATURE_TEST_FRAME_RES)
 
-    def teardown_method(self):
-        """Destroy."""
-        try:
-            os.remove(self.filename_ct)
-            os.remove(self.filename_ctth)
-        except OSError:
-            pass
+@pytest.mark.parametrize(
+    ("filename", "name", "file_key", "dtype", "expected_frame"),
+    [
+        (lazy_fixture("ct_file"), "ct", "CT", np.uint8, CTYPE_TEST_FRAME),
+        (lazy_fixture("ctth_file"), "ctth_alti", "CTTH_HEIGHT", np.float32, CTTH_HEIGHT_TEST_FRAME_RES),
+        (lazy_fixture("ctth_file"), "ctth_pres", "CTTH_PRESS", np.float32, CTTH_PRESSURE_TEST_FRAME_RES),
+        (lazy_fixture("ctth_file"), "ctth_tempe", "CTTH_TEMPER", np.float32, CTTH_TEMPERATURE_TEST_FRAME_RES),
+    ],
+)
+def test_get_dataset(filename, name, file_key, dtype, expected_frame):
+    """Retrieve datasets from a NWCSAF msgv2013 hdf5 file."""
+    from satpy.readers.nwcsaf_msg2013_hdf5 import Hdf5NWCSAF
+    from satpy.tests.utils import make_dataid
+
+    test = Hdf5NWCSAF(filename, {}, {})
+    ds = test.get_dataset(make_dataid(name=name), {"file_key": file_key})
+    assert ds.shape == (1856, 3712)
+    assert ds.dtype == dtype
+    np.testing.assert_allclose(ds.data[1000:1010, 1000:1010].compute(), expected_frame)
