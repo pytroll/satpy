@@ -2,7 +2,6 @@
 """Tests for sharpening compositors."""
 
 import datetime as dt
-import unittest
 from unittest import mock
 
 import dask.array as da
@@ -199,7 +198,7 @@ class TestRatioSharpenedCompositors:
         assert data.dtype == dtype
 
 
-class TestLuminanceSharpeningCompositor(unittest.TestCase):
+class TestLuminanceSharpeningCompositor:
     """Test luminance sharpening compositor."""
 
     def test_compositor(self):

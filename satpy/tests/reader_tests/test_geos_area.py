@@ -1,6 +1,5 @@
 """Geostationary project utility module tests package."""
 
-import unittest
 
 import numpy as np
 
@@ -14,7 +13,7 @@ from satpy.readers.core._geos_area import (
 )
 
 
-class TestGEOSProjectionUtil(unittest.TestCase):
+class TestGEOSProjectionUtil:
     """Tests for the area utilities."""
 
     def make_pdict_ext(self, typ, scan):

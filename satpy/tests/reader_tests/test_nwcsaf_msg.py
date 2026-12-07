@@ -2,7 +2,6 @@
 
 import os
 import tempfile
-import unittest
 from collections import OrderedDict
 
 import h5py
@@ -423,10 +422,10 @@ AREA_DEF_DICT = {
 }
 
 
-class TestH5NWCSAF(unittest.TestCase):
+class TestH5NWCSAF:
     """Test the nwcsaf msg reader."""
 
-    def setUp(self):
+    def setup_method(self):
         """Set up the tests."""
         self.filename_ct = os.path.join(
             tempfile.gettempdir(),
@@ -522,7 +521,7 @@ class TestH5NWCSAF(unittest.TestCase):
         assert ds.dtype == np.float32
         np.testing.assert_allclose(ds.data[1000:1010, 1000:1010].compute(), CTTH_TEMPERATURE_TEST_FRAME_RES)
 
-    def tearDown(self):
+    def teardown_method(self):
         """Destroy."""
         try:
             os.remove(self.filename_ct)

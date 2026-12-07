@@ -2,9 +2,9 @@
 
 import os
 import sys
-import unittest
 
 import numpy as np
+import pytest
 
 # TDB: this test is based on test_seviri_l2_bufr.py and test_iasi_l2.py
 
@@ -313,10 +313,10 @@ def save_test_data(path):
             ec.codes_release(buf)
 
 
-class TestIasiL2So2Bufr(unittest.TestCase):
+class TestIasiL2So2Bufr:
     """Test IASI l2 SO2 loader."""
 
-    def setUp(self):
+    def setup_method(self):
         """Create temporary file to perform tests with."""
         import tempfile
 
@@ -329,7 +329,7 @@ class TestIasiL2So2Bufr(unittest.TestCase):
         self.ftype_info = FILETYPE_INFO
         self.reader = IASIL2SO2BUFR(self.fname, self.fname_info, self.ftype_info)
 
-    def tearDown(self):
+    def teardown_method(self):
         """Remove the temporary directory created for a test."""
         try:
             import shutil
@@ -337,7 +337,7 @@ class TestIasiL2So2Bufr(unittest.TestCase):
         except OSError:
             pass
 
-    @unittest.skipIf(sys.platform.startswith("win"), "'eccodes' not supported on Windows")
+    @pytest.mark.skipif(sys.platform.startswith("win"), reason="'eccodes' not supported on Windows")
     def test_scene(self):
         """Test scene creation."""
         from satpy import Scene
@@ -351,7 +351,7 @@ class TestIasiL2So2Bufr(unittest.TestCase):
         assert scn.sensor_names
         assert "iasi" in scn.sensor_names
 
-    @unittest.skipIf(sys.platform.startswith("win"), "'eccodes' not supported on Windows")
+    @pytest.mark.skipif(sys.platform.startswith("win"), reason="'eccodes' not supported on Windows")
     def test_scene_load_available_datasets(self):
         """Test that all datasets are available."""
         from satpy import Scene
@@ -359,7 +359,7 @@ class TestIasiL2So2Bufr(unittest.TestCase):
         scn = Scene(reader="iasi_l2_so2_bufr", filenames=[fname])
         scn.load(scn.available_dataset_names())
 
-    @unittest.skipIf(sys.platform.startswith("win"), "'eccodes' not supported on Windows")
+    @pytest.mark.skipif(sys.platform.startswith("win"), reason="'eccodes' not supported on Windows")
     def test_scene_dataset_values(self):
         """Test loading data."""
         from satpy import Scene
@@ -384,8 +384,4 @@ class TestIasiL2So2Bufr(unittest.TestCase):
 
             original_values = msg[key]
 
-            # this makes each assertion below a separate test from unittest's point of view
-            # (note: if all subtests pass, they will count as one test)
-            with self.subTest(msg="Test failed for dataset: "+name):
-
-                assert np.allclose(original_values, loaded_values_nan_filled)
+            assert np.allclose(original_values, loaded_values_nan_filled), "Test failed for dataset: " + name

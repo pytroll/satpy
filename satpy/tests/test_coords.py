@@ -1,6 +1,5 @@
 """Unittests for coordinate utilities."""
 
-import unittest
 
 import dask.array as da
 import numpy as np
@@ -8,7 +7,7 @@ import xarray as xr
 from pyproj import CRS
 
 
-class TestCoordinateHelpers(unittest.TestCase):
+class TestCoordinateHelpers:
     """Test various utility functions for working with coordinates."""
 
     def test_area_def_coordinates(self):

@@ -4,7 +4,6 @@
 import datetime as dt
 import os
 import random
-import unittest
 from tempfile import mkdtemp
 from unittest.mock import MagicMock, call, patch
 
@@ -89,7 +88,7 @@ class FakeFH(BaseFileHandler):
         return self._end_time
 
 
-class TestUtils(unittest.TestCase):
+class TestUtils:
     """Test the utility functions."""
 
     def test_get_filebase(self):
@@ -180,10 +179,10 @@ class DummyReader(BaseFileHandler):
         return self._end_time
 
 
-class TestFileFileYAMLReaderMultiplePatterns(unittest.TestCase):
+class TestFileFileYAMLReaderMultiplePatterns:
     """Test units from FileYAMLReader with multiple readers."""
 
-    def setUp(self):
+    def setup_method(self):
         """Prepare a reader instance with a fake config."""
         patterns = ["a{something:3s}.bla",
                     "a0{something:2s}.bla"]
@@ -255,10 +254,10 @@ class TestFileFileYAMLReaderMultiplePatterns(unittest.TestCase):
         assert self.reader.all_ids == cloned_reader.all_ids
 
 
-class TestFileYAMLReaderWithCustomIDKey(unittest.TestCase):
+class TestFileYAMLReaderWithCustomIDKey:
     """Test units from FileYAMLReader with custom id_keys."""
 
-    def setUp(self):
+    def setup_method(self):
         """Set up the test case."""
         self.config = MHS_YAML_READER_DICT
         self.reader = yr.FileYAMLReader(MHS_YAML_READER_DICT,
@@ -275,10 +274,10 @@ class TestFileYAMLReaderWithCustomIDKey(unittest.TestCase):
         assert ds_ids[2]["frequency_double_sideband"] == FrequencyDoubleSideBand(183.31, 1., 1., "GHz")
 
 
-class TestFileFileYAMLReader(unittest.TestCase):
+class TestFileFileYAMLReader:
     """Test units from FileYAMLReader."""
 
-    def setUp(self):
+    def setup_method(self):
         """Prepare a reader instance with a fake config."""
         patterns = ["a{something:3s}.bla"]
         res_dict = {"reader": {"name": "fake",
@@ -536,10 +535,10 @@ class TestFileFileYAMLReader(unittest.TestCase):
         assert proj is xarray.concat.return_value
 
 
-class TestFileYAMLReaderLoading(unittest.TestCase):
+class TestFileYAMLReaderLoading:
     """Tests for FileYAMLReader.load."""
 
-    def setUp(self):
+    def setup_method(self):
         """Prepare a reader instance with a fake config."""
         patterns = ["a{something:3s}.bla"]
         res_dict = {"reader": {"name": "fake",
@@ -606,10 +605,10 @@ class TestFileYAMLReaderLoading(unittest.TestCase):
         assert res["ch01"].attrs.get("reader") == "fake"
 
 
-class TestFileFileYAMLReaderMultipleFileTypes(unittest.TestCase):
+class TestFileFileYAMLReaderMultipleFileTypes:
     """Test units from FileYAMLReader with multiple file types."""
 
-    def setUp(self):
+    def setup_method(self):
         """Prepare a reader instance with a fake config."""
         # Example: GOES netCDF data
         #   a) From NOAA CLASS: ftype1, including coordinates
@@ -712,7 +711,7 @@ def file_type_matches(self, ds_ftype):
     return None
 
 
-class TestGEOFlippableFileYAMLReader(unittest.TestCase):
+class TestGEOFlippableFileYAMLReader:
     """Test GEOFlippableFileYAMLReader."""
 
     @patch.object(yr.FileYAMLReader, "__init__", lambda x: None)
@@ -974,7 +973,7 @@ def _create_mocked_basic_fh():
     fake_fh.filetype_info = {}
     return fake_fh
 
-class TestGEOSegmentYAMLReader(unittest.TestCase):
+class TestGEOSegmentYAMLReader:
     """Test GEOSegmentYAMLReader."""
 
     @patch.object(yr.FileYAMLReader, "__init__", lambda x: None)

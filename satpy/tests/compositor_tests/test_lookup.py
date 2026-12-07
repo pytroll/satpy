@@ -1,7 +1,6 @@
 
 """Tests for compositors using lookup tables."""
 
-import unittest
 
 import dask.array as da
 import numpy as np
@@ -20,10 +19,10 @@ def test_removed_colormap_compositors(name):
             getattr(module, name)
 
 
-class TestCategoricalDataCompositor(unittest.TestCase):
+class TestCategoricalDataCompositor:
     """Test composiotor for recategorization of categorical data."""
 
-    def setUp(self):
+    def setup_method(self):
         """Create test data."""
         attrs = {"name": "foo"}
         data = xr.DataArray(da.from_array([[2., 1.], [3., 0.]]), attrs=attrs,

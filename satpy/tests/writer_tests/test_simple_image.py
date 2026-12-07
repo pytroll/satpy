@@ -1,16 +1,15 @@
 """Tests for the simple image writer."""
-import unittest
 
 
-class TestPillowWriter(unittest.TestCase):
+class TestPillowWriter:
     """Test Pillow/PIL writer."""
 
-    def setUp(self):
+    def setup_method(self):
         """Create temporary directory to save files to."""
         import tempfile
         self.base_dir = tempfile.mkdtemp()
 
-    def tearDown(self):
+    def teardown_method(self):
         """Remove the temporary directory created for a test."""
         try:
             import shutil
