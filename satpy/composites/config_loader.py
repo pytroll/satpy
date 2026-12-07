@@ -109,10 +109,10 @@ class _ModifierConfigHelper:
 
     @staticmethod
     def _get_modifier_loader_from_config(modifier_name, modifier_info):
+        if "compositor" in modifier_info:
+            raise ValueError(f"Modifier {modifier_name!r} must use 'modifier' instead of 'compositor'.")
         loader = modifier_info.pop("modifier", None)
         if loader is None:
-            if "compositor" in modifier_info:
-                raise ValueError(f"Modifier {modifier_name!r} must use 'modifier' instead of 'compositor'.")
             raise ValueError(f"'modifier' key missing or empty for {modifier_name!r}. "
                              f"Option keys = {modifier_info.keys()}")
         return loader
