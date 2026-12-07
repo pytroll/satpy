@@ -198,6 +198,9 @@ class MultiScene(object):
 
         """
         from satpy.readers.core.grouping import group_files
+        if "ensure_all_readers" in kwargs:
+            raise TypeError("The 'ensure_all_readers' option was removed. Use missing='skip' to require all readers.")
+
         if scene_kwargs is None:
             scene_kwargs = {}
         file_groups = group_files(files_to_sort, reader=reader, **kwargs)

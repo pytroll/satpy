@@ -183,9 +183,10 @@ class TestMultiSceneGrouping:
             next(multi_scene.scenes)
 
 
-def test_removed_ensure_all_readers():
-    """The retired MultiScene keyword is rejected."""
+@pytest.mark.parametrize("old_value", [False, True])
+def test_removed_ensure_all_readers(old_value):
+    """The retired MultiScene keyword reports the replacement."""
     from satpy import MultiScene
 
-    with pytest.raises(TypeError, match="ensure_all_readers"):
-        MultiScene.from_files([], reader="abi_l1b", ensure_all_readers=False)
+    with pytest.raises(TypeError, match="ensure_all_readers.*missing='skip'"):
+        MultiScene.from_files([], reader="abi_l1b", ensure_all_readers=old_value)
