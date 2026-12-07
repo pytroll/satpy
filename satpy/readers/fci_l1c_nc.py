@@ -16,9 +16,12 @@ Supported Data Variants
 
 This reader currently supports Full Disk High Spectral Resolution Imagery
 (FDHSI), High Spatial Resolution Fast Imagery (HRFI) data in full-disc ("FD") or in RSS ("Q4") scanning mode.
+
 In addition, it also supports the L1C format for the African dissemination ("AF"), which is similar to the FD mode
 but only chunks 5 to 32 are produced with masked data around Africa; see `AF PUG`_. The missing chunks are padded
-to the full-disc by default as in the normal format.
+to the full-disc by default as in the normal format. Users wanting to read the old African format previous to the
+9/12/2026 facility update are advised to use satpy<=0.60.
+
 Experimental support for special scans, e.g. with coverage "xx", is also given.
 
 This reader supports data from both IDPF-I and IQT-I processing facilities.
