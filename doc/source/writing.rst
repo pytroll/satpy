@@ -22,6 +22,10 @@ One common parameter across almost all Writers is ``filename`` and
     The `file_pattern` keyword argument was renamed to `filename` to match
     the `save_dataset` method"s keyword argument.
 
+For custom CF workflows, use :func:`~satpy.cf.data_array.make_cf_data_array`
+and :func:`~satpy.cf.encoding.update_encoding` in place of the removed
+``CFWriter.da2cf`` and ``CFWriter.update_encoding`` helpers.
+
 .. _writer_table:
 
 .. list-table:: Satpy Writers
