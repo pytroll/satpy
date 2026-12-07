@@ -833,6 +833,21 @@ class UVNSFileHandler(NetCDF4FileHandler):
                 exc,
             )
 
+        # Path-independent guard: whatever route produced the variable,
+        # a VLEN string variable must never remain dask-chunked.
+        record = self._records.get(DatasetNameRegistry.normalise_path(key))
+        if (
+            record is not None
+            and record.is_vlen_string
+            and isinstance(result, xr.DataArray)
+            and result.chunks is not None
+        ):
+            logger.warning(
+                "VLEN variable %s still chunked after load; forcing eager load",
+                key,
+            )
+            result = result.load()
+
         self.cached_file_content[key] = result
 
         return result

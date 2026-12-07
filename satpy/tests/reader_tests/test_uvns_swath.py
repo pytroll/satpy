@@ -206,4 +206,8 @@ def test_vlen_string_variable_opened_eagerly(tmp_path):
     vlen = handler["product_name"]
 
     # eager == no dask chunks (the segfault guard)
-    assert getattr(vlen, "chunks", None) is None
+    assert getattr(vlen, "chunks", None) is None, (
+        f"type={type(vlen)!r} "
+        f"chunks={getattr(vlen, 'chunks', None)!r} "
+        f"is_vlen={record.is_vlen_string!r}"
+    )
