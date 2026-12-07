@@ -70,18 +70,23 @@ test_pro = {"TISTR": datetime.datetime(2018, 5, 9, 21, 33, 27, 999000),
             "SatelliteID": 15}
 
 
+def _patch_base_init(mda):
+    """Replace the HRIT base class __init__ with one only setting the attributes the tests need."""
+    def fake_init(self, filename, *args, **kwargs):
+        self.filename = filename
+        self.mda = mda
+
+    return mock.patch("satpy.readers.goes_imager_hrit.HRITFileHandler.__init__", new=fake_init)
+
+
 class TestHRITGOESPrologueFileHandler:
     """Test the HRITFileHandler."""
 
     @mock.patch("satpy.readers.goes_imager_hrit.recarray2dict")
     @mock.patch("satpy.readers.goes_imager_hrit.np.fromfile")
-    @mock.patch("satpy.readers.goes_imager_hrit.HRITFileHandler.__init__")
-    def test_init(self, new_fh_init, fromfile, recarray2dict):
+    def test_init(self, fromfile, recarray2dict):
         """Setup the hrit file handler for testing."""
         recarray2dict.side_effect = lambda x: x[0]
-        new_fh_init.return_value.filename = "filename"
-        HRITGOESPrologueFileHandler.filename = "filename"
-        HRITGOESPrologueFileHandler.mda = {"total_header_length": 1}
         ret = {}
         the_time = np.array([(32, 24, 18, 146, 19, 50, 121, 153)], dtype=sgs_time)[0]
         for key in ["TCurr", "TCHED", "TCTRL", "TLHED", "TLTRL", "TIPFS",
@@ -96,33 +101,31 @@ class TestHRITGOESPrologueFileHandler:
         ret["SatelliteID"] = 15
         fromfile.return_value = [ret]
         m = mock.mock_open()
-        with mock.patch("satpy.readers.goes_imager_hrit.open", m, create=True) as newopen:
+        with (mock.patch("satpy.readers.goes_imager_hrit.open", m, create=True) as newopen,
+              _patch_base_init({"total_header_length": 1})):
             newopen.return_value.__enter__.return_value.seek.return_value = 1
-            self.reader = HRITGOESPrologueFileHandler(
+            reader = HRITGOESPrologueFileHandler(
                 "filename", {"platform_shortname": "GOES15",
                              "start_time": datetime.datetime(2016, 3, 3, 0, 0),
                              "service": "test_service"},
                 {"filetype": "info"})
 
-        assert test_pro == self.reader.prologue
+        assert test_pro == reader.prologue
 
 
 class TestHRITGOESFileHandler:
     """Test the HRITFileHandler."""
 
     @pytest.fixture
-    def reader(self, monkeypatch):
+    def reader(self):
         """Set up the hrit file handler for testing."""
         blob = "$HALFTONE:=10\r\n_NAME:=albedo\r\n_UNIT:=percent\r\n0:=0.0\r\n1023:=100.0\r\n".encode()
         mda = {"projection_parameters": {"SSP_longitude": -123.0},
                "spectral_channel_id": 1,
                "image_data_function": blob}
-        # The base class __init__ is mocked, so provide the attributes it would set
-        monkeypatch.setattr(HRITGOESFileHandler, "filename", "filename", raising=False)
-        monkeypatch.setattr(HRITGOESFileHandler, "mda", mda, raising=False)
         prologue = mock.MagicMock()
         prologue.prologue = test_pro
-        with mock.patch("satpy.readers.goes_imager_hrit.HRITFileHandler.__init__"):
+        with _patch_base_init(mda):
             return HRITGOESFileHandler("filename", {}, {}, prologue)
 
     def test_init(self, reader):
