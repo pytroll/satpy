@@ -366,16 +366,20 @@ class UVNSFileHandler(NetCDF4FileHandler):
                     info = h5py.check_string_dtype(var_obj._h5ds.dtype)
                     is_vlen_string = info is not None and info.length is None
                 except Exception:
-                    # Fall back to the public dtype: object-dtype variables
-                    # are VLEN-backed and must be opened eagerly, exactly
-                    # like VLEN strings.
                     logger.warning(
-                        "VLEN detection via h5py failed for %s; "
-                        "falling back to object dtype check",
+                        "VLEN detection via h5py failed for %s",
                         var_name,
                         exc_info=True,
                     )
-                    is_vlen_string = np.dtype(var_obj.dtype).kind == "O"
+
+                # Public-API fallback: object-dtype variables are VLEN-backed
+                # and must be opened eagerly regardless of h5py's opinion.
+                if not is_vlen_string and np.dtype(var_obj.dtype).kind == "O":
+                    logger.debug(
+                        "Detecting VLEN string variable via object dtype: %s",
+                        var_name,
+                    )
+                    is_vlen_string = True
 
                 self.file_content[var_name + "/is_vlen_string"] = is_vlen_string
 
