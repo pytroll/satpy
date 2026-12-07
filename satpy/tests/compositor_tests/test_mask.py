@@ -478,6 +478,21 @@ def test_longitude_masking(kwargs, expected):
     assert res.attrs["units"] == "K"
 
 
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        pytest.param({}, id="no_limits"),
+        pytest.param({"lon_min": -180., "lon_max": 180.}, id="full_range"),
+    ],
+)
+def test_longitude_masking_no_limits(kwargs):
+    """Test that longitude masking without limits raises an error."""
+    from satpy.composites.mask import LongitudeMaskingCompositor
+
+    with pytest.raises(ValueError, match="Masking conditions not defined"):
+        LongitudeMaskingCompositor(name="test", **kwargs)
+
+
 class TestFireMaskCompositor:
     """Test fire mask compositors."""
 
