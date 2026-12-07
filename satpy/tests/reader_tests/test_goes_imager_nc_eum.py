@@ -1,6 +1,5 @@
 """Tests for the goes imager nc reader (EUMETSAT variant)."""
 
-import unittest
 from unittest import mock
 
 import numpy as np
@@ -10,13 +9,13 @@ from satpy.readers.goes_imager_nc import is_vis_channel
 from satpy.tests.utils import make_dataid
 
 
-class GOESNCEUMFileHandlerRadianceTest(unittest.TestCase):
+class TestGOESNCEUMFileHandlerRadiance:
     """Tests for the radiances."""
 
     longMessage = True
 
     @mock.patch("satpy.readers.goes_imager_nc.xr")
-    def setUp(self, xr_):
+    def setup_method(self, method, xr_):
         """Set up the tests."""
         from satpy.readers.goes_imager_nc import CALIB_COEFS, GOESEUMNCFileHandler
 
@@ -97,13 +96,13 @@ class GOESNCEUMFileHandlerRadianceTest(unittest.TestCase):
                 assert sector == sector_ref, "Incorrect sector identification"
 
 
-class GOESNCEUMFileHandlerVISTest(unittest.TestCase):
+class TestGOESNCEUMFileHandlerVIS:
     """Testing the unnormalized_reflectance."""
 
     longMessage = True
 
     @mock.patch("satpy.readers.goes_imager_nc.xr")
-    def setUp(self, xr_):
+    def setup_method(self, method, xr_):
         """Set up the tests."""
         from satpy.readers.goes_imager_nc import CALIB_COEFS, GOESEUMNCFileHandler
 

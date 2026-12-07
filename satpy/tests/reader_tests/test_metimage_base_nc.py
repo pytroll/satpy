@@ -4,7 +4,6 @@
 import bz2
 import datetime
 import os
-import unittest
 import uuid
 from unittest import mock
 
@@ -18,11 +17,11 @@ from satpy.readers.core.metimage_nc import SCAN_ALT_TIE_POINTS, TIE_POINTS_FACTO
 TEST_FILE = "test_file_metimage_base_nc.nc"
 
 
-class TestMETimageNCBaseFileHandler(unittest.TestCase):
+class TestMETimageNCBaseFileHandler:
     """Test the METimageNCBaseFileHandler reader."""
 
     @mock.patch("satpy.readers.core.metimage_nc.METimageNCBaseFileHandler._perform_geo_interpolation")
-    def setUp(self, pgi_):
+    def setup_method(self, method, pgi_):
         """Set up the test."""
         # Easiest way to test the reader is to create a test netCDF file on the fly
         # uses a UUID to avoid permission conflicts during execution of tests in parallel
@@ -70,7 +69,7 @@ class TestMETimageNCBaseFileHandler(unittest.TestCase):
             orthorect=True
         )
 
-    def tearDown(self):
+    def teardown_method(self):
         """Remove the previously created test file."""
         self._close_readers()
         # Catch Windows PermissionError for removing the created test file.
@@ -80,7 +79,7 @@ class TestMETimageNCBaseFileHandler(unittest.TestCase):
             pass
 
     def _close_readers(self):
-        """Close the readers created in setUp, which hold the file open for reading."""
+        """Close the readers created in setup_method, which hold the file open for reading."""
         for reader in (self.reader, self.reader_2, self.reader_3):
             reader.close()
 

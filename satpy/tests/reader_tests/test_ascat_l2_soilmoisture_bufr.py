@@ -4,9 +4,9 @@
 import datetime as dt
 import os
 import sys
-import unittest
 
 import numpy as np
+import pytest
 
 # TDB: this test is based on test_seviri_l2_bufr.py and test_iasi_l2.py
 
@@ -107,10 +107,10 @@ def save_test_data(path):
     return filepath
 
 
-class TesitAscatL2SoilmoistureBufr(unittest.TestCase):
+class TestAscatL2SoilmoistureBufr:
     """Test ASCAT Soil Mosture loader."""
 
-    def setUp(self):
+    def setup_method(self):
         """Create temporary file to perform tests with."""
         import tempfile
 
@@ -121,7 +121,7 @@ class TesitAscatL2SoilmoistureBufr(unittest.TestCase):
         self.ftype_info = FILETYPE_INFO
         self.reader = AscatSoilMoistureBufr(self.fname, self.fname_info, self.ftype_info)
 
-    def tearDown(self):
+    def teardown_method(self):
         """Remove the temporary directory created for a test."""
         try:
             import shutil
@@ -129,7 +129,7 @@ class TesitAscatL2SoilmoistureBufr(unittest.TestCase):
         except OSError:
             pass
 
-    @unittest.skipIf(sys.platform.startswith("win"), "'eccodes' not supported on Windows")
+    @pytest.mark.skipif(sys.platform.startswith("win"), reason="'eccodes' not supported on Windows")
     def test_scene(self):
         """Test scene creation."""
         from satpy import Scene
@@ -139,7 +139,7 @@ class TesitAscatL2SoilmoistureBufr(unittest.TestCase):
         assert dt.datetime(2020, 12, 21, 9, 33, 0) == scn.start_time
         assert dt.datetime(2020, 12, 21, 9, 33, 59) == scn.end_time
 
-    @unittest.skipIf(sys.platform.startswith("win"), "'eccodes' not supported on Windows")
+    @pytest.mark.skipif(sys.platform.startswith("win"), reason="'eccodes' not supported on Windows")
     def test_scene_load_available_datasets(self):
         """Test that all datasets are available."""
         from satpy import Scene
@@ -150,7 +150,7 @@ class TesitAscatL2SoilmoistureBufr(unittest.TestCase):
         loaded = [dataset.name for dataset in scn.values()]
         assert sorted(loaded) == sorted(scn.available_dataset_names())
 
-    @unittest.skipIf(sys.platform.startswith("win"), "'eccodes' not supported on Windows")
+    @pytest.mark.skipif(sys.platform.startswith("win"), reason="'eccodes' not supported on Windows")
     def test_scene_dataset_values(self):
         """Test loading data."""
         from satpy import Scene
@@ -165,7 +165,4 @@ class TesitAscatL2SoilmoistureBufr(unittest.TestCase):
             loaded_values_nan_filled = np.nan_to_num(loaded_values, nan=fill_value)
             key = scn[name].attrs["key"]
             original_values = MSG[key]
-            # this makes each assertion below a separate test from unittest's point of view
-            # (note: if all subtests pass, they will count as one test)
-            with self.subTest(msg="Test failed for dataset: "+name):
-                assert np.allclose(original_values, loaded_values_nan_filled)
+            assert np.allclose(original_values, loaded_values_nan_filled), "Test failed for dataset: " + name

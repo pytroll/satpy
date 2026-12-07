@@ -3,7 +3,6 @@
 
 import datetime
 import os
-import unittest
 import uuid
 
 import dask.array as da
@@ -16,10 +15,10 @@ from satpy.readers.metimage_l2_nc import METimageL2NCFileHandler
 TEST_FILE = "test_file_vii_wv_nc.nc"
 
 
-class TestMETimageL2NCFileHandler(unittest.TestCase):
+class TestMETimageL2NCFileHandler:
     """Test the METimageL2NCFileHandler reader."""
 
-    def setUp(self):
+    def setup_method(self):
         """Set up the test."""
         # Easiest way to test the reader is to create a test netCDF file on the fly
         # uses a UUID to avoid permission conflicts during execution of tests in parallel
@@ -53,7 +52,7 @@ class TestMETimageL2NCFileHandler(unittest.TestCase):
             filetype_info={}
         )
 
-    def tearDown(self):
+    def teardown_method(self):
         """Remove the previously created test file."""
         # Catch Windows PermissionError for removing the created test file.
         try:

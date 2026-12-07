@@ -2,7 +2,6 @@
 
 import datetime as dt
 import sys
-import unittest
 from unittest import mock
 
 import numpy as np
@@ -95,10 +94,10 @@ class FakeGRIB(object):
         """Exit the context."""
 
 
-class TestHSAFFileHandler(unittest.TestCase):
+class TestHSAFFileHandler:
     """Test HSAF Reader."""
 
-    def setUp(self):
+    def setup_method(self):
         """Wrap pygrib to read fake data."""
         try:
             import pygrib
@@ -107,7 +106,7 @@ class TestHSAFFileHandler(unittest.TestCase):
         self.orig_pygrib = pygrib
         sys.modules["pygrib"] = mock.MagicMock()
 
-    def tearDown(self):
+    def teardown_method(self):
         """Re-enable pygrib import."""
         sys.modules["pygrib"] = self.orig_pygrib
 

@@ -1,7 +1,6 @@
 """Module for testing the satpy.readers.core.hdf5 module."""
 
 import os
-import unittest
 
 import numpy as np
 
@@ -44,10 +43,10 @@ class FakeHDF5FileHandler(HDF5FileHandler):
         raise NotImplementedError("Fake File Handler subclass must implement 'get_test_content'")
 
 
-class TestHDF5FileHandler(unittest.TestCase):
+class TestHDF5FileHandler:
     """Test HDF5 File Handler Utility class."""
 
-    def setUp(self):
+    def setup_method(self):
         """Create a test HDF5 file."""
         import h5py
         h = h5py.File("test.h5", "w")
@@ -94,7 +93,7 @@ class TestHDF5FileHandler(unittest.TestCase):
 
         h.close()
 
-    def tearDown(self):
+    def teardown_method(self):
         """Remove the previously created test file."""
         os.remove("test.h5")
 
