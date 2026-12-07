@@ -49,6 +49,7 @@ class FakeHDF4FileHandler(HDF4FileHandler):
 @pytest.fixture
 def hdf4_file(tmp_path):
     """Create a test HDF4 file."""
+    # pyhdf only accepts str filenames
     filename = str(tmp_path / "test.hdf")
     from pyhdf.SD import SD, SDC
     h = SD(filename, SDC.WRITE | SDC.CREATE | SDC.TRUNC)

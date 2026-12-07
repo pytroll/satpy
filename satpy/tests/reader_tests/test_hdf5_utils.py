@@ -49,7 +49,7 @@ class FakeHDF5FileHandler(HDF5FileHandler):
 @pytest.fixture
 def hdf5_file(tmp_path):
     """Create a test HDF5 file."""
-    filename = str(tmp_path / "test.h5")
+    filename = tmp_path / "test.h5"
     import h5py
     h = h5py.File(filename, "w")
     # Create Group

@@ -34,13 +34,13 @@ def test_init():
 
 def test_simple_write(datasets, tmp_path):
     """Test writing datasets with default behavior."""
-    w = PillowWriter(base_dir=str(tmp_path))
+    w = PillowWriter(base_dir=tmp_path)
     w.save_datasets(datasets)
 
 
 def test_simple_delayed_write(datasets, tmp_path):
     """Test writing datasets with delayed computation."""
-    w = PillowWriter(base_dir=str(tmp_path))
+    w = PillowWriter(base_dir=tmp_path)
     res = w.save_datasets(datasets, compute=False)
     for r__ in res:
         # trollimage 1.27.0+ returns Arrays

@@ -42,7 +42,7 @@ class TestMultiSceneSave:
 
         mscn = MultiScene(scenes)
         fn = os.path.join(
-            str(tmp_path),
+            tmp_path,
             "test_save_mp4_{name}_{start_time:%Y%m%d_%H}_{end_time:%Y%m%d_%H}.mp4")
         writer_mock = mock.MagicMock()
         client_mock = mock.MagicMock()
@@ -64,7 +64,7 @@ class TestMultiSceneSave:
         # Test no distributed client found
         mscn = MultiScene(scenes)
         fn = os.path.join(
-            str(tmp_path),
+            tmp_path,
             "test_save_mp4_{name}_{start_time:%Y%m%d_%H}_{end_time:%Y%m%d_%H}.mp4")
         writer_mock = mock.MagicMock()
         client_mock = mock.MagicMock()
@@ -104,7 +104,7 @@ class TestMultiSceneSave:
 
         mscn = MultiScene(scenes)
         fn = os.path.join(
-            str(tmp_path),
+            tmp_path,
             "test_save_mp4_{name}_{start_time:%Y%m%d_%H}_{end_time:%Y%m%d_%H}.mp4")
         writer_mock = mock.MagicMock()
         client_mock = mock.MagicMock()
@@ -149,7 +149,7 @@ class TestMultiSceneSave:
         with mock.patch("satpy.multiscene._multiscene.Scene.save_datasets") as save_datasets:
             save_datasets.return_value = [True]  # some arbitrary return value
             # force order of datasets by specifying them
-            mscn.save_datasets(base_dir=str(tmp_path), client=False, datasets=["ds1", "ds2", "ds3"],
+            mscn.save_datasets(base_dir=tmp_path, client=False, datasets=["ds1", "ds2", "ds3"],
                                writer="simple_image")
 
         # 2 for each scene
@@ -184,7 +184,7 @@ class TestMultiSceneSave:
         with mock.patch("satpy.multiscene._multiscene.Scene.save_datasets") as save_datasets:
             save_datasets.return_value = [future_mock]  # some arbitrary return value
             # force order of datasets by specifying them
-            mscn.save_datasets(base_dir=str(tmp_path), client=client_mock, datasets=["ds1", "ds2", "ds3"],
+            mscn.save_datasets(base_dir=tmp_path, client=client_mock, datasets=["ds1", "ds2", "ds3"],
                                writer="simple_image")
 
         # 2 for each scene
@@ -221,7 +221,7 @@ class TestMultiSceneSave:
             save_datasets.return_value = ([source_mock], [target_mock])  # some arbitrary return value
             # force order of datasets by specifying them
             with pytest.raises(NotImplementedError):
-                mscn.save_datasets(base_dir=str(tmp_path), client=client_mock, datasets=["ds1", "ds2", "ds3"],
+                mscn.save_datasets(base_dir=tmp_path, client=client_mock, datasets=["ds1", "ds2", "ds3"],
                                    writer="geotiff")
 
     def test_crop(self):
