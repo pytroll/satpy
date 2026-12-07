@@ -2,7 +2,6 @@
 """Tests for compositors filling composites with other composites."""
 
 import datetime as dt
-import unittest
 from unittest import mock
 
 import dask
@@ -15,10 +14,10 @@ from pyresample import AreaDefinition
 from satpy.tests.utils import CustomScheduler
 
 
-class TestDayNightCompositor(unittest.TestCase):
+class TestDayNightCompositor:
     """Test DayNightCompositor."""
 
-    def setUp(self):
+    def setup_method(self):
         """Create test data."""
         bands = ["R", "G", "B"]
         start_time = dt.datetime(2018, 1, 1, 18, 0, 0)
@@ -207,7 +206,7 @@ class TestDayNightCompositor(unittest.TestCase):
         assert "A" not in res.bands
 
 
-class TestFillingCompositor(unittest.TestCase):
+class TestFillingCompositor:
     """Test case for the filling compositor."""
 
     def test_fill(self):
@@ -224,7 +223,7 @@ class TestFillingCompositor(unittest.TestCase):
         np.testing.assert_allclose(res.sel(bands="B").data, blue.data)
 
 
-class TestMultiFiller(unittest.TestCase):
+class TestMultiFiller:
     """Test case for the MultiFiller compositor."""
 
     def test_fill(self):

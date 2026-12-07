@@ -1,6 +1,5 @@
 """The scmi_abi_l1b reader tests package."""
 
-import unittest
 from unittest import mock
 
 import numpy as np
@@ -37,11 +36,11 @@ class FakeDataset(object):
         return
 
 
-class TestSCMIFileHandler(unittest.TestCase):
+class TestSCMIFileHandler:
     """Test the SCMIFileHandler reader."""
 
     @mock.patch("satpy.readers.scmi.xr")
-    def setUp(self, xr_):
+    def setup_method(self, method, xr_):
         """Set up for test."""
         from satpy.readers.scmi import SCMIFileHandler
         rad_data = (np.arange(10.).reshape((2, 5)) + 1.)
@@ -120,7 +119,7 @@ class TestSCMIFileHandler(unittest.TestCase):
     # >8 v1.0
 
 
-class TestSCMIFileHandlerArea(unittest.TestCase):
+class TestSCMIFileHandlerArea:
     """Test the SCMIFileHandler's area creation."""
 
     @mock.patch("satpy.readers.scmi.xr")

@@ -2,7 +2,6 @@
 """Test objects and functions in the dataset module."""
 
 import datetime as dt
-import unittest
 
 import numpy as np
 import pytest
@@ -12,7 +11,7 @@ from satpy.readers.pmw_channels_definitions import FrequencyDoubleSideBand, Freq
 from satpy.tests.utils import make_cid, make_dataid, make_dsq
 
 
-class TestDataID(unittest.TestCase):
+class TestDataID:
     """Test DataID object creation and other methods."""
 
     def test_basic_init(self):
@@ -82,10 +81,10 @@ class TestDataID(unittest.TestCase):
         assert not d2.create_less_modified_query()["modifiers"]
 
 
-class TestCombineMetadata(unittest.TestCase):
+class TestCombineMetadata:
     """Test how metadata is combined."""
 
-    def setUp(self):
+    def setup_method(self):
         """Set up the test case."""
         # The times need to be in ascending order (oldest first)
         self.start_time_dts = (
@@ -602,10 +601,10 @@ class TestDataQuery:
         assert not d2.create_less_modified_query()["modifiers"]
 
 
-class TestIDQueryInteractions(unittest.TestCase):
+class TestIDQueryInteractions:
     """Test the interactions between DataIDs and DataQuerys."""
 
-    def setUp(self) -> None:
+    def setup_method(self) -> None:
         """Set up the test case."""
         self.default_id_keys_config = {
             "name": {

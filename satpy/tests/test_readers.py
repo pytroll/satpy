@@ -6,7 +6,6 @@ import contextlib
 import datetime as dt
 import os
 import sys
-import unittest
 import warnings
 from pathlib import Path
 from typing import Iterator
@@ -85,10 +84,10 @@ def make_dataid(**items):
     return DataID(local_id_keys_config, **items)
 
 
-class TestDatasetDict(unittest.TestCase):
+class TestDatasetDict:
     """Test DatasetDict and its methods."""
 
-    def setUp(self):
+    def setup_method(self):
         """Create a test DatasetDict."""
         from satpy import DatasetDict
         self.regular_dict = regular_dict = {
@@ -220,11 +219,11 @@ class TestDatasetDict(unittest.TestCase):
         assert list(d.keys()) == list(self.regular_dict.keys())
         assert all(isinstance(x, DataID) for x in d.keys())
 
-    def test_keys_rejects_removed_keywords(self):
+    @pytest.mark.parametrize("keyword", ["names", "wavelengths"])
+    def test_keys_rejects_removed_keywords(self, keyword):
         """DatasetDict.keys follows dict.keys and takes no arguments."""
-        for keyword in ("names", "wavelengths"):
-            with self.subTest(keyword=keyword), pytest.raises(TypeError):
-                self.test_dict.keys(**{keyword: True})
+        with pytest.raises(TypeError):
+            self.test_dict.keys(**{keyword: True})
 
     def test_setitem(self):
         """Test setitem method of DatasetDict."""
@@ -236,7 +235,7 @@ class TestDatasetDict(unittest.TestCase):
         assert d[0.5]["name"] == "testh"
 
 
-class TestReaderLoader(unittest.TestCase):
+class TestReaderLoader:
     """Test the `load_readers` function.
 
     Assumes that the VIIRS SDR reader exists and works.
@@ -248,7 +247,7 @@ class TestReaderLoader(unittest.TestCase):
         self._caplog = caplog
         self._tmp_path = tmp_path
 
-    def setUp(self):
+    def setup_method(self):
         """Wrap HDF5 file handler with our own fake handler."""
         from satpy.readers.viirs_sdr import VIIRSSDRFileHandler
         from satpy.tests.reader_tests.test_viirs_sdr import FakeHDF5FileHandler2
@@ -258,7 +257,7 @@ class TestReaderLoader(unittest.TestCase):
         self.fake_handler = self.p.start()
         self.p.is_local = True
 
-    def tearDown(self):
+    def teardown_method(self):
         """Stop wrapping the HDF5 file handler."""
         self.p.stop()
 
@@ -386,8 +385,8 @@ class TestReaderLoader(unittest.TestCase):
             try:
                 load_readers(filenames=at_least_one_complete, reader="seviri_l1b_hrit")
             except ValueError:
-                self.fail("If at least one set of filenames is complete, no "
-                          "exception should be raised")
+                pytest.fail("If at least one set of filenames is complete, no "
+                            "exception should be raised")
 
     def test_all_filtered(self):
         """Test behaviour if no file matches the filter parameters."""
@@ -581,8 +580,8 @@ class TestFindFilesAndReaders:
         """Test that requesting pending old reader names raises a warning."""
         from satpy.readers.core.config import PENDING_OLD_READER_NAMES, get_valid_reader_names
         if not PENDING_OLD_READER_NAMES:
-            return unittest.skip("Skipping pending deprecated reader tests because "
-                                 "no pending deprecated readers.")
+            pytest.skip("Skipping pending deprecated reader tests because "
+                        "no pending deprecated readers.")
         test_reader = sorted(PENDING_OLD_READER_NAMES.keys())[0]
         with pytest.warns(FutureWarning, match=".*will be removed.*"):
             valid_reader_names = get_valid_reader_names([test_reader])
@@ -663,10 +662,10 @@ class TestYAMLFiles:
         assert len(reader_names) == len(list(glob_config("readers/*.yaml")))
 
 
-class TestGroupFiles(unittest.TestCase):
+class TestGroupFiles:
     """Test the 'group_files' utility function."""
 
-    def setUp(self):
+    def setup_method(self):
         """Set up test filenames to use."""
         input_files = [
             "OR_ABI-L1b-RadC-M3C01_G16_s20171171502203_e20171171504576_c20171171505018.nc",

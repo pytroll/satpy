@@ -1,13 +1,12 @@
 """Unit tests for the dependency tree class and dependencies."""
 
 import os
-import unittest
 
 from satpy.dependency_tree import DependencyTree
 from satpy.tests.utils import make_cid, make_dataid
 
 
-class TestDependencyTree(unittest.TestCase):
+class TestDependencyTree:
     """Test the dependency tree.
 
     This is what we are working with::
@@ -25,7 +24,7 @@ class TestDependencyTree(unittest.TestCase):
 
     """
 
-    def setUp(self):
+    def setup_method(self):
         """Set up the test tree."""
         self.dependency_tree = DependencyTree(None, None, None)
 
@@ -81,7 +80,7 @@ class TestDependencyTree(unittest.TestCase):
         assert self.dependency_tree.empty_node is new_dependency_tree.empty_node
 
 
-class TestMissingDependencies(unittest.TestCase):
+class TestMissingDependencies:
     """Test the MissingDependencies exception."""
 
     def test_new_missing_dependencies(self):
@@ -97,7 +96,7 @@ class TestMissingDependencies(unittest.TestCase):
         assert "This is a message" in str(error)
 
 
-class TestMultipleResolutionSameChannelDependency(unittest.TestCase):
+class TestMultipleResolutionSameChannelDependency:
     """Test that MODIS situations where the same channel is available at multiple resolution works."""
 
     def test_modis_overview_1000m(self):
@@ -132,7 +131,7 @@ class TestMultipleResolutionSameChannelDependency(unittest.TestCase):
             assert key.get("resolution", 1000) == 1000
 
 
-class TestMultipleSensors(unittest.TestCase):
+class TestMultipleSensors:
     """Test cases where multiple sensors are available.
 
     This is what we are working with::
@@ -150,7 +149,7 @@ class TestMultipleSensors(unittest.TestCase):
 
     """
 
-    def setUp(self):
+    def setup_method(self):
         """Set up the test tree."""
         from satpy.composites.core import CompositeBase
         from satpy.dataset.data_dict import DatasetDict

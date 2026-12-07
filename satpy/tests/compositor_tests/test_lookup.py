@@ -1,7 +1,6 @@
 
 """Tests for compositors using lookup tables."""
 
-import unittest
 
 import dask.array as da
 import numpy as np
@@ -14,10 +13,10 @@ import xarray as xr
 
 
 # 8< v1.0
-class TestColormapCompositor(unittest.TestCase):
+class TestColormapCompositor:
     """Test the ColormapCompositor."""
 
-    def setUp(self):
+    def setup_method(self):
         """Set up the test case."""
         from satpy.composites.lookup import ColormapCompositor
         with pytest.warns(UserWarning, match="'ColormapCompositor' is deprecated"):
@@ -40,7 +39,7 @@ class TestColormapCompositor(unittest.TestCase):
         assert np.allclose(squeezed_palette, palette / 255.0)
 
 
-class TestPaletteCompositor(unittest.TestCase):
+class TestPaletteCompositor:
     """Test the PaletteCompositor."""
 
     def test_call(self):
@@ -63,7 +62,7 @@ class TestPaletteCompositor(unittest.TestCase):
         assert np.allclose(res, exp)
 
 
-class TestColorizeCompositor(unittest.TestCase):
+class TestColorizeCompositor:
     """Test the ColorizeCompositor."""
 
     def test_colorize_no_fill(self):
@@ -112,10 +111,10 @@ class TestColorizeCompositor(unittest.TestCase):
 
 
 # >8 v1.0
-class TestCategoricalDataCompositor(unittest.TestCase):
+class TestCategoricalDataCompositor:
     """Test composiotor for recategorization of categorical data."""
 
-    def setUp(self):
+    def setup_method(self):
         """Create test data."""
         attrs = {"name": "foo"}
         data = xr.DataArray(da.from_array([[2., 1.], [3., 0.]]), attrs=attrs,

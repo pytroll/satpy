@@ -7,7 +7,6 @@ readers.
 
 import io
 import os
-import unittest
 from unittest import mock
 
 import dask.dataframe as dd
@@ -137,12 +136,12 @@ class FakeImgFiresTextFileHandler(BaseFileHandler):
                                                  "power"]), chunksize=1)
 
 
-class TestModVIIRSActiveFiresNetCDF4(unittest.TestCase):
+class TestModVIIRSActiveFiresNetCDF4:
     """Test VIIRS Fires Reader."""
 
     yaml_file = "viirs_edr_active_fires.yaml"
 
-    def setUp(self):
+    def setup_method(self):
         """Wrap CDF4 file handler with own fake file handler."""
         from satpy._config import config_search_paths
         from satpy.readers.viirs_edr_active_fires import VIIRSActiveFiresFileHandler
@@ -151,7 +150,7 @@ class TestModVIIRSActiveFiresNetCDF4(unittest.TestCase):
         self.fake_handler = self.p.start()
         self.p.is_local = True
 
-    def tearDown(self):
+    def teardown_method(self):
         """Stop wrapping the CDF4 file handler."""
         self.p.stop()
 
@@ -194,12 +193,12 @@ class TestModVIIRSActiveFiresNetCDF4(unittest.TestCase):
             assert v.attrs["sensor"] == "viirs"
 
 
-class TestImgVIIRSActiveFiresNetCDF4(unittest.TestCase):
+class TestImgVIIRSActiveFiresNetCDF4:
     """Test VIIRS Fires Reader."""
 
     yaml_file = "viirs_edr_active_fires.yaml"
 
-    def setUp(self):
+    def setup_method(self):
         """Wrap CDF4 file handler with own fake file handler."""
         from satpy._config import config_search_paths
         from satpy.readers.viirs_edr_active_fires import VIIRSActiveFiresFileHandler
@@ -208,7 +207,7 @@ class TestImgVIIRSActiveFiresNetCDF4(unittest.TestCase):
         self.fake_handler = self.p.start()
         self.p.is_local = True
 
-    def tearDown(self):
+    def teardown_method(self):
         """Stop wrapping the CDF4 file handler."""
         self.p.stop()
 
@@ -252,12 +251,12 @@ class TestImgVIIRSActiveFiresNetCDF4(unittest.TestCase):
 
 
 @mock.patch("satpy.readers.viirs_edr_active_fires.dd.read_csv")
-class TestModVIIRSActiveFiresText(unittest.TestCase):
+class TestModVIIRSActiveFiresText:
     """Test VIIRS Fires Reader."""
 
     yaml_file = "viirs_edr_active_fires.yaml"
 
-    def setUp(self):
+    def setup_method(self):
         """Wrap file handler with own fake file handler."""
         from satpy._config import config_search_paths
         from satpy.readers.viirs_edr_active_fires import VIIRSActiveFiresTextFileHandler
@@ -266,7 +265,7 @@ class TestModVIIRSActiveFiresText(unittest.TestCase):
         self.fake_handler = self.p.start()
         self.p.is_local = True
 
-    def tearDown(self):
+    def teardown_method(self):
         """Stop wrapping the text file handler."""
         self.p.stop()
 
@@ -308,12 +307,12 @@ class TestModVIIRSActiveFiresText(unittest.TestCase):
 
 
 @mock.patch("satpy.readers.viirs_edr_active_fires.dd.read_csv")
-class TestImgVIIRSActiveFiresText(unittest.TestCase):
+class TestImgVIIRSActiveFiresText:
     """Test VIIRS Fires Reader."""
 
     yaml_file = "viirs_edr_active_fires.yaml"
 
-    def setUp(self):
+    def setup_method(self):
         """Wrap file handler with own fake file handler."""
         from satpy._config import config_search_paths
         from satpy.readers.viirs_edr_active_fires import VIIRSActiveFiresTextFileHandler
@@ -322,7 +321,7 @@ class TestImgVIIRSActiveFiresText(unittest.TestCase):
         self.fake_handler = self.p.start()
         self.p.is_local = True
 
-    def tearDown(self):
+    def teardown_method(self):
         """Stop wrapping the text file handler."""
         self.p.stop()
 
