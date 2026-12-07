@@ -64,13 +64,14 @@ _CONFIG_PATHS = [
 # The above files can also be directories. If directories all files
 # with `.yaml`., `.yml`, or `.json` extensions will be used.
 
-_ppp_config_dir = os.getenv("PPP_CONFIG_DIR", None)
-_satpy_config_path = os.getenv("SATPY_CONFIG_PATH", None)
+for _legacy_var, _replacement_var in (
+    ("PPP_CONFIG_DIR", "SATPY_CONFIG_PATH"),
+    ("SATPY_ANCPATH", "SATPY_DATA_DIR"),
+):
+    if _legacy_var in os.environ and _replacement_var not in os.environ:
+        raise ValueError(f"{_legacy_var} was removed. Set {_replacement_var} instead.")
 
-if _ppp_config_dir is not None and _satpy_config_path is None:
-    LOG.warning("'PPP_CONFIG_DIR' is deprecated. Please use 'SATPY_CONFIG_PATH' instead.")
-    _satpy_config_path = _ppp_config_dir
-
+_satpy_config_path = os.environ.get("SATPY_CONFIG_PATH")
 if _satpy_config_path is not None:
     if _satpy_config_path.startswith("["):
         # 'SATPY_CONFIG_PATH' is set by previous satpy config as a reprsentation of a 'list'
@@ -84,12 +85,6 @@ if _satpy_config_path is not None:
     os.environ["SATPY_CONFIG_PATH"] = repr(_satpy_config_path_list)
     for config_dir in _satpy_config_path_list:
         _CONFIG_PATHS.append(os.path.join(config_dir, "satpy.yaml"))
-
-_ancpath = os.getenv("SATPY_ANCPATH", None)
-_data_dir = os.getenv("SATPY_DATA_DIR", None)
-if _ancpath is not None and _data_dir is None:
-    LOG.warning("'SATPY_ANCPATH' is deprecated. Please use 'SATPY_DATA_DIR' instead.")
-    os.environ["SATPY_DATA_DIR"] = _ancpath
 
 config = Config("satpy", defaults=[_CONFIG_DEFAULTS], paths=_CONFIG_PATHS)
 
