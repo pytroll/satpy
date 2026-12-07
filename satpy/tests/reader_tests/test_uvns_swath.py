@@ -144,3 +144,50 @@ def test_scene_load_builds_swath_definition(synthetic_product):
     assert area.lons.shape == (NUM_SCANLINES, NUM_GROUND_PIXELS)
     assert area.lats.shape == (NUM_SCANLINES, NUM_GROUND_PIXELS)
     assert dataset.shape == (NUM_SCANLINES, NUM_GROUND_PIXELS)
+
+
+def test_vlen_string_variable_opened_eagerly(tmp_path):
+    """VLEN string variables must open eagerly to avoid backend crashes.
+
+    Dask-backed lazy access to HDF5 VLEN string datasets has been
+    observed to segfault in the h5py/h5netcdf stack. The reader forces
+    eager (unchunked) loading for VLEN variables; this test pins that
+    behaviour with a real file containing a VLEN dataset.
+    """
+    import h5py
+
+    path = tmp_path / "S4UVN_vlen.nc"
+
+    # base product with an explicit y coordinate so the dimension
+    # scale exists in the file
+    xr.Dataset(
+        {"quality_flag": ("y", np.array([1, 2], dtype="int16"))},
+        coords={"y": [0, 1]},
+    ).to_netcdf(path)
+
+    # xarray cannot write VLEN strings; add one directly via h5py
+    # and attach the existing dimension scale so h5netcdf accepts it
+    with h5py.File(path, "a") as f:
+        dt = h5py.string_dtype(encoding="utf-8")
+        ds = f.create_dataset("product_name", shape=(2,), dtype=dt)
+        ds[0] = "S4"
+        ds[1] = "UVN"
+        ds.dims[0].attach_scale(f["y"])
+
+    handler = UVNSFileHandler(
+        str(path),
+        {
+            "start_time": datetime(2026, 1, 1, 12, 0),
+            "end_time": datetime(2026, 1, 1, 12, 15),
+        },
+        {"file_type": "uvn", "sensor": "uvns"},
+    )
+
+    # the reader must have detected this as a VLEN string variable
+    record = handler._records["product_name"]
+    assert record.is_vlen_string is True
+
+    vlen = handler["product_name"]
+
+    # eager == no dask chunks (the segfault guard)
+    assert getattr(vlen, "chunks", None) is None
