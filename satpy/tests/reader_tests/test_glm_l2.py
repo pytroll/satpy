@@ -1,7 +1,6 @@
 """The glm_l2 reader tests package."""
 
 import os
-import unittest
 from unittest import mock
 
 import numpy as np
@@ -95,11 +94,11 @@ def setup_fake_dataset():
     return fake_dataset
 
 
-class TestGLML2FileHandler(unittest.TestCase):
+class TestGLML2FileHandler:
     """Tests for the GLM L2 reader."""
 
     @mock.patch("satpy.readers.core.abi.xr")
-    def setUp(self, xr_):
+    def setup_method(self, method, xr_):
         """Create a fake file handler to test."""
         from satpy.readers.glm_l2 import NCGriddedGLML2
         fake_dataset = setup_fake_dataset()
@@ -181,13 +180,13 @@ class TestGLML2FileHandler(unittest.TestCase):
         assert np.issubdtype(res.dtype, np.integer)
 
 
-class TestGLML2Reader(unittest.TestCase):
+class TestGLML2Reader:
     """Test high-level reading functionality of GLM L2 reader."""
 
     yaml_file = "glm_l2.yaml"
 
     @mock.patch("satpy.readers.core.abi.xr")
-    def setUp(self, xr_):
+    def setup_method(self, method, xr_):
         """Create a fake reader to test."""
         from satpy._config import config_search_paths
         from satpy.readers.core.loading import load_reader

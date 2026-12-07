@@ -1,7 +1,6 @@
 """Module for testing the satpy.readers.clavrx module."""
 
 import os
-import unittest
 from unittest import mock
 
 import dask.array as da
@@ -103,12 +102,12 @@ class FakeHDF4FileHandlerPolar(FakeHDF4FileHandler):
         return file_content
 
 
-class TestCLAVRXReaderPolar(unittest.TestCase):
+class TestCLAVRXReaderPolar:
     """Test CLAVR-X Reader with Polar files."""
 
     yaml_file = "clavrx.yaml"
 
-    def setUp(self):
+    def setup_method(self):
         """Wrap HDF4 file handler with our own fake handler."""
         from satpy._config import config_search_paths
         from satpy.readers.clavrx import CLAVRXHDF4FileHandler
@@ -118,7 +117,7 @@ class TestCLAVRXReaderPolar(unittest.TestCase):
         self.fake_handler = self.p.start()
         self.p.is_local = True
 
-    def tearDown(self):
+    def teardown_method(self):
         """Stop wrapping the NetCDF4 file handler."""
         self.p.stop()
 

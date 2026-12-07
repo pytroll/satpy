@@ -1,9 +1,8 @@
 """Tests for AGRI compositors."""
 
-import unittest
 
 
-class TestAGRIComposites(unittest.TestCase):
+class TestAGRIComposites:
     """Test AGRI-specific composites."""
 
     def test_load_composite_yaml(self):

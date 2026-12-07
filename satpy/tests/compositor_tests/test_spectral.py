@@ -1,6 +1,5 @@
 """Tests for spectral correction compositors."""
 
-import unittest
 from unittest import mock
 
 import dask
@@ -135,10 +134,10 @@ class TestNdviHybridGreenCompositor:
         assert res.shape == (3, 2)
 
 
-class TestNaturalEnhCompositor(unittest.TestCase):
+class TestNaturalEnhCompositor:
     """Test NaturalEnh compositor."""
 
-    def setUp(self):
+    def setup_method(self):
         """Create channel data and set channel weights."""
         self.ch1 = xr.DataArray([1.0])
         self.ch2 = xr.DataArray([2.0])

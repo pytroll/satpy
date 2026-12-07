@@ -1,9 +1,8 @@
 """Tests for AHI compositors."""
 
-import unittest
 
 
-class TestAHIComposites(unittest.TestCase):
+class TestAHIComposites:
     """Test AHI-specific composites."""
 
     def test_load_composite_yaml(self):

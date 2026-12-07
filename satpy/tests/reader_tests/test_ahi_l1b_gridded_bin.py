@@ -3,7 +3,6 @@
 import os
 import shutil
 import tempfile
-import unittest
 from unittest import mock
 
 import dask.array as da
@@ -14,10 +13,10 @@ from pyresample.geometry import AreaDefinition
 from satpy.readers.ahi_l1b_gridded_bin import AHI_LUT_NAMES, AHIGriddedFileHandler
 
 
-class TestAHIGriddedArea(unittest.TestCase):
+class TestAHIGriddedArea:
     """Test the AHI gridded reader definition."""
 
-    def setUp(self):
+    def setup_method(self):
         """Create fake data for testing."""
         self.FULLDISK_SIZES = {0.005: {"x_size": 24000,
                                        "y_size": 24000},
@@ -80,10 +79,10 @@ class TestAHIGriddedArea(unittest.TestCase):
             self.make_fh("ext.01", area="scanning")
 
 
-class TestAHIGriddedFileCalibration(unittest.TestCase):
+class TestAHIGriddedFileCalibration:
     """Test case for the file calibration types."""
 
-    def setUp(self):
+    def setup_method(self):
         """Create a test file handler."""
         m = mock.mock_open()
         with mock.patch("satpy.readers.ahi_l1b_gridded_bin.open", m, create=True):
@@ -134,7 +133,7 @@ class TestAHIGriddedFileCalibration(unittest.TestCase):
             self.fh.calibrate(in_data, "reflectance")
 
 
-class TestAHIGriddedFileHandler(unittest.TestCase):
+class TestAHIGriddedFileHandler:
     """Test case for the file reading."""
 
     def new_unzip(fname):
@@ -144,7 +143,7 @@ class TestAHIGriddedFileHandler(unittest.TestCase):
 
     @mock.patch("satpy.readers.ahi_l1b_gridded_bin.unzip_file",
                 mock.MagicMock(side_effect=new_unzip))
-    def setUp(self):
+    def setup_method(self, method):
         """Create a test file handler."""
         m = mock.mock_open()
         with mock.patch("satpy.readers.ahi_l1b_gridded_bin.open", m, create=True):
@@ -201,7 +200,7 @@ class TestAHIGriddedFileHandler(unittest.TestCase):
         remove_patch.assert_called()
 
 
-class TestAHIGriddedLUTs(unittest.TestCase):
+class TestAHIGriddedLUTs:
     """Test case for the downloading and preparing LUTs."""
 
     def mocked_ftp_dl(fname):
@@ -218,7 +217,7 @@ class TestAHIGriddedLUTs(unittest.TestCase):
                 tar_handle.add(tmpf, arcname="count2tbb_v102/"+namer)
                 os.remove(tmpf)
 
-    def setUp(self):
+    def setup_method(self):
         """Create a test file handler."""
         m = mock.mock_open()
         with mock.patch("satpy.readers.ahi_l1b_gridded_bin.open", m, create=True):
@@ -237,7 +236,7 @@ class TestAHIGriddedLUTs(unittest.TestCase):
         self.key = key
         self.info = info
 
-    def tearDown(self):
+    def teardown_method(self):
         """Remove files and directories created by the tests."""
         for lut_name in AHI_LUT_NAMES:
             tmp_filename = os.path.join(self.fh.lut_dir, lut_name)

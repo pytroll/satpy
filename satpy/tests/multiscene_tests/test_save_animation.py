@@ -9,7 +9,6 @@ import datetime as dt
 import os
 import shutil
 import tempfile
-import unittest
 from unittest import mock
 
 import pytest
@@ -22,14 +21,14 @@ from satpy.tests.multiscene_tests.test_utils import (
 )
 
 
-class TestMultiSceneSave(unittest.TestCase):
+class TestMultiSceneSave:
     """Test saving a MultiScene to various formats."""
 
-    def setUp(self):
+    def setup_method(self):
         """Create temporary directory to save files to."""
         self.base_dir = tempfile.mkdtemp()
 
-    def tearDown(self):
+    def teardown_method(self):
         """Remove the temporary directory created for a test."""
         try:
             shutil.rmtree(self.base_dir, ignore_errors=True)
