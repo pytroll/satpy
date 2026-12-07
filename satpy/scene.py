@@ -321,6 +321,8 @@ class Scene:
     def finest_area(self, datasets=None):
         """Get highest resolution area for the provided datasets.
 
+        Use this method in place of the removed `max_area` alias.
+
         Args:
             datasets (Iterable): Datasets whose areas will be compared. Can
                                  be either `xarray.DataArray` objects or
@@ -330,27 +332,10 @@ class Scene:
         """
         return self._compare_areas(datasets=datasets, compare_func=max)
 
-    def max_area(self, datasets=None):
-        """Get highest resolution area for the provided datasets. Deprecated.
-
-        Deprecated.  Use :meth:`finest_area` instead.
-
-        Args:
-            datasets (Iterable): Datasets whose areas will be compared. Can
-                                 be either `xarray.DataArray` objects or
-                                 identifiers to get the DataArrays from the
-                                 current Scene. Defaults to all datasets.
-
-        """
-        warnings.warn(
-            "'max_area' is deprecated, use 'finest_area' instead.",
-            DeprecationWarning,
-            stacklevel=2
-        )
-        return self.finest_area(datasets=datasets)
-
     def coarsest_area(self, datasets=None):
         """Get lowest resolution area for the provided datasets.
+
+        Use this method in place of the removed `min_area` alias.
 
         Args:
             datasets (Iterable): Datasets whose areas will be compared. Can
@@ -360,25 +345,6 @@ class Scene:
 
         """
         return self._compare_areas(datasets=datasets, compare_func=min)
-
-    def min_area(self, datasets=None):
-        """Get lowest resolution area for the provided datasets. Deprecated.
-
-        Deprecated.  Use :meth:`coarsest_area` instead.
-
-        Args:
-            datasets (Iterable): Datasets whose areas will be compared. Can
-                                 be either `xarray.DataArray` objects or
-                                 identifiers to get the DataArrays from the
-                                 current Scene. Defaults to all datasets.
-
-        """
-        warnings.warn(
-            "'min_area' is deprecated, use 'coarsest_area' instead.",
-            DeprecationWarning,
-            stacklevel=2
-        )
-        return self.coarsest_area(datasets=datasets)
 
     def available_dataset_ids(self, reader_name=None, composites=False):
         """Get DataIDs of loadable datasets.
