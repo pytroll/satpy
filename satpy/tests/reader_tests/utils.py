@@ -1,6 +1,11 @@
 """Utilities for reader tests."""
 
 import inspect
+from pathlib import Path
+
+import yaml
+
+from satpy._config import PACKAGE_CONFIG_PATH
 
 
 def default_attr_processor(root, attr):
@@ -44,3 +49,13 @@ def get_jit_methods(module):
 
 def _is_jit_method(obj):
     return hasattr(obj, "py_func")
+
+
+def get_reader_dataset_names(reader_name):
+    """Get the names of the datasets defined in a builtin reader's YAML configuration.
+
+    Useful for parametrizing tests over all datasets of a reader at collection time.
+    """
+    with open(Path(PACKAGE_CONFIG_PATH) / "readers" / f"{reader_name}.yaml") as fd:
+        config = yaml.load(fd, Loader=yaml.UnsafeLoader)  # nosec B506
+    return sorted(config["datasets"])
