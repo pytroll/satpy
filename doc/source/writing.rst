@@ -24,7 +24,9 @@ One common parameter across almost all Writers is ``filename`` and
 
 For custom CF workflows, use :func:`~satpy.cf.data_array.make_cf_data_array`
 and :func:`~satpy.cf.encoding.update_encoding` in place of the removed
-``CFWriter.da2cf`` and ``CFWriter.update_encoding`` helpers.
+``CFWriter.da2cf`` and ``CFWriter.update_encoding`` helpers. For
+``update_encoding``, pass the old ``to_netcdf_kwargs`` argument as
+``to_engine_kwargs``.
 
 .. _writer_table:
 
