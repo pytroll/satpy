@@ -35,374 +35,174 @@ CTTH_TEMPERATURE_TEST_FRAME_RES = _CTTH_TEMPERATURE_TEST_FRAME.astype(np.float32
 CTTH_TEMPERATURE_TEST_FRAME_RES[8, 5] = np.nan
 
 
+CT_PALETTE = np.array(
+    [
+        [100, 100, 100],
+        [0, 120, 0],
+        [0, 0, 0],
+        [250, 190, 250],
+        [220, 160, 220],
+        [255, 150, 0],
+        [255, 100, 0],
+        [255, 220, 0],
+        [255, 180, 0],
+        [255, 255, 140],
+        [240, 240, 0],
+        [250, 240, 200],
+        [215, 215, 150],
+        [255, 255, 255],
+        [230, 230, 230],
+        [0, 80, 215],
+        [0, 180, 230],
+        [0, 240, 240],
+        [90, 200, 160],
+        [200, 0, 200],
+        [95, 60, 30],
+    ],
+    dtype=np.uint8,
+)
+
+CT_PHASE_PALETTE = np.array([[100, 100, 100], [255, 100, 0], [0, 80, 215], [95, 60, 30]], dtype=np.uint8)
+
+CTTH_PRESS_PALETTE = np.array(
+    [[0, 0, 0]]
+    + [[255, 255, 255]] * 14
+    + [[239, 239, 223]] * 2
+    + [[238, 214, 210]] * 2
+    + [[0, 255, 255]] * 2
+    + [[0, 216, 255]] * 2
+    + [[0, 178, 255]] * 2
+    + [[0, 140, 48]] * 2
+    + [[0, 255, 0]] * 2
+    + [[153, 255, 0]] * 2
+    + [[178, 255, 0]] * 2
+    + [[216, 255, 0]] * 2
+    + [[255, 255, 0]] * 2
+    + [[255, 216, 0]] * 2
+    + [[255, 164, 0]] * 2
+    + [[255, 102, 0]] * 2
+    + [[255, 76, 0]] * 2
+    + [[178, 51, 0]] * 2
+    + [[153, 20, 47]] * 2
+    + [[126, 0, 43]] * 2
+    + [[255, 0, 216]] * 2
+    + [[255, 0, 128]] * 11,
+    dtype=np.uint8,
+)
+
+CTTH_EFFECT_PALETTE = np.array(
+    [[78, 119, 145]]
+    + [[0, 0, 0]] * 10
+    + [[gray, gray, gray] for gray in range(12, 241, 12)]
+    + [[240, 240, 240]],
+    dtype=np.uint8,
+)
+
+SHAPE = (1856, 3712)
+
+
 def _full_disk(max_value, dtype, frame=None):
     """Create a random full disk image with an optional known frame in it."""
-    arr = (RANDOM_GEN.random((1856, 3712)) * max_value).astype(dtype)
+    arr = (RANDOM_GEN.random(SHAPE) * max_value).astype(dtype)
     if frame is not None:
         arr[1000:1010, 1000:1010] = frame
     return arr
 
 
+def _random_palette(num_colors):
+    """Create a random RGB palette."""
+    return (RANDOM_GEN.random((num_colors, 3)) * 255).astype(np.uint8)
+
+
+def _palette(value):
+    """Create the contents of a palette dataset."""
+    return {
+        "attrs": {
+            "CLASS": b"PALETTE",
+            "PAL_COLORMODEL": b"RGB",
+            "PAL_TYPE": b"DIRECTINDEX",
+        },
+        "value": value,
+    }
+
+
+def _image(image_id, product, value, offset=0.0, scaling_factor=1.0, palette=None):
+    """Create the contents of an image dataset, optionally referencing a palette."""
+    attrs = {
+        "CLASS": b"IMAGE",
+        "ID": image_id,
+        "IMAGE_COLORMODEL": b"RGB",
+        "IMAGE_SUBCLASS": b"IMAGE_INDEXED",
+        "IMAGE_VERSION": b"1.0",
+        "N_COLS": SHAPE[1],
+        "N_LINES": SHAPE[0],
+        "OFFSET": offset,
+        "PRODUCT": product,
+        "SCALING_FACTOR": scaling_factor,
+    }
+    if palette is not None:
+        attrs["PALETTE"] = f"<HDF5 object reference> {palette}"
+    return {"attrs": dict(sorted(attrs.items())), "value": value}
+
+
+def _global_attrs(product_name, nb_parameters, nominal_product_time, completeness, quality):
+    """Create the global attributes of a file."""
+    return {
+        "CFAC": 13642337,
+        "COFF": 1856,
+        "GP_SC_ID": 323,
+        "IMAGE_ACQUISITION_TIME": b"201611090800",
+        "LFAC": 13642337,
+        "LOFF": 1856,
+        "NB_PARAMETERS": nb_parameters,
+        "NC": SHAPE[1],
+        "NL": SHAPE[0],
+        "NOMINAL_PRODUCT_TIME": nominal_product_time,
+        "PACKAGE": b"SAFNWC/MSG",
+        "PRODUCT_ALGORITHM_VERSION": b"             2.2",
+        "PRODUCT_NAME": product_name,
+        "PROJECTION_NAME": b"GEOS<+000.0>",
+        "REGION_NAME": b"MSG-N",
+        "SAF": b"NWC",
+        "SGS_PRODUCT_COMPLETENESS": completeness,
+        "SGS_PRODUCT_QUALITY": quality,
+        "SPECTRAL_CHANNEL_ID": 0,
+    }
+
+
 def _fake_ct_contents():
     """Get the contents of a fake cloud type file."""
     contents = {
-        "01-PALETTE": {
-            "attrs": {
-                "CLASS": b"PALETTE",
-                "PAL_COLORMODEL": b"RGB",
-                "PAL_TYPE": b"DIRECTINDEX",
-            },
-            "value": np.array(
-                [
-                    [100, 100, 100],
-                    [0, 120, 0],
-                    [0, 0, 0],
-                    [250, 190, 250],
-                    [220, 160, 220],
-                    [255, 150, 0],
-                    [255, 100, 0],
-                    [255, 220, 0],
-                    [255, 180, 0],
-                    [255, 255, 140],
-                    [240, 240, 0],
-                    [250, 240, 200],
-                    [215, 215, 150],
-                    [255, 255, 255],
-                    [230, 230, 230],
-                    [0, 80, 215],
-                    [0, 180, 230],
-                    [0, 240, 240],
-                    [90, 200, 160],
-                    [200, 0, 200],
-                    [95, 60, 30],
-                ],
-                dtype=np.uint8,
-            ),
-        },
-        "02-PALETTE": {
-            "attrs": {
-                "CLASS": b"PALETTE",
-                "PAL_COLORMODEL": b"RGB",
-                "PAL_TYPE": b"DIRECTINDEX",
-            },
-            "value": np.array(
-                [[100, 100, 100], [255, 100, 0], [0, 80, 215], [95, 60, 30]], dtype=np.uint8
-            ),
-        },
-        "CT": {
-            "attrs": {
-                "CLASS": b"IMAGE",
-                "ID": b"CT",
-                "IMAGE_COLORMODEL": b"RGB",
-                "IMAGE_SUBCLASS": b"IMAGE_INDEXED",
-                "IMAGE_VERSION": b"1.0",
-                "N_COLS": 3712,
-                "N_LINES": 1856,
-                "OFFSET": 0.0,
-                "PALETTE": "<HDF5 object reference> 01-PALETTE",
-                "PRODUCT": b"CT__",
-                "SCALING_FACTOR": 1.0,
-            },
-            "value": _full_disk(255, np.uint8, CTYPE_TEST_FRAME),
-        },
-        "CT_PHASE": {
-            "attrs": {
-                "CLASS": b"IMAGE",
-                "ID": b"CT_PHASE",
-                "IMAGE_COLORMODEL": b"RGB",
-                "IMAGE_SUBCLASS": b"IMAGE_INDEXED",
-                "IMAGE_VERSION": b"1.0",
-                "N_COLS": 3712,
-                "N_LINES": 1856,
-                "OFFSET": 0.0,
-                "PALETTE": "<HDF5 object reference> 02-PALETTE",
-                "PRODUCT": b"CT__",
-                "SCALING_FACTOR": 1.0,
-            },
-            "value": _full_disk(255, np.uint8),
-        },
-        "CT_QUALITY": {
-            "attrs": {
-                "CLASS": b"IMAGE",
-                "ID": b"CT_QUALITY",
-                "IMAGE_COLORMODEL": b"RGB",
-                "IMAGE_SUBCLASS": b"IMAGE_INDEXED",
-                "IMAGE_VERSION": b"1.0",
-                "N_COLS": 3712,
-                "N_LINES": 1856,
-                "OFFSET": 0.0,
-                "PRODUCT": b"CT__",
-                "SCALING_FACTOR": 1.0,
-            },
-            "value": _full_disk(65535, np.uint16),
-        },
-        "attrs": {
-            "CFAC": 13642337,
-            "COFF": 1856,
-            "GP_SC_ID": 323,
-            "IMAGE_ACQUISITION_TIME": b"201611090800",
-            "LFAC": 13642337,
-            "LOFF": 1856,
-            "NB_PARAMETERS": 3,
-            "NC": 3712,
-            "NL": 1856,
-            "NOMINAL_PRODUCT_TIME": b"201611090814",
-            "PACKAGE": b"SAFNWC/MSG",
-            "PRODUCT_ALGORITHM_VERSION": b"             2.2",
-            "PRODUCT_NAME": b"CT__",
-            "PROJECTION_NAME": b"GEOS<+000.0>",
-            "REGION_NAME": b"MSG-N",
-            "SAF": b"NWC",
-            "SGS_PRODUCT_COMPLETENESS": 99,
-            "SGS_PRODUCT_QUALITY": 79,
-            "SPECTRAL_CHANNEL_ID": 0,
-        },
+        "01-PALETTE": _palette(CT_PALETTE),
+        "02-PALETTE": _palette(CT_PHASE_PALETTE),
+        "CT": _image(b"CT", b"CT__", _full_disk(255, np.uint8, CTYPE_TEST_FRAME), palette="01-PALETTE"),
+        "CT_PHASE": _image(b"CT_PHASE", b"CT__", _full_disk(255, np.uint8), palette="02-PALETTE"),
+        "CT_QUALITY": _image(b"CT_QUALITY", b"CT__", _full_disk(65535, np.uint16)),
+        "attrs": _global_attrs(b"CT__", 3, b"201611090814", 99, 79),
     }
-
     return OrderedDict(sorted(contents.items(), key=lambda t: t[0]))
+
 
 def _fake_ctth_contents():
     """Get the contents of a fake cloud top temperature and height file."""
     contents = {
-        "01-PALETTE": {
-            "attrs": {
-                "CLASS": b"PALETTE",
-                "PAL_COLORMODEL": b"RGB",
-                "PAL_TYPE": b"DIRECTINDEX",
-            },
-            "value": np.array(
-                [
-                    [0, 0, 0],
-                    [255, 255, 255],
-                    [255, 255, 255],
-                    [255, 255, 255],
-                    [255, 255, 255],
-                    [255, 255, 255],
-                    [255, 255, 255],
-                    [255, 255, 255],
-                    [255, 255, 255],
-                    [255, 255, 255],
-                    [255, 255, 255],
-                    [255, 255, 255],
-                    [255, 255, 255],
-                    [255, 255, 255],
-                    [255, 255, 255],
-                    [239, 239, 223],
-                    [239, 239, 223],
-                    [238, 214, 210],
-                    [238, 214, 210],
-                    [0, 255, 255],
-                    [0, 255, 255],
-                    [0, 216, 255],
-                    [0, 216, 255],
-                    [0, 178, 255],
-                    [0, 178, 255],
-                    [0, 140, 48],
-                    [0, 140, 48],
-                    [0, 255, 0],
-                    [0, 255, 0],
-                    [153, 255, 0],
-                    [153, 255, 0],
-                    [178, 255, 0],
-                    [178, 255, 0],
-                    [216, 255, 0],
-                    [216, 255, 0],
-                    [255, 255, 0],
-                    [255, 255, 0],
-                    [255, 216, 0],
-                    [255, 216, 0],
-                    [255, 164, 0],
-                    [255, 164, 0],
-                    [255, 102, 0],
-                    [255, 102, 0],
-                    [255, 76, 0],
-                    [255, 76, 0],
-                    [178, 51, 0],
-                    [178, 51, 0],
-                    [153, 20, 47],
-                    [153, 20, 47],
-                    [126, 0, 43],
-                    [126, 0, 43],
-                    [255, 0, 216],
-                    [255, 0, 216],
-                    [255, 0, 128],
-                    [255, 0, 128],
-                    [255, 0, 128],
-                    [255, 0, 128],
-                    [255, 0, 128],
-                    [255, 0, 128],
-                    [255, 0, 128],
-                    [255, 0, 128],
-                    [255, 0, 128],
-                    [255, 0, 128],
-                    [255, 0, 128],
-                ],
-                dtype=np.uint8,
-            ),
-        },
-        "02-PALETTE": {
-            "attrs": {
-                "CLASS": b"PALETTE",
-                "PAL_COLORMODEL": b"RGB",
-                "PAL_TYPE": b"DIRECTINDEX",
-            },
-            "value": (RANDOM_GEN.random((128, 3)) * 255).astype(np.uint8),
-        },
-        "03-PALETTE": {
-            "attrs": {
-                "CLASS": b"PALETTE",
-                "PAL_COLORMODEL": b"RGB",
-                "PAL_TYPE": b"DIRECTINDEX",
-            },
-            "value": (RANDOM_GEN.random((256, 3)) * 255).astype(np.uint8),
-        },
-        "04-PALETTE": {
-            "attrs": {
-                "CLASS": b"PALETTE",
-                "PAL_COLORMODEL": b"RGB",
-                "PAL_TYPE": b"DIRECTINDEX",
-            },
-            "value": np.array(
-                [
-                    [78, 119, 145],
-                    [0, 0, 0],
-                    [0, 0, 0],
-                    [0, 0, 0],
-                    [0, 0, 0],
-                    [0, 0, 0],
-                    [0, 0, 0],
-                    [0, 0, 0],
-                    [0, 0, 0],
-                    [0, 0, 0],
-                    [0, 0, 0],
-                    [12, 12, 12],
-                    [24, 24, 24],
-                    [36, 36, 36],
-                    [48, 48, 48],
-                    [60, 60, 60],
-                    [72, 72, 72],
-                    [84, 84, 84],
-                    [96, 96, 96],
-                    [108, 108, 108],
-                    [120, 120, 120],
-                    [132, 132, 132],
-                    [144, 144, 144],
-                    [156, 156, 156],
-                    [168, 168, 168],
-                    [180, 180, 180],
-                    [192, 192, 192],
-                    [204, 204, 204],
-                    [216, 216, 216],
-                    [228, 228, 228],
-                    [240, 240, 240],
-                    [240, 240, 240],
-                ],
-                dtype=np.uint8,
-            ),
-        },
-        "CTTH_EFFECT": {
-            "attrs": {
-                "CLASS": b"IMAGE",
-                "ID": b"CTTH_EFFECT",
-                "IMAGE_COLORMODEL": b"RGB",
-                "IMAGE_SUBCLASS": b"IMAGE_INDEXED",
-                "IMAGE_VERSION": b"1.0",
-                "N_COLS": 3712,
-                "N_LINES": 1856,
-                "OFFSET": -50.0,
-                "PALETTE": "<HDF5 object reference> 04-PALETTE",
-                "PRODUCT": b"CTTH",
-                "SCALING_FACTOR": 5.0,
-            },
-            "value": _full_disk(255, np.uint8),
-        },
-        "CTTH_HEIGHT": {
-            "attrs": {
-                "CLASS": b"IMAGE",
-                "ID": b"CTTH_HEIGHT",
-                "IMAGE_COLORMODEL": b"RGB",
-                "IMAGE_SUBCLASS": b"IMAGE_INDEXED",
-                "IMAGE_VERSION": b"1.0",
-                "N_COLS": 3712,
-                "N_LINES": 1856,
-                "OFFSET": -2000.0,
-                "PALETTE": "<HDF5 object reference> 02-PALETTE",
-                "PRODUCT": b"CTTH",
-                "SCALING_FACTOR": 200.0,
-            },
-            "value": _full_disk(255, np.uint8, _CTTH_HEIGHT_TEST_FRAME),
-        },
-        "CTTH_PRESS": {
-            "attrs": {
-                "CLASS": b"IMAGE",
-                "ID": b"CTTH_PRESS",
-                "IMAGE_COLORMODEL": b"RGB",
-                "IMAGE_SUBCLASS": b"IMAGE_INDEXED",
-                "IMAGE_VERSION": b"1.0",
-                "N_COLS": 3712,
-                "N_LINES": 1856,
-                "OFFSET": -250.0,
-                "PALETTE": "<HDF5 object reference> 01-PALETTE",
-                "PRODUCT": b"CTTH",
-                "SCALING_FACTOR": 25.0,
-            },
-            "value": _full_disk(255, np.uint8, _CTTH_PRESSURE_TEST_FRAME),
-        },
-        "CTTH_QUALITY": {
-            "attrs": {
-                "CLASS": b"IMAGE",
-                "ID": b"CTTH_QUALITY",
-                "IMAGE_COLORMODEL": b"RGB",
-                "IMAGE_SUBCLASS": b"IMAGE_INDEXED",
-                "IMAGE_VERSION": b"1.0",
-                "N_COLS": 3712,
-                "N_LINES": 1856,
-                "OFFSET": 0.0,
-                "PRODUCT": b"CTTH",
-                "SCALING_FACTOR": 1.0,
-            },
-            "value": _full_disk(65535, np.uint16),
-        },
-        "CTTH_TEMPER": {
-            "attrs": {
-                "CLASS": b"IMAGE",
-                "ID": b"CTTH_TEMPER",
-                "IMAGE_COLORMODEL": b"RGB",
-                "IMAGE_SUBCLASS": b"IMAGE_INDEXED",
-                "IMAGE_VERSION": b"1.0",
-                "N_COLS": 3712,
-                "N_LINES": 1856,
-                "OFFSET": 150.0,
-                "PALETTE": "<HDF5 object reference> 03-PALETTE",
-                "PRODUCT": b"CTTH",
-                "SCALING_FACTOR": 1.0,
-            },
-            "value": _full_disk(255, np.uint8, _CTTH_TEMPERATURE_TEST_FRAME),
-        },
-        "attrs": {
-            "CFAC": 13642337,
-            "COFF": 1856,
-            "GP_SC_ID": 323,
-            "IMAGE_ACQUISITION_TIME": b"201611090800",
-            "LFAC": 13642337,
-            "LOFF": 1856,
-            "NB_PARAMETERS": 5,
-            "NC": 3712,
-            "NL": 1856,
-            "NOMINAL_PRODUCT_TIME": b"201611090816",
-            "PACKAGE": b"SAFNWC/MSG",
-            "PRODUCT_ALGORITHM_VERSION": b"             2.2",
-            "PRODUCT_NAME": b"CTTH",
-            "PROJECTION_NAME": b"GEOS<+000.0>",
-            "REGION_NAME": b"MSG-N",
-            "SAF": b"NWC",
-            "SGS_PRODUCT_COMPLETENESS": 87,
-            "SGS_PRODUCT_QUALITY": 69,
-            "SPECTRAL_CHANNEL_ID": 0,
-        },
+        "01-PALETTE": _palette(CTTH_PRESS_PALETTE),
+        "02-PALETTE": _palette(_random_palette(128)),
+        "03-PALETTE": _palette(_random_palette(256)),
+        "04-PALETTE": _palette(CTTH_EFFECT_PALETTE),
+        "CTTH_EFFECT": _image(b"CTTH_EFFECT", b"CTTH", _full_disk(255, np.uint8),
+                              offset=-50.0, scaling_factor=5.0, palette="04-PALETTE"),
+        "CTTH_HEIGHT": _image(b"CTTH_HEIGHT", b"CTTH", _full_disk(255, np.uint8, _CTTH_HEIGHT_TEST_FRAME),
+                              offset=-2000.0, scaling_factor=200.0, palette="02-PALETTE"),
+        "CTTH_PRESS": _image(b"CTTH_PRESS", b"CTTH", _full_disk(255, np.uint8, _CTTH_PRESSURE_TEST_FRAME),
+                             offset=-250.0, scaling_factor=25.0, palette="01-PALETTE"),
+        "CTTH_QUALITY": _image(b"CTTH_QUALITY", b"CTTH", _full_disk(65535, np.uint16)),
+        "CTTH_TEMPER": _image(b"CTTH_TEMPER", b"CTTH", _full_disk(255, np.uint8, _CTTH_TEMPERATURE_TEST_FRAME),
+                              offset=150.0, palette="03-PALETTE"),
+        "attrs": _global_attrs(b"CTTH", 5, b"201611090816", 87, 69),
     }
-
     return OrderedDict(sorted(contents.items(), key=lambda t: t[0]))
+
 
 PROJ_KM = {
     "gdal_projection": "+proj=geos +a=6378.137000 +b=6356.752300 +lon_0=0.000000 +h=35785.863000",
