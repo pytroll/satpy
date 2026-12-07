@@ -82,7 +82,7 @@ def file_handler(synthetic_product):
             "start_time": datetime(2026, 1, 1, 12, 0),
             "end_time": datetime(2026, 1, 1, 12, 15),
         },
-        {"file_type": "uvn", "sensor": "uvns"},
+        {"file_type": "sentinel4_uvns", "sensor": "uvns"},
     )
 
 
@@ -180,7 +180,7 @@ def test_vlen_string_variable_opened_eagerly(tmp_path):
             "start_time": datetime(2026, 1, 1, 12, 0),
             "end_time": datetime(2026, 1, 1, 12, 15),
         },
-        {"file_type": "uvn", "sensor": "uvns"},
+        {"file_type": "sentinel4_uvns", "sensor": "uvns"},
     )
 
     # the reader must have detected this as a VLEN string variable
