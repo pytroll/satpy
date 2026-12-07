@@ -117,14 +117,13 @@ subsatellite latitude, subsatellite longitude, platform altitude, subsolar latit
 earth-sun distance, sun-satellite distance,  swath number, and swath direction.
 
 All auxiliary data can be obtained by prepending the channel name such as
-``"vis_04_pixel_quality"``.
+``"vis_04_time"``.
 
-.. warning::
-    The API for the direct reading of pixel quality is temporary and likely to
-    change.  Currently, for each channel, the pixel quality is available by
-    ``<chan>_pixel_quality``.  In the future, they will likely all be called
-    ``pixel_quality`` and disambiguated by a to-be-decided property in the
-    `DataID`.
+.. note::
+    The pixel quality is included in the ``ancillary_variables`` attribute for ``effective_radiance``
+    variables inside the L1c NetCDF files. The reader, however, will drop this attribute to avoid the overhead
+    of automatically loading the pixel quality each time for each channel. Users that need a channel pixel
+    quality can load it explicitly as a dataset it in the ``load`` call with e.g. ``vis_04_pixel_quality``.
 
 Memory Footprint
 ================
@@ -416,31 +415,18 @@ class FCIL1cNCFileHandler(NetCDF4FsspecFileHandler):
         return res
 
     def _set_calibrated_data_attributes(self, resattrs, attrs, key):
-        # For each channel, the effective_radiance contains in the
-        # "ancillary_variables" attribute the value "pixel_quality".  In
-        # FileYAMLReader._load_ancillary_variables, satpy will try to load
-        # "pixel_quality" but is lacking the context from what group to load
-        # it: in the FCI format, each channel group (data/<channel>/measured) has
-        # its own data variable 'pixel_quality'.
-        # Until we can have multiple pixel_quality variables defined (for
-        # example, with https://github.com/pytroll/satpy/pull/1088), rewrite
-        # the ancillary variable to include the channel. See also
-        # https://github.com/pytroll/satpy/issues/1171.
-        if "pixel_quality" in attrs["ancillary_variables"]:
-            attrs["ancillary_variables"] = attrs["ancillary_variables"].replace(
-                "pixel_quality", key["name"] + "_pixel_quality")
-        else:
-            raise ValueError(
-                "Unexpected value for attribute ancillary_variables, "
-                "which the FCI file handler intends to rewrite (see "
-                "https://github.com/pytroll/satpy/issues/1171 for why). "
-                f"Expected 'pixel_quality', got {attrs['ancillary_variables']:s}")
-
         resattrs.update(key.to_dict())
 
         # pre-calibration units no longer apply
         attrs.pop("units")
         resattrs.update(attrs)
+
+        # The file's "ancillary_variables" attribute only contains
+        # "pixel_quality": drop it so that satpy does not try to load it
+        # automatically, as this is unnecessary overhead and 2-d arrays
+        # in ancillary_variables are not properly supported.
+        # It can be loaded explicitly as "<channel>_pixel_quality".
+        resattrs.pop("ancillary_variables", None)
 
         # remove unpacking parameters for calibrated data
         if key["calibration"] in ["brightness_temperature",
