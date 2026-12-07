@@ -185,14 +185,7 @@ class TestGeoTIFFWriter:
             _get_test_datasets_2d_nonlinear_enhancement,
         ]
     )
-    @pytest.mark.parametrize(
-        "save_kwargs",
-        [
-            {"include_scale_offset": True},
-            {"scale_offset_tags": ("scale", "offset")},
-        ]
-    )
-    def test_scale_offset(self, input_func, save_kwargs, tmp_path):
+    def test_scale_offset(self, input_func, tmp_path):
         """Test tags being added."""
         from satpy.writers.geotiff import GeoTIFFWriter
         datasets = input_func()
@@ -201,10 +194,8 @@ class TestGeoTIFFWriter:
         with mock.patch("trollimage.xrimage.XRImage.save") as save_method:
             # compute is False in `save_datasets` so we need to return something dask-like
             save_method.return_value = da.zeros((1, 1))
-            w.save_datasets(datasets, tags={"test2": 2}, compute=False, **save_kwargs)
-        kwarg_name = "include_scale_offset_tags" if "include_scale_offset" in save_kwargs else "scale_offset_tags"
-        kwarg_value = save_method.call_args[1].get(kwarg_name)
-        assert kwarg_value is not None
+            w.save_datasets(datasets, tags={"test2": 2}, compute=False, scale_offset_tags=("scale", "offset"))
+        assert save_method.call_args.kwargs["scale_offset_tags"] == ("scale", "offset")
 
     def test_tiled_value_from_config(self, tmp_path):
         """Test tiled value coming from the writer config."""
@@ -231,3 +222,12 @@ class TestGeoTIFFWriter:
         assert ds["band_data"].dtype == dtype
         exp = np.arange(100 * 200, dtype=np.float32).reshape((1, 100, 200)) - 273.15
         np.testing.assert_allclose(ds["band_data"], exp)
+
+
+def test_removed_include_scale_offset(tmp_path):
+    """GeoTIFF scale and offset use explicit tag names."""
+    from satpy.writers.geotiff import GeoTIFFWriter
+
+    writer = GeoTIFFWriter(base_dir=tmp_path)
+    with pytest.raises(TypeError, match="include_scale_offset.*scale_offset_tags"):
+        writer.save_datasets(_get_test_datasets_2d(), include_scale_offset=False)
