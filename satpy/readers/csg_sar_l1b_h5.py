@@ -211,4 +211,3 @@ class SARCSGFileHandler(BaseFileHandler):
     def available_datasets(self, configured_datasets=None):
         """Set the resolution of the datasets and make only the polarization of the product available."""
         return set_resolution_and_available_polarizations(configured_datasets, self.resolution, [self.polarization])
-
