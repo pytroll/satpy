@@ -146,7 +146,7 @@ def test_scene_load_builds_swath_definition(synthetic_product):
     assert dataset.shape == (NUM_SCANLINES, NUM_GROUND_PIXELS)
 
 
-def test_vlen_string_variable_opened_eagerly(tmp_path):
+def test_vlen_string_variable_opened_eagerly(tmp_path, caplog):
     """VLEN string variables must open eagerly to avoid backend crashes.
 
     Dask-backed lazy access to HDF5 VLEN string datasets has been
@@ -154,21 +154,20 @@ def test_vlen_string_variable_opened_eagerly(tmp_path):
     eager (unchunked) loading for VLEN variables; this test pins that
     behaviour with a real file containing a VLEN dataset.
     """
+    import inspect
+    import logging
+
     import h5py
 
     import satpy.readers.uvns as uvns
 
     path = tmp_path / "S4UVN_vlen.nc"
 
-    # base product with an explicit y coordinate so the dimension
-    # scale exists in the file
     xr.Dataset(
         {"quality_flag": ("y", np.array([1, 2], dtype="int16"))},
         coords={"y": [0, 1]},
     ).to_netcdf(path)
 
-    # xarray cannot write VLEN strings; add one directly via h5py
-    # and attach the existing dimension scale so h5netcdf accepts it
     with h5py.File(path, "a") as f:
         dt = h5py.string_dtype(encoding="utf-8")
         ds = f.create_dataset("product_name", shape=(2,), dtype=dt)
@@ -176,8 +175,6 @@ def test_vlen_string_variable_opened_eagerly(tmp_path):
         ds[1] = "UVN"
         ds.dims[0].attach_scale(f["y"])
 
-    # Capture what the raw HDF5 layer exposes before the reader sees it,
-    # so a failure reports exactly which link in the chain broke.
     with h5py.File(path, "r") as f:
         raw_dtype = f["product_name"].dtype
     string_info = h5py.check_string_dtype(raw_dtype)
@@ -191,7 +188,6 @@ def test_vlen_string_variable_opened_eagerly(tmp_path):
         {"file_type": "sentinel4_uvns", "sensor": "uvns"},
     )
 
-    # the reader must have detected this as a VLEN string variable
     record = handler._records["product_name"]
     assert record.is_vlen_string is True, (
         f"uvns_module={uvns.__file__!r} "
@@ -203,11 +199,28 @@ def test_vlen_string_variable_opened_eagerly(tmp_path):
         f"{handler.file_content.get('product_name/is_vlen_string')!r}"
     )
 
-    vlen = handler["product_name"]
+    # Capture every log the reader emits during the access itself.
+    with caplog.at_level(logging.DEBUG, logger="satpy.readers.uvns"):
+        vlen = handler["product_name"]
+
+    access_logs = [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "satpy.readers.uvns"
+    ]
+
+    getvar_src = inspect.getsource(uvns.UVNSFileHandler._get_variable)
+    rules_src = inspect.getsource(uvns.UVNSFileHandler._apply_vlen_rules)
+    collect_src = inspect.getsource(uvns.UVNSFileHandler._collect_variable_info)
 
     # eager == no dask chunks (the segfault guard)
     assert getattr(vlen, "chunks", None) is None, (
         f"type={type(vlen)!r} "
         f"chunks={getattr(vlen, 'chunks', None)!r} "
-        f"is_vlen={record.is_vlen_string!r}"
+        f"is_vlen={record.is_vlen_string!r} "
+        f"has_guard={'forcing eager load' in getvar_src!r} "
+        f"has_rule_log={'Opening VLEN string' in rules_src!r} "
+        f"has_detect_log={'VLEN detection for' in collect_src!r} "
+        f"getvar_line={inspect.getsourcelines(uvns.UVNSFileHandler._get_variable)[1]!r} "
+        f"access_logs={access_logs!r}"
     )

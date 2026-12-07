@@ -600,7 +600,7 @@ class UVNSFileHandler(NetCDF4FileHandler):
         record = self._records[file_key]
 
         if record.is_vlen_string and kwargs.get("chunks") is not None:
-            logger.info(
+            logger.warning(
                 "Opening VLEN string variable eagerly: %s",
                 file_key,
             )
