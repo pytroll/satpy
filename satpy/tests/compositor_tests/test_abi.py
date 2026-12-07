@@ -1,9 +1,8 @@
 """Tests for ABI compositors."""
 
-import unittest
 
 
-class TestABIComposites(unittest.TestCase):
+class TestABIComposites:
     """Test ABI-specific composites."""
 
     def test_load_composite_yaml(self):
