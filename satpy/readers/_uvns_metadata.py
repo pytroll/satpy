@@ -324,13 +324,22 @@ class CoordinateResolver:
             return False
 
         source_dimensions = set(source.dimensions)
-        coordinate_dimensions = set(longitude.dimensions)
 
-        if not coordinate_dimensions.issubset(source_dimensions):
+        for dim, size in zip(longitude.dimensions, longitude.shape):
+            if dim in source_dimensions:
+                continue
+
+            # Singleton dimensions (e.g. TROPOMI's leading time
+            # dimension) may exist only on the coordinate pair; they
+            # are squeezed when the coordinates are loaded.
+            if size == 1:
+                continue
+
             logger.warning(
-                "Coordinate dimensions %r are not a subset of dimensions %r "
-                "for dataset %r",
-                longitude.dimensions,
+                "Coordinate dimension %r (size %d) is not present in "
+                "dimensions %r for dataset %r",
+                dim,
+                size,
                 source.dimensions,
                 source.path,
             )
