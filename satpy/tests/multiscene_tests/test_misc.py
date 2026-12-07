@@ -86,13 +86,12 @@ class TestMultiScene:
             scn_mock.assert_has_calls(calls)
 
             scn_mock.reset_mock()
-            with pytest.warns(DeprecationWarning, match=".*ensure_all_readers.*"):
-                mscn = MultiScene.from_files(
-                    input_files_abi + input_files_glm,
-                    reader=("abi_l1b", "glm_l2"),
-                    group_keys=["start_time"],
-                    ensure_all_readers=True,
-                    time_threshold=30)
+            mscn = MultiScene.from_files(
+                input_files_abi + input_files_glm,
+                reader=("abi_l1b", "glm_l2"),
+                group_keys=["start_time"],
+                missing="skip",
+                time_threshold=30)
             assert len(mscn.scenes) == 2
             calls = [mock.call(
                 filenames={"abi_l1b": [in_file_abi], "glm_l2": [in_file_glm]})
@@ -105,7 +104,6 @@ class TestMultiScene:
                 input_files_abi + input_files_glm,
                 reader=("abi_l1b", "glm_l2"),
                 group_keys=["start_time"],
-                ensure_all_readers=False,
                 time_threshold=30)
             assert len(mscn.scenes) == 12
 
@@ -183,3 +181,11 @@ class TestMultiSceneGrouping:
         multi_scene.group(groups)
         with pytest.raises(ValueError, match="Cannot add multiple datasets from a scene to the same group"):
             next(multi_scene.scenes)
+
+
+def test_removed_ensure_all_readers():
+    """The retired MultiScene keyword is rejected."""
+    from satpy import MultiScene
+
+    with pytest.raises(TypeError, match="ensure_all_readers"):
+        MultiScene.from_files([], reader="abi_l1b", ensure_all_readers=False)
