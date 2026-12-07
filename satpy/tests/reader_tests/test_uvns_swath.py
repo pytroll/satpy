@@ -156,6 +156,8 @@ def test_vlen_string_variable_opened_eagerly(tmp_path):
     """
     import h5py
 
+    import satpy.readers.uvns as uvns
+
     path = tmp_path / "S4UVN_vlen.nc"
 
     # base product with an explicit y coordinate so the dimension
@@ -174,6 +176,12 @@ def test_vlen_string_variable_opened_eagerly(tmp_path):
         ds[1] = "UVN"
         ds.dims[0].attach_scale(f["y"])
 
+    # Capture what the raw HDF5 layer exposes before the reader sees it,
+    # so a failure reports exactly which link in the chain broke.
+    with h5py.File(path, "r") as f:
+        raw_dtype = f["product_name"].dtype
+    string_info = h5py.check_string_dtype(raw_dtype)
+
     handler = UVNSFileHandler(
         str(path),
         {
@@ -185,7 +193,15 @@ def test_vlen_string_variable_opened_eagerly(tmp_path):
 
     # the reader must have detected this as a VLEN string variable
     record = handler._records["product_name"]
-    assert record.is_vlen_string is True
+    assert record.is_vlen_string is True, (
+        f"uvns_module={uvns.__file__!r} "
+        f"engine={handler.accessor.engine!r} "
+        f"raw_dtype={raw_dtype!r} kind={raw_dtype.kind!r} "
+        f"string_info={string_info!r} "
+        f"record.dtype={record.dtype!r} "
+        f"collect_flag="
+        f"{handler.file_content.get('product_name/is_vlen_string')!r}"
+    )
 
     vlen = handler["product_name"]
 

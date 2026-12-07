@@ -432,6 +432,25 @@ class UVNSFileHandler(NetCDF4FileHandler):
             )
         )
 
+    @staticmethod
+    def _dtype_is_vlen(dtype) -> bool:
+        """Return True when an indexed dtype represents VLEN storage.
+
+        Object dtypes without structure are variable-length at the raw
+        HDF5 level. Compound dtypes report kind ``"V"`` with named fields
+        and are excluded. A false positive only forces an eager open; a
+        false negative can crash the backend.
+        """
+        if dtype is None:
+            return False
+
+        try:
+            dt = np.dtype(dtype)
+        except (TypeError, ValueError):
+            return False
+
+        return dt.kind == "O" and dt.names is None
+
     def _build_variable_records(self) -> dict[str, VariableRecord]:
         """Build structural records from Satpy's indexed file content."""
         records: dict[str, VariableRecord] = {}
@@ -454,6 +473,14 @@ class UVNSFileHandler(NetCDF4FileHandler):
                 raw_path + "/is_vlen_string",
                 False,
             )
+
+            if not is_vlen_string:
+                # Belt-and-braces: derive the flag from the dtype that
+                # was indexed at collection time. Object dtypes without
+                # structure are VLEN-backed at the raw HDF5 level.
+                is_vlen_string = self._dtype_is_vlen(
+                    self.file_content.get(raw_path + "/dtype"),
+                )
 
             records[path] = VariableRecord(
                 path=path,
