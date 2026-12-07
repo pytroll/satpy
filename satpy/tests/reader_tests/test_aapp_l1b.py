@@ -258,13 +258,6 @@ class TestAAPPL1BAllChannelsPresent:
         np.testing.assert_allclose(mins, [0., 0., 0., 204.1018, 103.24155, 106.426704])
         np.testing.assert_allclose(maxs, [108.40393, 107.68546, 106.80061, 337.71414, 355.15897, 350.87186])
 
-    def test_reflectance_warns(self, all_channels_fh):
-        """Test the reading."""
-        info = {}
-        key = make_dataid(name="1", calibration="reflectance")
-        with pytest.warns(DeprecationWarning, match="is missing Solar Zenith Angle"):
-            _ = all_channels_fh.get_dataset(key, info)
-
     def test_angles(self, all_channels_fh):
         """Test reading the angles."""
         info = {}

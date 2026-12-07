@@ -1,6 +1,5 @@
 """Test for readers/virr_l1b.py."""
 import os
-import unittest
 from unittest import mock
 
 import dask.array as da
@@ -74,12 +73,12 @@ class FakeHDF5FileHandler2(FakeHDF5FileHandler):
                                "Emissive_Centroid_Wave_Number", "none")
 
 
-class TestVIRRL1BReader(unittest.TestCase):
+class TestVIRRL1BReader:
     """Test VIRR L1B Reader."""
 
     yaml_file = "virr_l1b.yaml"
 
-    def setUp(self):
+    def setup_method(self):
         """Wrap HDF5 file handler with our own fake handler."""
         from satpy._config import config_search_paths
         from satpy.readers.virr_l1b import VIRR_L1B
@@ -89,7 +88,7 @@ class TestVIRRL1BReader(unittest.TestCase):
         self.fake_handler = self.p.start()
         self.p.is_local = True
 
-    def tearDown(self):
+    def teardown_method(self):
         """Stop wrapping the HDF5 file handler."""
         self.p.stop()
 

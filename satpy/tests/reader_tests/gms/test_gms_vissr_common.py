@@ -59,11 +59,6 @@ class TestCalibrator:
         res = common.Calibrator(table).calibrate(counts, "unnormalized_reflectance")
         np.testing.assert_allclose(res.compute(), [[0, 10], [20, 30]], rtol=1e-6)
 
-    def test_deprecated_reflectance_is_percent_too(self, counts, table):
-        """Test that the deprecated name of unnormalized reflectance is converted to percent as well."""
-        res = common.Calibrator(table).calibrate(counts, "reflectance")
-        np.testing.assert_allclose(res.compute(), [[0, 10], [20, 30]], rtol=1e-6)
-
 
 @pytest.mark.usefixtures("_disable_jit")
 class TestEarthMask:

@@ -1,6 +1,5 @@
 """Unit testing for the VIIRS enhancement function."""
 
-import unittest
 
 import dask.array as da
 import numpy as np
@@ -9,10 +8,10 @@ import xarray as xr
 from .utils import run_and_check_enhancement
 
 
-class TestVIIRSEnhancement(unittest.TestCase):
+class TestVIIRSEnhancement:
     """Class for testing the VIIRS enhancement function in satpy.enhancements.viirs."""
 
-    def setUp(self):
+    def setup_method(self):
         """Create test data."""
         data = np.arange(15, 301, 15).reshape(2, 10)
         data = da.from_array(data, chunks=(2, 10))

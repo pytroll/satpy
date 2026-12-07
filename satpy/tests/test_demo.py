@@ -6,7 +6,6 @@ import io
 import os
 import sys
 import tarfile
-import unittest
 from collections import defaultdict
 from unittest import mock
 
@@ -46,17 +45,17 @@ class _GlobHelper(object):
         return [pattern + ".{:03d}".format(idx) for idx in range(num_results)]
 
 
-class TestDemo(unittest.TestCase):
+class TestDemo:
     """Test demo data download functions."""
 
-    def setUp(self):
+    def setup_method(self):
         """Create temporary directory to save files to."""
         import tempfile
         self.base_dir = tempfile.mkdtemp()
         self.prev_dir = os.getcwd()
         os.chdir(self.base_dir)
 
-    def tearDown(self):
+    def teardown_method(self):
         """Remove the temporary directory created for a test."""
         os.chdir(self.prev_dir)
         try:
@@ -118,7 +117,7 @@ class TestDemo(unittest.TestCase):
         assert 5 * 16 == len(filenames)
 
 
-class TestGCPUtils(unittest.TestCase):
+class TestGCPUtils:
     """Test Google Cloud Platform utilities."""
 
     @mock.patch("satpy.demo._google_cloud_platform.urlopen")
@@ -441,10 +440,10 @@ def test_fs():
         assert not os.path.isfile("missingfile")
 
 
-class TestSEVIRIHRITDemoDownload(unittest.TestCase):
+class TestSEVIRIHRITDemoDownload:
     """Test case for downloading an hrit tarball."""
 
-    def setUp(self):
+    def setup_method(self):
         """Set up the test case."""
         from satpy.demo.seviri_hrit import generate_subset_of_filenames
         self.subdir = os.path.join(".", "seviri_hrit", "20180228_1500")
@@ -455,7 +454,7 @@ class TestSEVIRIHRITDemoDownload(unittest.TestCase):
 
         _FakeRequest.requests_log = []
 
-    def tearDown(self):
+    def teardown_method(self):
         """Tear down the test case."""
         self.patcher.stop()
 

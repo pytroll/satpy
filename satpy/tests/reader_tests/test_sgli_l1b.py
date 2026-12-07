@@ -201,7 +201,7 @@ def test_get_dataset_for_unknown_channel(sgli_vn_file):
 def test_get_vn_dataset_reflectances(sgli_vn_file):
     """Test that the vn datasets can be calibrated to reflectances."""
     handler = HDF5SGLI(sgli_vn_file, {"resolution": "L"}, {})
-    did = dict(name="VN1", resolution=1000, polarization=None, calibration="reflectance")
+    did = dict(name="VN1", resolution=1000, polarization=None, calibration="unnormalized_reflectance")
     res = handler.get_dataset(did, {"file_key": "Image_data/Lt_VN01", "units": "%",
                                     "standard_name": ""})
     assert np.allclose(res[0, :] / 100, FULL_KM_ARRAY[0, :] * 5e-5 - 0.05)
@@ -284,7 +284,7 @@ def test_loading_solar_angles(sgli_vn_file):
 def test_get_sw_dataset_reflectances(sgli_ir_file):
     """Test getting SW dataset reflectances."""
     handler = HDF5SGLI(sgli_ir_file, {"resolution": "L"}, {})
-    did = dict(name="SW1", resolution=1000, polarization=None, calibration="reflectance")
+    did = dict(name="SW1", resolution=1000, polarization=None, calibration="unnormalized_reflectance")
     res = handler.get_dataset(did, {"file_key": "Image_data/Lt_SW01", "units": "",
                                     "standard_name": ""})
     assert np.allclose(res[0, :] / 100, FULL_KM_ARRAY[0, :] * 5e-5)
@@ -323,7 +323,7 @@ def test_get_ti_lon_lats(sgli_ir_file):
 def test_get_polarized_dataset_reflectance(sgli_pol_file, polarization):
     """Test getting polarized reflectances."""
     handler = HDF5SGLI(sgli_pol_file, {"resolution": "L"}, {})
-    did = dict(name="P1", resolution=1000, polarization=polarization, calibration="reflectance")
+    did = dict(name="P1", resolution=1000, polarization=polarization, calibration="unnormalized_reflectance")
     res = handler.get_dataset(did, {"file_key": "Image_data/Lt_P1_{polarization}", "units": "%",
                                     "standard_name": "toa_bidirectional_reflectance"})
     assert res.dtype == np.float32

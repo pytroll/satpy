@@ -1,7 +1,6 @@
 """Tests for the NinJoTIFF writer."""
 
 import sys
-import unittest
 from unittest import mock
 
 import numpy as np
@@ -27,7 +26,7 @@ pyninjotiff_mock.ninjotiff = mock.Mock()
 
 
 @mock.patch.dict(sys.modules, {"pyninjotiff": pyninjotiff_mock, "pyninjotiff.ninjotiff": pyninjotiff_mock.ninjotiff})
-class TestNinjoTIFFWriter(unittest.TestCase):
+class TestNinjoTIFFWriter:
     """The ninjo tiff writer tests."""
 
     @mock.patch("satpy.writers.ninjotiff.nt", pyninjotiff_mock.ninjotiff)

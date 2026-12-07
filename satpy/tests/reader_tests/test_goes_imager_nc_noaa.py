@@ -1,7 +1,6 @@
 """Tests for the goes imager nc reader (NOAA CLASS variant)."""
 
 import datetime
-import unittest
 from unittest import mock
 
 import numpy as np
@@ -17,7 +16,7 @@ from satpy.tests.utils import make_dataid
 # - request
 
 
-class GOESNCBaseFileHandlerTest(unittest.TestCase):
+class TestGOESNCBaseFileHandler:
     """Testing the file handler."""
 
     longMessage = True
@@ -25,7 +24,7 @@ class GOESNCBaseFileHandlerTest(unittest.TestCase):
     @mock.patch("satpy.readers.goes_imager_nc.xr")
     @mock.patch.multiple("satpy.readers.goes_imager_nc.GOESNCBaseFileHandler",
                          _get_sector=mock.MagicMock())
-    def setUp(self, xr_):
+    def setup_method(self, method, xr_):
         """Set up the tests."""
         from satpy.readers.goes_imager_nc import CALIB_COEFS, GOESNCBaseFileHandler
 
@@ -448,12 +447,6 @@ class TestGOESNCFileHandler:
             _ = dict(key=make_dataid(name="10_7",
                                      calibration="invalid"),
                      info={})
-
-    def test_reflectance_warns(self):
-        """Test that asking for reflectance calibration issues a warning."""
-        with pytest.warns(DeprecationWarning, match="is missing Solar Zenith Angle"):
-            _ = self.reader.get_dataset(key=make_dataid(name="00_7", calibration="reflectance"),
-                                        info={})
 
     def test_calibrate(self):
         """Test whether the correct calibration methods are called."""

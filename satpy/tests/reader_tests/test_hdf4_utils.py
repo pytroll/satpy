@@ -1,7 +1,6 @@
 """Module for testing the satpy.readers.core.hdf4 module."""
 
 import os
-import unittest
 
 import numpy as np
 import xarray as xr
@@ -44,10 +43,10 @@ class FakeHDF4FileHandler(HDF4FileHandler):
         raise NotImplementedError("Fake File Handler subclass must implement 'get_test_content'")
 
 
-class TestHDF4FileHandler(unittest.TestCase):
+class TestHDF4FileHandler:
     """Test HDF4 File Handler Utility class."""
 
-    def setUp(self):
+    def setup_method(self):
         """Create a test HDF4 file."""
         from pyhdf.SD import SD, SDC
         h = SD("test.hdf", SDC.WRITE | SDC.CREATE | SDC.TRUNC)
@@ -69,7 +68,7 @@ class TestHDF4FileHandler(unittest.TestCase):
 
         h.end()
 
-    def tearDown(self):
+    def teardown_method(self):
         """Remove the previously created test file."""
         os.remove("test.hdf")
 

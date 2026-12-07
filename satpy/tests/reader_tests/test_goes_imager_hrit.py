@@ -1,7 +1,6 @@
 """The hrit msg reader tests package."""
 
 import datetime
-import unittest
 from unittest import mock
 
 import numpy as np
@@ -18,7 +17,7 @@ from satpy.readers.goes_imager_hrit import (
 from satpy.tests.utils import make_dataid
 
 
-class TestGVARFloat(unittest.TestCase):
+class TestGVARFloat:
     """GVAR float tester."""
 
     def test_fun(self):
@@ -35,7 +34,7 @@ class TestGVARFloat(unittest.TestCase):
             assert expected == make_gvar_float(val)
 
 
-class TestMakeSGSTime(unittest.TestCase):
+class TestMakeSGSTime:
     """SGS Time tester."""
 
     def test_fun(self):
@@ -70,7 +69,7 @@ test_pro = {"TISTR": datetime.datetime(2018, 5, 9, 21, 33, 27, 999000),
             "SatelliteID": 15}
 
 
-class TestHRITGOESPrologueFileHandler(unittest.TestCase):
+class TestHRITGOESPrologueFileHandler:
     """Test the HRITFileHandler."""
 
     @mock.patch("satpy.readers.goes_imager_hrit.recarray2dict")
@@ -107,11 +106,11 @@ class TestHRITGOESPrologueFileHandler(unittest.TestCase):
         assert test_pro == self.reader.prologue
 
 
-class TestHRITGOESFileHandler(unittest.TestCase):
+class TestHRITGOESFileHandler:
     """Test the HRITFileHandler."""
 
     @mock.patch("satpy.readers.goes_imager_hrit.HRITFileHandler.__init__")
-    def setUp(self, new_fh_init):
+    def setup_method(self, method, new_fh_init):
         """Set up the hrit file handler for testing."""
         blob = "$HALFTONE:=10\r\n_NAME:=albedo\r\n_UNIT:=percent\r\n0:=0.0\r\n1023:=100.0\r\n".encode()
         mda = {"projection_parameters": {"SSP_longitude": -123.0},

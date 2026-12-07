@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
-import unittest
 import warnings
 from typing import Any, Dict
 from unittest import mock
@@ -83,7 +82,7 @@ def _new_unzip(fname, prefix=""):
     return fname
 
 
-class TestAHIHSDNavigation(unittest.TestCase):
+class TestAHIHSDNavigation:
     """Test the AHI HSD reader navigation."""
 
     @mock.patch("satpy.readers.ahi_hsd.np2str")
@@ -427,12 +426,12 @@ class TestAHIHSDFileHandler:
                 fh._check_fpos(fp_, fpos, 0, "header 1")
 
 
-class TestAHICalibration(unittest.TestCase):
+class TestAHICalibration:
     """Test case for various AHI calibration types."""
 
     @mock.patch("satpy.readers.ahi_hsd.AHIHSDFileHandler.__init__",
                 return_value=None)
-    def setUp(self, *mocks):
+    def setup_method(self, *mocks):
         """Create fake data for testing."""
         self.def_cali = [-0.0037, 15.20]
         self.upd_cali = [-0.0074, 30.40]
@@ -463,7 +462,7 @@ class TestAHICalibration(unittest.TestCase):
 
     def test_default_calibrate(self, *mocks):
         """Test default in-file calibration modes."""
-        self.setUp()
+        self.setup_method()
         # Counts
         assert self.fh.calibrate(data=123, calibration="counts") == 123
 
