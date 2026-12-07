@@ -349,26 +349,35 @@ class UVNSFileHandler(NetCDF4FileHandler):
 
     # Inherited
     def _collect_variable_info(
-        self,
-        var_name,
-        var_obj,
-    ):
-        NetCDF4FileHandler._collect_variable_info(
             self,
             var_name,
             var_obj,
-        )
+        ):
+            NetCDF4FileHandler._collect_variable_info(
+                self,
+                var_name,
+                var_obj,
+            )
 
-        if self.accessor.engine == "h5netcdf":
-            try:
-                info = h5py.check_string_dtype(var_obj._h5ds.dtype)
+            if self.accessor.engine == "h5netcdf":
+                is_vlen_string = False
 
-                is_vlen_string = info is not None and info.length is None
+                try:
+                    info = h5py.check_string_dtype(var_obj._h5ds.dtype)
+                    is_vlen_string = info is not None and info.length is None
+                except Exception:
+                    # Fall back to the public dtype: object-dtype variables
+                    # are VLEN-backed and must be opened eagerly, exactly
+                    # like VLEN strings.
+                    logger.warning(
+                        "VLEN detection via h5py failed for %s; "
+                        "falling back to object dtype check",
+                        var_name,
+                        exc_info=True,
+                    )
+                    is_vlen_string = np.dtype(var_obj.dtype).kind == "O"
 
                 self.file_content[var_name + "/is_vlen_string"] = is_vlen_string
-
-            except Exception:
-                self.file_content[var_name + "/is_vlen_string"] = False
 
     @property
     def start_time(self):
