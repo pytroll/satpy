@@ -12,6 +12,22 @@ from pyresample import AreaDefinition
 from satpy.tests.utils import assert_maximum_dask_computes
 
 
+@pytest.mark.parametrize(("sensor", "old_name", "new_name"), [
+    ("ami", "green", "hybrid_green"),
+    ("ami", "green_raw", "hybrid_green_raw"),
+    ("ami", "green_nocorr", "hybrid_green_nocorr"),
+    ("li", "flash_area", "acc_flash_area"),
+])
+def test_equivalent_composite_alias_removed(sensor, old_name, new_name):
+    """The canonical replacement remains available after alias removal."""
+    from satpy.composites.config_loader import load_compositor_configs_for_sensor
+
+    compositors, _, _ = load_compositor_configs_for_sensor(sensor)
+    names = {key["name"] for key in compositors}
+    assert new_name in names
+    assert old_name not in names
+
+
 class TestMatchDataArrays:
     """Test the utility method 'match_data_arrays'."""
 
