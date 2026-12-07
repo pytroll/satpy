@@ -210,6 +210,24 @@ class TestInlineComposites:
         assert comps["seviri"][fog_dep_ids[1]].attrs["prerequisites"] == ["IR_108", "IR_087"]
 
 
+def test_removed_modifier_compositor_key(tmp_path):
+    """Modifier configs must specify the loader with the modifier key."""
+    from satpy import config
+    from satpy.composites.config_loader import load_compositor_configs_for_sensor
+
+    comp_dir = tmp_path / "composites"
+    comp_dir.mkdir()
+    (comp_dir / "old_modifier.yaml").write_text(
+        "sensor_name: old_modifier\n"
+        "modifiers:\n"
+        "  old:\n"
+        "    compositor: !!python/name:satpy.modifiers._crefl.ReflectanceCorrector\n"
+    )
+    match = "must use.*modifier.*instead of.*compositor"
+    with config.set(config_path=[str(tmp_path)]), pytest.raises(RuntimeError, match=match):
+        load_compositor_configs_for_sensor("old_modifier")
+
+
 class TestSingleBandCompositor:
     """Test the single-band compositor."""
 
