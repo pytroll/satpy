@@ -45,7 +45,6 @@ TerraSAR-X Ground Segment Basic Product Specification Document
 TX-GS-DD-3302, Issue 1.9, 09.10.2013
 """
 
-import datetime as dt
 from functools import cached_property
 
 import dask.array as da
@@ -57,22 +56,21 @@ from scipy.interpolate import CubicHermiteSpline
 
 from satpy.readers.core.file_handlers import BaseFileHandler
 from satpy.readers.core.sar import (
+    ProductPartFileHandler,
     convert_to_decibels,
     digital_numbers_to_intensity,
+    full_width_chunks,
     get_calibration_and_quantity,
+    get_units,
     open_geotiff,
+    parse_time,
     read_xml,
     set_resolution_and_available_polarizations,
     zero_doppler_incidence_angles,
 )
-from satpy.utils import get_chunk_size_limit
 
 PLATFORM_NAMES = {"TSX-1": "TerraSAR-X", "TDX-1": "TanDEM-X", "PAZ-1": "PAZ"}
 ANGLES_PER_DIMENSION = 33
-
-
-def _parse_time(time_string):
-    return dt.datetime.fromisoformat(time_string.strip().replace("Z", "+00:00")).replace(tzinfo=None)
 
 
 class SARTSXProductFileHandler(BaseFileHandler):
@@ -93,8 +91,8 @@ class SARTSXProductFileHandler(BaseFileHandler):
         self.polarizations = [pol_layer.text.lower()
                               for pol_layer in product_info.iter("polLayer")
                               if pol_layer.text.lower() in ("hh", "hv", "vh", "vv")]
-        self._start_time = _parse_time(product_info.findtext("sceneInfo/start/timeUTC"))
-        self._end_time = _parse_time(product_info.findtext("sceneInfo/stop/timeUTC"))
+        self._start_time = parse_time(product_info.findtext("sceneInfo/start/timeUTC"))
+        self._end_time = parse_time(product_info.findtext("sceneInfo/stop/timeUTC"))
         raster = product_info.find("imageDataInfo/imageRaster")
         self.shape = (int(raster.findtext("numberOfRows")), int(raster.findtext("numberOfColumns")))
         self.resolution = float(raster.findtext("rowSpacing"))
@@ -102,7 +100,7 @@ class SARTSXProductFileHandler(BaseFileHandler):
         self._calibration_factors = {constant.findtext("polLayer").lower(): float(constant.findtext("calFactor"))
                                      for constant in root.iter("calibrationConstant")}
         self._state_vectors = np.array(
-            [[(_parse_time(state_vector.findtext("timeUTC")) - self._start_time).total_seconds(),
+            [[(parse_time(state_vector.findtext("timeUTC")) - self._start_time).total_seconds(),
               *(float(state_vector.findtext(tag)) for tag in ("posX", "posY", "posZ", "velX", "velY", "velZ"))]
              for state_vector in root.iter("stateVec")])
         self._incidence_angles = {}
@@ -123,8 +121,7 @@ class SARTSXProductFileHandler(BaseFileHandler):
 
         The lines are not split as the imagery is stored in strips.
         """
-        return da.core.normalize_chunks(("auto", -1), shape=self.shape, dtype=np.float32,
-                                        limit=get_chunk_size_limit(np.float32))
+        return full_width_chunks(self.shape)
 
     def get_calibration_factor(self, polarization):
         """Get the factor to calibrate the squared digital numbers to beta nought."""
@@ -161,24 +158,13 @@ class SARTSXProductFileHandler(BaseFileHandler):
         return set_resolution_and_available_polarizations(configured_datasets, self.resolution, self.polarizations)
 
 
-class SARTSXMeasurementFileHandler(BaseFileHandler):
+class SARTSXMeasurementFileHandler(ProductPartFileHandler):
     """File handler for the image files of TerraSAR-X, TanDEM-X and PAZ geocoded level 1b products."""
 
     def __init__(self, filename, filename_info, filetype_info, product_fh):
         """Initialize the file handler."""
-        super().__init__(filename, filename_info, filetype_info)
-        self._product_fh = product_fh
+        super().__init__(filename, filename_info, filetype_info, product_fh)
         self.polarization = self.filename_info["polarization"].lower()
-
-    @property
-    def start_time(self):
-        """Start time of the acquisition."""
-        return self._product_fh.start_time
-
-    @property
-    def end_time(self):
-        """End time of the acquisition."""
-        return self._product_fh.end_time
 
     @cached_property
     def _image(self):
@@ -203,7 +189,6 @@ class SARTSXMeasurementFileHandler(BaseFileHandler):
         if self.polarization != dataid["polarization"]:
             return None
         calibration, quantity = get_calibration_and_quantity(dataid)
-        to_db = quantity == "dB"
         factors = self._product_fh.get_calibration_factor(self.polarization)
         if calibration != "beta_nought":
             rows, columns, angles = self._product_fh.get_incidence_angles(self._area)
@@ -211,8 +196,8 @@ class SARTSXMeasurementFileHandler(BaseFileHandler):
             angle_factors = np.sin(angles) if calibration == "sigma_nought" else np.tan(angles)
             factors = (rows, columns, factors * angle_factors)
         data = da.map_blocks(_calibrate, self._image.data, dtype=np.float32, meta=np.array((), dtype=np.float32),
-                             factors=factors, to_db=to_db)
-        attrs = {**ds_info, "units": "dB" if to_db else "1", "platform_name": self._product_fh.platform_name,
+                             factors=factors, to_db=quantity == "dB")
+        attrs = {**ds_info, "units": get_units(quantity), "platform_name": self._product_fh.platform_name,
                  "orbit_direction": self._product_fh.orbit_direction}
         return xr.DataArray(data, dims=("y", "x"), attrs=attrs)
 

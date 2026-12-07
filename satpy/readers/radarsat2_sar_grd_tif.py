@@ -45,7 +45,6 @@ Issue 1/15:  OCT. 26, 2016
 https://earth.esa.int/eogateway/documents/20142/0/Radarsat-2-Product-Format-Definition.pdf/1ca0cf1e-5a15-a29b-6187-9e5cb1650048
 """
 
-import datetime as dt
 from functools import cached_property
 
 import dask.array as da
@@ -54,19 +53,19 @@ import xarray as xr
 
 from satpy.readers.core.file_handlers import BaseFileHandler
 from satpy.readers.core.sar import (
+    ProductPartFileHandler,
     convert_to_decibels,
     digital_numbers_to_intensity,
+    full_width_chunks,
     get_calibration_and_quantity,
+    get_units,
+    grid_tie_points,
     open_geotiff,
+    parse_time,
     read_xml,
     set_resolution_and_available_polarizations,
     tie_points_to_lonlats,
 )
-from satpy.utils import get_chunk_size_limit
-
-
-def _parse_time(time_string):
-    return dt.datetime.fromisoformat(time_string.strip().replace("Z", "+00:00")).replace(tzinfo=None)
 
 
 class SARRS02ProductFileHandler(BaseFileHandler):
@@ -83,8 +82,8 @@ class SARRS02ProductFileHandler(BaseFileHandler):
         self.platform_name = source.findtext("satellite")
         self.polarizations = source.findtext("radarParameters/polarizations").lower().split()
         self.orbit_direction = source.findtext("orbitAndAttitude/orbitInformation/passDirection")
-        line_times = [_parse_time(processing.findtext("zeroDopplerTimeFirstLine")),
-                      _parse_time(processing.findtext("zeroDopplerTimeLastLine"))]
+        line_times = [parse_time(processing.findtext("zeroDopplerTimeFirstLine")),
+                      parse_time(processing.findtext("zeroDopplerTimeLastLine"))]
         self._start_time = min(line_times)
         self._end_time = max(line_times)
         self.shape = (int(raster.findtext("numberOfLines")), int(raster.findtext("numberOfSamplesPerLine")))
@@ -94,14 +93,11 @@ class SARRS02ProductFileHandler(BaseFileHandler):
 
     @staticmethod
     def _read_tie_points(geolocation_grid):
-        """Read the tie points as an array of (line, pixel, longitude, latitude, height) sorted by line and pixel."""
-        tie_points = np.array([[float(tie_point.findtext(tag)) for tag in ("imageCoordinate/line",
-                                                                           "imageCoordinate/pixel",
-                                                                           "geodeticCoordinate/longitude",
-                                                                           "geodeticCoordinate/latitude",
-                                                                           "geodeticCoordinate/height")]
-                               for tie_point in geolocation_grid.iter("imageTiePoint")])
-        return tie_points[np.lexsort((tie_points[:, 1], tie_points[:, 0]))]
+        """Read the tie points, arranged on their regular grid."""
+        tags = ("imageCoordinate/line", "imageCoordinate/pixel",
+                "geodeticCoordinate/longitude", "geodeticCoordinate/latitude", "geodeticCoordinate/height")
+        return grid_tie_points([[float(tie_point.findtext(tag)) for tag in tags]
+                                for tie_point in geolocation_grid.iter("imageTiePoint")])
 
     @staticmethod
     def _read_noise_levels(radar_parameters):
@@ -145,20 +141,12 @@ class SARRS02ProductFileHandler(BaseFileHandler):
 
         The lines are not split as the imagery is stored in strips.
         """
-        return da.core.normalize_chunks(("auto", -1), shape=self.shape, dtype=np.float32,
-                                        limit=get_chunk_size_limit(np.float32))
+        return full_width_chunks(self.shape)
 
     @cached_property
     def _lonlats(self):
         """Interpolate the tie points to the full resolution longitudes and latitudes (lazily)."""
-        lines = np.unique(self._tie_points[:, 0])
-        pixels = np.unique(self._tie_points[:, 1])
-        grid_shape = (lines.size, pixels.size)
-        if lines.size * pixels.size != len(self._tie_points):
-            raise ValueError("The geolocation tie points are not on a regular grid.")
-        longitudes, latitudes = tie_points_to_lonlats(
-            (lines, pixels), tuple(self._tie_points[:, index].reshape(grid_shape) for index in (2, 3, 4)),
-            self.shape, self.chunks)
+        longitudes, latitudes = tie_points_to_lonlats(*self._tie_points, self.shape, self.chunks)
         return {"longitude": longitudes, "latitude": latitudes}
 
     def get_dataset(self, dataid, ds_info):
@@ -172,23 +160,8 @@ class SARRS02ProductFileHandler(BaseFileHandler):
         return set_resolution_and_available_polarizations(configured_datasets, self.resolution, self.polarizations)
 
 
-class SARRS02CalibrationFileHandler(BaseFileHandler):
+class SARRS02CalibrationFileHandler(ProductPartFileHandler):
     """File handler for the calibration look-up tables of RADARSAT-2 products."""
-
-    def __init__(self, filename, filename_info, filetype_info, product_fh):
-        """Initialize the file handler."""
-        super().__init__(filename, filename_info, filetype_info)
-        self._product_fh = product_fh
-
-    @property
-    def start_time(self):
-        """Start time of the acquisition."""
-        return self._product_fh.start_time
-
-    @property
-    def end_time(self):
-        """End time of the acquisition."""
-        return self._product_fh.end_time
 
     @cached_property
     def _lut(self):
@@ -207,7 +180,7 @@ class SARRS02CalibrationFileHandler(BaseFileHandler):
         return self._lut[1]
 
 
-class SARRS02MeasurementFileHandler(BaseFileHandler):
+class SARRS02MeasurementFileHandler(ProductPartFileHandler):
     """File handler for the imagery files of RADARSAT-2 products."""
 
     def __init__(self, filename, filename_info, filetype_info, *required_fhs):
@@ -216,21 +189,10 @@ class SARRS02MeasurementFileHandler(BaseFileHandler):
         The required file handlers are the ones of the product file and of the beta nought, sigma nought and gamma
         look-up tables, in this order.
         """
-        super().__init__(filename, filename_info, filetype_info)
         product_fh, cal_beta_fh, cal_sigma_fh, cal_gamma_fh = required_fhs
-        self._product_fh = product_fh
+        super().__init__(filename, filename_info, filetype_info, product_fh)
         self._calibration_fhs = {"beta_nought": cal_beta_fh, "sigma_nought": cal_sigma_fh, "gamma": cal_gamma_fh}
         self.polarization = self.filename_info["polarization"].lower()
-
-    @property
-    def start_time(self):
-        """Start time of the acquisition."""
-        return self._product_fh.start_time
-
-    @property
-    def end_time(self):
-        """End time of the acquisition."""
-        return self._product_fh.end_time
 
     @cached_property
     def _digital_numbers(self):
@@ -243,7 +205,6 @@ class SARRS02MeasurementFileHandler(BaseFileHandler):
             return None
         calibration, quantity = get_calibration_and_quantity(dataid)
         calibration_fh = self._calibration_fhs[calibration]
-        to_db = quantity == "dB"
         digital_numbers = self._digital_numbers
         x_chunks = (digital_numbers.chunks[1],)
         gains = calibration_fh.gains
@@ -252,8 +213,8 @@ class SARRS02MeasurementFileHandler(BaseFileHandler):
         data = da.blockwise(_calibrate_and_denoise, "yx", digital_numbers, "yx",
                             da.from_array(gains, chunks=x_chunks), "x",
                             da.from_array(noise.astype(np.float32), chunks=x_chunks), "x",
-                            to_db=to_db, dtype=np.float32)
-        attrs = {**ds_info, "units": "dB" if to_db else "1", "platform_name": self._product_fh.platform_name,
+                            to_db=quantity == "dB", dtype=np.float32)
+        attrs = {**ds_info, "units": get_units(quantity), "platform_name": self._product_fh.platform_name,
                  "orbit_direction": self._product_fh.orbit_direction}
         return xr.DataArray(data, dims=("y", "x"), attrs=attrs)
 

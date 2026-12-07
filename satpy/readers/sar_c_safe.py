@@ -67,6 +67,8 @@ from satpy.readers.core.file_handlers import BaseFileHandler
 from satpy.readers.core.sar import (
     convert_to_decibels,
     digital_numbers_to_intensity,
+    get_calibration_and_quantity,
+    get_units,
     interpolate_tie_points,
     open_geotiff,
 )
@@ -263,20 +265,11 @@ class Denoiser(SAFEXML):
         if not range_vectors:
             return _get_legacy_noise_blocks(_read_vectors(self.root, "noiseVector", "noiseLut", self._line_times),
                                             self._image_shape)
-        extents = [_BlockExtent(element.findtext("swath"),
-                                *(int(element.findtext(tag)) for tag in ["firstAzimuthLine", "lastAzimuthLine",
-                                                                         "firstRangeSample", "lastRangeSample"]))
-                   for element in self.root.findall(".//noiseAzimuthVector")]
-        blocks = []
-        for element, extent in zip(self.root.findall(".//noiseAzimuthVector"), extents):
-            azimuth_noise = _interpolate_azimuth_noise(
-                np.arange(extent.first_line, extent.last_line + 1),
-                np.array(element.findtext("line").split(), dtype=np.float64),
-                np.array(element.findtext("noiseAzimuthLut").split(), dtype=np.float64))
-            block = _get_noise_block(extent, extents, range_vectors, azimuth_noise.astype(np.float32))
-            if block is not None:
-                blocks.append(block)
-        return blocks
+        azimuth_vectors = [_read_azimuth_vector(element) for element in self.root.findall(".//noiseAzimuthVector")]
+        extents = [extent for extent, _ in azimuth_vectors]
+        blocks = [_get_noise_block(extent, extents, range_vectors, azimuth_noise)
+                  for extent, azimuth_noise in azimuth_vectors]
+        return [block for block in blocks if block is not None]
 
 
 _Vector = namedtuple("_Vector", ["line", "pixels", "values"])
@@ -306,6 +299,17 @@ def _get_vector_line(element, line_times):
     return round((datetime.fromisoformat(azimuth_time) - first_line_time).total_seconds() / line_time_interval)
 
 
+def _read_azimuth_vector(element):
+    """Read the extent of the block of an azimuth noise vector, and the azimuth noise for each line of the block."""
+    extent = _BlockExtent(element.findtext("swath"),
+                          *(int(element.findtext(tag)) for tag in ["firstAzimuthLine", "lastAzimuthLine",
+                                                                   "firstRangeSample", "lastRangeSample"]))
+    azimuth_noise = _interpolate_azimuth_noise(np.arange(extent.first_line, extent.last_line + 1),
+                                               np.array(element.findtext("line").split(), dtype=np.float64),
+                                               np.array(element.findtext("noiseAzimuthLut").split(), dtype=np.float64))
+    return extent, azimuth_noise.astype(np.float32)
+
+
 def _interpolate_azimuth_noise(lines, known_lines, values):
     """Interpolate the azimuth noise linearly along the lines of a block.
 
@@ -322,11 +326,8 @@ def _interpolate_azimuth_noise(lines, known_lines, values):
 def _get_legacy_noise_blocks(range_vectors, shape):
     """Get the noise from range vectors only as one block covering the image."""
     vectors = [(vector.line, _interpolate_noise_vector(vector, 0, shape[1] - 1)) for vector in range_vectors]
-    vectors = [(line, values) for line, values in vectors if values is not None]
-    if not vectors:
-        return []
-    return [_NoiseBlock(0, 0, np.array([line for line, _ in vectors]), np.stack([values for _, values in vectors]),
-                        np.ones(shape[0], dtype=np.float32))]
+    block = _make_noise_block((0, 0), vectors, np.ones(shape[0], dtype=np.float32))
+    return [] if block is None else [block]
 
 
 def _get_noise_block(extent, extents, range_vectors, azimuth_noise):
@@ -334,17 +335,20 @@ def _get_noise_block(extent, extents, range_vectors, azimuth_noise):
     vectors = [(vector, extent) for vector in range_vectors if extent.first_line <= vector.line <= extent.last_line]
     if not vectors:
         vectors = _find_closest_vector_of_subswath(extent, extents, range_vectors)
-    lines, values = [], []
-    for vector, valid_extent in vectors:
-        vector_values = _interpolate_noise_vector(vector, extent.first_sample, extent.last_sample,
-                                                  max(extent.first_sample, valid_extent.first_sample),
-                                                  min(extent.last_sample, valid_extent.last_sample))
-        if vector_values is not None:
-            lines.append(vector.line)
-            values.append(vector_values)
-    if not lines:
+    vectors = [(vector.line, _interpolate_noise_vector(vector, extent.first_sample, extent.last_sample,
+                                                       max(extent.first_sample, valid_extent.first_sample),
+                                                       min(extent.last_sample, valid_extent.last_sample)))
+               for vector, valid_extent in vectors]
+    return _make_noise_block((extent.first_line, extent.first_sample), vectors, azimuth_noise)
+
+
+def _make_noise_block(origin, vectors, azimuth_noise):
+    """Make a noise block from its first line and sample and its (line, values) vectors, if any have values."""
+    vectors = [(line, values) for line, values in vectors if values is not None]
+    if not vectors:
         return None
-    return _NoiseBlock(extent.first_line, extent.first_sample, np.array(lines), np.stack(values), azimuth_noise)
+    lines, values = zip(*vectors)
+    return _NoiseBlock(*origin, np.array(lines), np.stack(values), azimuth_noise)
 
 
 def _find_closest_vector_of_subswath(extent, extents, range_vectors):
@@ -583,14 +587,14 @@ class SAFEGRD(BaseFileHandler):
 
     def _calibrate_and_denoise(self, key):
         """Calibrate and denoise the data."""
-        quantity = getattr(key["quantity"], "name", key["quantity"])
+        _, quantity = get_calibration_and_quantity(key)
         logger.debug("Calibrating and denoising.")
         data = da.map_blocks(_calibrate_and_denoise, self._data.data, dtype=np.float32,
                              meta=np.array((), dtype=np.float32),
                              calibration_vectors=self.calibrator.get_calibration_vectors(key["calibration"]),
                              noise_blocks=self.denoiser.noise_blocks, to_decibels=quantity == "dB")
         return DataArray(data, dims=self._data.dims, coords=self._data.coords,
-                         attrs={"units": "dB" if quantity == "dB" else "1"})
+                         attrs={"units": get_units(quantity)})
 
     def _get_lonlatalts_uncached(self):
         """Obtain GCPs and construct latitude and longitude arrays.
@@ -606,12 +610,9 @@ class SAFEGRD(BaseFileHandler):
         longitudes, latitudes, altitudes = interpolate_tie_points((ypoints, xpoints), (gcp_lons, gcp_lats, gcp_alts),
                                                                   fine_points, self.chunks)
 
-        longitudes.attrs["gcps"] = gcps
-        longitudes.attrs["crs"] = crs
-        latitudes.attrs["gcps"] = gcps
-        latitudes.attrs["crs"] = crs
-        altitudes.attrs["gcps"] = gcps
-        altitudes.attrs["crs"] = crs
+        for coordinates in (longitudes, latitudes, altitudes):
+            coordinates.attrs["gcps"] = gcps
+            coordinates.attrs["crs"] = crs
 
         return longitudes, latitudes, altitudes
 

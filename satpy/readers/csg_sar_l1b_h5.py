@@ -54,9 +54,10 @@ from scipy.interpolate import CubicHermiteSpline, CubicSpline
 from satpy.readers.core.file_handlers import BaseFileHandler
 from satpy.readers.core.remote import open_file_or_filename
 from satpy.readers.core.sar import (
-    convert_to_decibels,
+    calibrate_with_factors,
     digital_numbers_to_intensity,
     get_calibration_and_quantity,
+    get_units,
     set_resolution_and_available_polarizations,
     tie_points_to_lonlats,
     zero_doppler_geolocation,
@@ -213,15 +214,14 @@ class SARCSGFileHandler(BaseFileHandler):
         if image_scale not in ["LINEAR", "POWER"]:
             raise NotImplementedError(f"Cannot read images in {image_scale} scale.")
         calibration, quantity = get_calibration_and_quantity(dataid)
-        to_db = quantity == "dB"
         image = da.from_array(self._image, chunks=self.chunks)
         factors = da.from_array(self._get_calibration_factors(calibration),
                                 chunks=(image.chunks[1],))
         to_intensity = partial(digital_numbers_to_intensity, invalid_value=self._h5_file.attrs["Invalid Value"],
                                exponent=2 if image_scale == "LINEAR" else 1)
-        data = da.blockwise(_calibrate, "yx", image, "yx", factors, "x", to_intensity=to_intensity, to_db=to_db,
-                            dtype=np.float32)
-        attrs = {**ds_info, "units": "dB" if to_db else "1", "platform_name": self.platform_name,
+        data = da.blockwise(calibrate_with_factors, "yx", image, "yx", factors, "x", to_intensity=to_intensity,
+                            to_db=quantity == "dB", dtype=np.float32)
+        attrs = {**ds_info, "units": get_units(quantity), "platform_name": self.platform_name,
                  "orbit_direction": self.orbit_direction}
         return xr.DataArray(data, dims=("y", "x"), attrs=attrs)
 
@@ -229,15 +229,3 @@ class SARCSGFileHandler(BaseFileHandler):
         """Set the resolution of the datasets and make only the polarization of the product available."""
         return set_resolution_and_available_polarizations(configured_datasets, self.resolution, [self.polarization])
 
-
-def _calibrate(image, factors, to_intensity, to_db):
-    """Calibrate a block of the image.
-
-    The image is the amplitude of the signal, or its power, which *to_intensity* converts to intensity with the
-    invalid pixels set to nan.
-    """
-    data = to_intensity(image)
-    data *= factors
-    if to_db:
-        convert_to_decibels(data)
-    return data

@@ -15,6 +15,7 @@
 # satpy.  If not, see <http://www.gnu.org/licenses/>.
 """Utilities shared by the SAR readers."""
 
+import datetime as dt
 import os
 from contextlib import suppress
 
@@ -27,8 +28,36 @@ import xarray as xr
 from geotiepoints.geointerpolator import lonlat2xyz, xyz2lonlat
 from geotiepoints.interpolator import MultipleSplineInterpolator
 
+from satpy.readers.core.file_handlers import BaseFileHandler
 from satpy.readers.core.remote import open_file_or_filename
 from satpy.utils import get_chunk_size_limit
+
+
+class ProductPartFileHandler(BaseFileHandler):
+    """File handler for one of the files of a product described in another file, eg an image.
+
+    The file handler of the file describing the product is to be passed as the (first) required file handler.
+    """
+
+    def __init__(self, filename, filename_info, filetype_info, product_fh):
+        """Initialize the file handler."""
+        super().__init__(filename, filename_info, filetype_info)
+        self._product_fh = product_fh
+
+    @property
+    def start_time(self):
+        """Start time of the acquisition."""
+        return self._product_fh.start_time
+
+    @property
+    def end_time(self):
+        """End time of the acquisition."""
+        return self._product_fh.end_time
+
+
+def parse_time(time_string):
+    """Parse a UTC time in ISO 8601 format to a naive datetime."""
+    return dt.datetime.fromisoformat(time_string.strip().replace("Z", "+00:00")).replace(tzinfo=None)
 
 
 def read_xml(filename):
@@ -50,6 +79,12 @@ def block_aligned_chunks(shape, block_shape):
                             for block_size, size in zip(block_shape, shape))
     return da.core.normalize_chunks("auto", shape=shape, dtype=np.float32, limit=get_chunk_size_limit(np.float32),
                                     previous_chunks=previous_chunks)
+
+
+def full_width_chunks(shape):
+    """Get the chunks to use for an image of a given shape stored in strips, ie without splitting the lines."""
+    return da.core.normalize_chunks(("auto", -1), shape=shape, dtype=np.float32,
+                                    limit=get_chunk_size_limit(np.float32))
 
 
 def open_geotiff(filename, chunks=None):
@@ -105,6 +140,28 @@ def convert_to_decibels(data):
     return data
 
 
+def calibrate_with_factors(digital_numbers, factors, to_intensity, to_db):
+    """Calibrate a block of digital numbers by multiplying their intensity with factors.
+
+    Args:
+        digital_numbers: the block of digital numbers.
+        factors: the calibration factors, broadcastable to the block.
+        to_intensity: the function to convert the digital numbers to intensity, with the invalid pixels set to nan,
+            eg :func:`digital_numbers_to_intensity`.
+        to_db: whether to convert the result to decibels.
+    """
+    data = to_intensity(digital_numbers)
+    data *= factors
+    if to_db:
+        convert_to_decibels(data)
+    return data
+
+
+def get_units(quantity):
+    """Get the units of calibrated data for a quantity (natural or dB)."""
+    return "dB" if quantity == "dB" else "1"
+
+
 def set_resolution_and_available_polarizations(configured_datasets, resolution, polarizations):
     """Set the resolution of the datasets of a file handler and make only its polarizations available.
 
@@ -117,6 +174,25 @@ def set_resolution_and_available_polarizations(configured_datasets, resolution, 
             continue
         ds_info = {**ds_info, "resolution": resolution}
         yield ds_info.get("polarization") in [None, *polarizations], ds_info
+
+
+def grid_tie_points(tie_points):
+    """Arrange geolocation tie points on their regular grid.
+
+    Args:
+        tie_points: the tie points as (line, pixel, longitude, latitude, altitude) tuples, in any order.
+
+    Returns:
+        A tuple of the 1d line and pixel coordinates of the grid, and a tuple of the 2d arrays of the longitudes,
+        latitudes and altitudes of the tie points.
+    """
+    tie_points = np.array(tie_points, dtype=np.float64)
+    tie_points = tie_points[np.lexsort((tie_points[:, 1], tie_points[:, 0]))]
+    lines = np.unique(tie_points[:, 0])
+    pixels = np.unique(tie_points[:, 1])
+    if lines.size * pixels.size != len(tie_points):
+        raise ValueError("The geolocation tie points are not on a regular grid.")
+    return (lines, pixels), tuple(tie_points[:, index].reshape(lines.size, pixels.size) for index in (2, 3, 4))
 
 
 def interpolate_tie_points(tie_points, tie_coordinates, fine_points, chunks):

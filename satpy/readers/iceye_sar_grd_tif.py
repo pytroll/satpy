@@ -43,7 +43,6 @@ https://sar.iceye.com/latest/productspecification/dataproducts/
 https://sar.iceye.com/latest/productFormats/metadata/
 """
 
-import datetime as dt
 import json
 from functools import cached_property, partial
 
@@ -56,17 +55,16 @@ from satpy.readers.core.file_handlers import BaseFileHandler
 from satpy.readers.core.remote import open_file_or_filename
 from satpy.readers.core.sar import (
     block_aligned_chunks,
-    convert_to_decibels,
+    calibrate_with_factors,
     digital_numbers_to_intensity,
     get_calibration_and_quantity,
+    get_units,
+    grid_tie_points,
     open_geotiff,
+    parse_time,
     set_resolution_and_available_polarizations,
     tie_points_to_lonlats,
 )
-
-
-def _parse_time(time_string):
-    return dt.datetime.fromisoformat(time_string.strip().replace("Z", "+00:00")).replace(tzinfo=None)
 
 
 class SARICEYEFileHandler(BaseFileHandler):
@@ -91,12 +89,12 @@ class SARICEYEFileHandler(BaseFileHandler):
     @property
     def start_time(self):
         """Start time of the acquisition."""
-        return _parse_time(self._properties["start_datetime"])
+        return parse_time(self._properties["start_datetime"])
 
     @property
     def end_time(self):
         """End time of the acquisition."""
-        return _parse_time(self._properties["end_datetime"])
+        return parse_time(self._properties["end_datetime"])
 
     @cached_property
     def chunks(self):
@@ -117,16 +115,8 @@ class SARICEYEFileHandler(BaseFileHandler):
     @cached_property
     def _lonlats(self):
         """Interpolate the ground control points to the full resolution longitudes and latitudes (lazily)."""
-        tie_points = np.array([[gcp.row, gcp.col, gcp.x, gcp.y, gcp.z] for gcp in self._gcps])
-        tie_points = tie_points[np.lexsort((tie_points[:, 1], tie_points[:, 0]))]
-        lines = np.unique(tie_points[:, 0])
-        pixels = np.unique(tie_points[:, 1])
-        grid_shape = (lines.size, pixels.size)
-        if lines.size * pixels.size != len(tie_points):
-            raise ValueError("The ground control points are not on a regular grid.")
-        longitudes, latitudes = tie_points_to_lonlats(
-            (lines, pixels), tuple(tie_points[:, index].reshape(grid_shape) for index in (2, 3, 4)),
-            self.shape, self.chunks)
+        tie_points = grid_tie_points([(gcp.row, gcp.col, gcp.x, gcp.y, gcp.z) for gcp in self._gcps])
+        longitudes, latitudes = tie_points_to_lonlats(*tie_points, self.shape, self.chunks)
         return {"longitude": longitudes, "latitude": latitudes}
 
     def _get_calibration_factors(self, calibration):
@@ -158,17 +148,16 @@ class SARICEYEFileHandler(BaseFileHandler):
             return data
 
         calibration, quantity = get_calibration_and_quantity(dataid)
-        to_db = quantity == "dB"
         image = self._image
         exponent, scale = self._get_power_exponent()
         factors = self._get_calibration_factors(calibration) / np.float32(scale ** 2)
         # the factors are along the range: make them 2d, such that they are multiplied along the right axis
         factors = da.from_array(factors, chunks=(image.chunks[self._range_axis],))
         factors = factors[:, np.newaxis] if self._range_axis == 0 else factors[np.newaxis, :]
-        data = da.blockwise(_calibrate, "yx", image, "yx", factors, "yx",
-                            to_intensity=partial(digital_numbers_to_intensity, exponent=exponent), to_db=to_db,
-                            dtype=np.float32)
-        attrs = {**ds_info, "units": "dB" if to_db else "1", "platform_name": self.platform_name,
+        data = da.blockwise(calibrate_with_factors, "yx", image, "yx", factors, "yx",
+                            to_intensity=partial(digital_numbers_to_intensity, exponent=exponent),
+                            to_db=quantity == "dB", dtype=np.float32)
+        attrs = {**ds_info, "units": get_units(quantity), "platform_name": self.platform_name,
                  "orbit_direction": self.orbit_direction}
         return xr.DataArray(data, dims=("y", "x"), attrs=attrs)
 
@@ -176,15 +165,3 @@ class SARICEYEFileHandler(BaseFileHandler):
         """Set the resolution of the datasets and make only the polarization of the product available."""
         return set_resolution_and_available_polarizations(configured_datasets, self.resolution, [self.polarization])
 
-
-def _calibrate(image, factors, to_intensity, to_db):
-    """Calibrate a block of the image.
-
-    The image is the amplitude of the signal, possibly mapped with a power function, which *to_intensity* converts to
-    intensity with the pixels without data (0) set to nan.
-    """
-    data = to_intensity(image)
-    data *= factors
-    if to_db:
-        convert_to_decibels(data)
-    return data
