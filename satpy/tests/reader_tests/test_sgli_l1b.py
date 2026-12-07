@@ -8,6 +8,7 @@ import h5py
 import numpy as np
 import pytest
 
+from satpy import Scene
 from satpy.readers.sgli_l1b import HDF5SGLI
 from satpy.tests.utils import RANDOM_GEN
 
@@ -51,7 +52,7 @@ def sgli_vn_file(tmp_path_factory):
 @pytest.fixture(scope="module")
 def sgli_ir_file(tmp_path_factory):
     """Create a stub IR file."""
-    filename = tmp_path_factory.mktemp("data") / "test_ir_file.h5"
+    filename = tmp_path_factory.mktemp("data") / "GC1SG1_202609280125Q06101_1BSG_IRSNL_2014.h5"
     with h5py.File(filename, "w") as h5f:
         global_attributes = h5f.create_group("Global_attributes")
         global_attributes.attrs["Scene_start_time"] = np.array([START_TIME.strftime("%Y%m%d %H:%M:%S.%f")[:-3]],
@@ -72,14 +73,13 @@ def sgli_ir_file(tmp_path_factory):
         sw01.attrs["Bit00(LSB)-13"] = np.array([b"Digital Number\n16383 : Missing value\n16382 : Saturation value"],
                                                dtype="|S61")
 
-
-        ti01 = image_data.create_dataset("Lt_TI01", data=FULL_KM_ARRAY, chunks=(116, 157))
-        ti01.attrs["Slope"] = np.array([0.0012], dtype=np.float32)
-        ti01.attrs["Offset"] = np.array([-1.65], dtype=np.float32)
-        ti01.attrs["Mask"] = np.array([16383], dtype=np.uint16)
-        ti01.attrs["Bit00(LSB)-13"] = np.array([b"Digital Number\n16383 : Missing value\n16382 : Saturation value"],
-                                               dtype="|S61")
-        ti01.attrs["Center_wavelength"] = np.array([12000], dtype=np.float32)
+        for name, slope in (("Lt_TI01", 0.0012), ("Lt_TI02", 0.0011)):
+            band = image_data.create_dataset(name, data=FULL_KM_ARRAY[:1854], chunks=(116, 157))
+            band.attrs["Slope"] = np.array([slope], dtype=np.float32)
+            band.attrs["Offset"] = np.array([-1.65], dtype=np.float32)
+            band.attrs["Mask"] = np.array([16383], dtype=np.uint16)
+            band.attrs["Bit00(LSB)-13"] = sw01.attrs["Bit00(LSB)-13"]
+            band.attrs["Center_wavelength"] = np.array([12000], dtype=np.float32)
 
         add_downsampled_geometry_data(h5f)
 
@@ -291,18 +291,19 @@ def test_get_sw_dataset_reflectances(sgli_ir_file):
     assert res.dtype == np.float32
 
 def test_get_ti_dataset_radiance(sgli_ir_file):
-    """Test getting thermal IR radiances."""
-    handler = HDF5SGLI(sgli_ir_file, {"resolution": "L"}, {})
-    did = dict(name="TI1", resolution=1000, polarization=None, calibration="radiance")
-    res = handler.get_dataset(did, {"file_key": "Image_data/Lt_TI01", "units": "",
-                                    "standard_name": ""})
-    assert np.allclose(res[0, :], FULL_KM_ARRAY[0, :] * np.float32(0.0012) - 1.65)
-    assert res.dtype == np.float32
+    """Load both thermal radiances by their public dataset names."""
+    scene = Scene(reader="sgli_l1b", filenames=[str(sgli_ir_file)])
+    scene.load(["T1", "T2"], resolution=1000, calibration="radiance")
+    for name, slope in (("T1", 0.0012), ("T2", 0.0011)):
+        res = scene[name]
+        np.testing.assert_allclose(res[0, :], FULL_KM_ARRAY[0, :] * np.float32(slope) - np.float32(1.65))
+        assert res.dtype == np.float32
+
 
 def test_get_ti_dataset_bt(sgli_ir_file):
     """Test getting brightness temperatures for IR channels."""
     handler = HDF5SGLI(sgli_ir_file, {"resolution": "L"}, {})
-    did = dict(name="TI1", resolution=1000, polarization=None, calibration="brightness_temperature")
+    did = dict(name="T1", resolution=1000, polarization=None, calibration="brightness_temperature")
     with pytest.raises(NotImplementedError):
         _ = handler.get_dataset(did, {"file_key": "Image_data/Lt_TI01", "units": "K",
                                     "standard_name": "toa_brightness_temperature"})

@@ -11,6 +11,8 @@ https://gportal.jaxa.jp/gpr/search?tab=1
 And the format description is here:
 https://gportal.jaxa.jp/gpr/assets/mng_upload/GCOM-C/SGLI_Level1_Product_Format_Description_en.pdf
 
+Use dataset names ``T1`` and ``T2`` for the 10.8 and 12.0 µm thermal infrared radiances.
+
 """
 
 import datetime as dt
@@ -85,7 +87,7 @@ class HDF5SGLI(BaseFileHandler):
         with xr.set_options(keep_attrs=True):
             if key["name"].startswith(("VN", "SW", "P")):
                 dataset = self.get_visible_dataset(key, dataset)
-            elif key["name"].startswith("TI"):
+            elif key["name"].startswith("T"):
                 dataset = self.get_ir_dataset(key, dataset)
             elif key["name"].startswith(("longitude", "latitude")):
                 dataset = self.get_lon_lats(key)
