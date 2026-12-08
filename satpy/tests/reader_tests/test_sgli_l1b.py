@@ -10,7 +10,6 @@ import pytest
 
 from satpy import Scene
 from satpy.readers.sgli_l1b import HDF5SGLI
-from satpy.scene import Scene
 from satpy.tests.utils import RANDOM_GEN
 
 START_TIME = dt.datetime.now()
