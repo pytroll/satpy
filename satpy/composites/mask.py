@@ -212,22 +212,18 @@ def _get_flag_value(mask, val):
 class LongitudeMaskingCompositor(SingleBandCompositor):
     """Masks areas outside defined longitudes."""
 
-    def __init__(self, name, lon_min=None, lon_max=None, **kwargs):  # noqa: D417
+    def __init__(self, name: str, lon_min: float = -180.0, lon_max: float = 180.0, **kwargs):  # noqa: D417
         """Collect custom configuration values.
 
         Args:
-            lon_min (float): lower longitude limit
-            lon_max (float): upper longitude limit
+            lon_min: lower longitude limit
+            lon_max: upper longitude limit
         """
+        if lon_min == -180.0 and lon_max == 180.0:
+            raise ValueError("Masking conditions not defined. "
+                             "At least lon_min or lon_max has to be specified.")
         self.lon_min = lon_min
         self.lon_max = lon_max
-        if self.lon_min is None and self.lon_max is None:
-            raise ValueError("Masking conditions not defined. \
-                At least lon_min or lon_max has to be specified.")
-        if not self.lon_min:
-            self.lon_min = -180.
-        if not self.lon_max:
-            self.lon_max = 180.
         super().__init__(name, **kwargs)
 
     def __call__(self, projectables, nonprojectables=None, **info):
