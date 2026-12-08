@@ -30,6 +30,11 @@ accordingly (e.g., ``seviri.yaml`` or ``viirs.yaml``). See the
 `satpy repository <https://github.com/pytroll/satpy/tree/main/satpy/etc/composites>`_
 for more examples.
 
+For AMI use ``hybrid_green``, ``hybrid_green_raw`` or ``hybrid_green_nocorr``
+in place of ``green``, ``green_raw`` or ``green_nocorr``. For LI use
+``acc_flash_area`` in place of ``flash_area``. The replacement recipes
+use the same inputs and processing.
+
 GenericCompositor
 -----------------
 

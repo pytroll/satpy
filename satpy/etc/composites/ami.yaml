@@ -1,37 +1,6 @@
 sensor_name: visir/ami
 
 composites:
-  green_raw:
-    deprecation_warning: "'green_raw' is a deprecated composite. Use the equivalent 'hybrid_green_raw' instead."
-    compositor: !!python/name:satpy.composites.spectral.HybridGreen
-    prerequisites:
-      - name: VI005
-        modifiers: [sunz_corrected]
-      - name: VI008
-        modifiers: [sunz_corrected]
-    standard_name: toa_bidirectional_reflectance
-    fraction: 0.15
-
-  green:
-    deprecation_warning: "'green' is a deprecated composite. Use the equivalent 'hybrid_green' instead."
-    compositor: !!python/name:satpy.composites.spectral.HybridGreen
-    prerequisites:
-      - name: VI005
-        modifiers: [sunz_corrected, rayleigh_corrected]
-      - name: VI008
-        modifiers: [sunz_corrected]
-    standard_name: toa_bidirectional_reflectance
-    fraction: 0.15
-
-  green_nocorr:
-    deprecation_warning: "'green_nocorr' is a deprecated composite. Use the equivalent 'hybrid_green_nocorr' instead."
-    compositor: !!python/name:satpy.composites.spectral.HybridGreen
-    prerequisites:
-      - name: VI005
-      - name: VI008
-    standard_name: toa_reflectance
-    fraction: 0.15
-
   hybrid_green_raw:
     compositor: !!python/name:satpy.composites.spectral.HybridGreen
     prerequisites:
