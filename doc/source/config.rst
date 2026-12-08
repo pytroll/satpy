@@ -235,6 +235,7 @@ or explicitly set ``correction_limit: 88.0`` and ``max_sza: 95`` in a local defi
     satpy.config.set(use_legacy_sunz_correction=False)
 
 The ``use_legacy_sunz_correction`` configuration key will be removed in Satpy v1.1.
+
 .. >8 v1.1
 
 .. _data_dir_setting:
