@@ -319,6 +319,17 @@ composites:
       modifiers: [sunz_corrected_iband]
     standard_name: natural_color
 
+  natural_enh:
+    compositor: !!python/name:satpy.composites.spectral.NaturalEnh
+    prerequisites:
+    - name: M10
+      modifiers: [sunz_corrected]
+    - name: M07
+      modifiers: [sunz_corrected]
+    - name: M05
+      modifiers: [sunz_corrected]
+    standard_name: natural_enh
+
   natural_color_surf:
     compositor: !!python/name:satpy.composites.core.RGBCompositor
     prerequisites:
