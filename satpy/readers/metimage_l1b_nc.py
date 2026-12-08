@@ -65,6 +65,18 @@ class METimageL1BNCFileHandler(METimageNCBaseFileHandler):
 
         """
         calibration_name = dataset_info["calibration"]
+        # 8< v1.0
+        import warnings
+        if calibration_name == "reflectance":
+            warnings.warn(
+                "The 'reflectance' calibration for METimage is missing Solar Zenith Angle (SZA) "
+                "normalization and is actually unnormalized reflectance. To reflect this, "
+                "'reflectance' is deprecated; please use 'unnormalized_reflectance' instead. "
+                "The underlying data remain identical.",
+                DeprecationWarning,
+                stacklevel=2)
+        # >8 v1.0
+
         if calibration_name == "brightness_temperature":
             # Extract the values of calibration coefficients for the current channel
             chan_index = dataset_info["chan_thermal_index"]
@@ -74,7 +86,16 @@ class METimageL1BNCFileHandler(METimageNCBaseFileHandler):
             # Perform the calibration
             calibrated_variable = self._calibrate_bt(variable, cw, a, b)
             calibrated_variable.attrs = variable.attrs
+        # 8< v1.0
         elif calibration_name == "reflectance":
+            # Extract the values of calibration coefficients for the current channel
+            chan_index = dataset_info["chan_solar_index"]
+            isi = self._integrated_solar_irradiance[chan_index]
+            # Perform the calibration
+            calibrated_variable = self._calibrate_refl(variable, isi)
+            calibrated_variable.attrs = variable.attrs
+        # >8 v1.0
+        elif calibration_name == "unnormalized_reflectance":
             # Extract the values of calibration coefficients for the current channel
             chan_index = dataset_info["chan_solar_index"]
             isi = self._integrated_solar_irradiance[chan_index]
