@@ -146,7 +146,8 @@ def test_scene_load_builds_swath_definition(synthetic_product):
     assert dataset.shape == (NUM_SCANLINES, NUM_GROUND_PIXELS)
 
 
-def test_vlen_string_variable_opened_eagerly(tmp_path, caplog):
+
+def test_vlen_string_variable_opened_eagerly(tmp_path):
     """VLEN string variables must open eagerly to avoid backend crashes.
 
     Dask-backed lazy access to HDF5 VLEN string datasets has been
@@ -154,11 +155,7 @@ def test_vlen_string_variable_opened_eagerly(tmp_path, caplog):
     eager (unchunked) loading for VLEN variables; this test pins that
     behaviour with a real file containing a VLEN dataset.
     """
-    import logging
-
     import h5py
-
-    import satpy.readers.uvns as uvns
 
     path = tmp_path / "S4UVN_vlen.nc"
 
@@ -174,69 +171,21 @@ def test_vlen_string_variable_opened_eagerly(tmp_path, caplog):
         ds[1] = "UVN"
         ds.dims[0].attach_scale(f["y"])
 
-    with h5py.File(path, "r") as f:
-        raw_dtype = f["product_name"].dtype
-    string_info = h5py.check_string_dtype(raw_dtype)
-
-    # Force DEBUG during construction so the detection log cannot be
-    # suppressed by level configuration.
-    with caplog.at_level(logging.DEBUG, logger="satpy.readers.uvns"):
-        handler = UVNSFileHandler(
-            str(path),
-            {
-                "start_time": datetime(2026, 1, 1, 12, 0),
-                "end_time": datetime(2026, 1, 1, 12, 15),
-            },
-            {"file_type": "sentinel4_uvns", "sensor": "uvns"},
-        )
-
-    record = handler._records["product_name"]
-    collect_flag = handler.file_content.get("product_name/is_vlen_string")
-    construction_logs = [r.getMessage() for r in caplog.records]
-    detect_seen = any(
-        "VLEN detection for product_name" in m for m in construction_logs
+    handler = UVNSFileHandler(
+        str(path),
+        {
+            "start_time": datetime(2026, 1, 1, 12, 0),
+            "end_time": datetime(2026, 1, 1, 12, 15),
+        },
+        {"file_type": "sentinel4_uvns", "sensor": "uvns"},
     )
 
-    # Was the value already cached before our access? A cache hit would
-    # bypass _get_item entirely (no logs, no guard).
-    cache = getattr(handler, "cached_variables", None)
-    if cache is None:
-        cache = getattr(handler, "cached_file_content", {})
-    cached_before = "product_name" in cache
-    # Bytecode, not source: what the interpreter will actually execute.
-    def _bytecode_consts(method):
-        return [
-            c
-            for c in getattr(uvns.UVNSFileHandler, method).__code__.co_consts
-            if isinstance(c, str)
-        ]
+    record = handler._records["product_name"]
+    assert record.is_vlen_string is True
 
-    bc_getvar = _bytecode_consts("_get_variable")
-    bc_rules = _bytecode_consts("_apply_vlen_rules")
-    bc_collect = _bytecode_consts("_collect_variable_info")
-
-    with caplog.at_level(logging.DEBUG, logger="satpy.readers.uvns"):
-        uvns.logger.warning("PROBE-before-access")
-        vlen = handler["product_name"]
-        uvns.logger.warning("PROBE-after-access")
-
-    all_logs = [r.getMessage() for r in caplog.records]
-    probe_seen = any("PROBE-before-access" in m for m in all_logs)
+    vlen = handler["product_name"]
 
     # eager == no dask chunks (the segfault guard)
     assert getattr(vlen, "chunks", None) is None, (
-        f"type={type(vlen)!r} "
-        f"chunks={getattr(vlen, 'chunks', None)!r} "
-        f"is_vlen={record.is_vlen_string!r} "
-        f"string_info={string_info!r} "
-        f"collect_flag={collect_flag!r} "
-        f"detect_seen={detect_seen!r} "
-        f"cached_before={cached_before!r} "
-        f"probe_seen={probe_seen!r} "
-        f"bc_guard={any('forcing eager load' in c for c in bc_getvar)!r} "
-        f"bc_rule={any('Opening VLEN string' in c for c in bc_rules)!r} "
-        f"bc_detect={any('VLEN detection for' in c for c in bc_collect)!r} "
-        f"root_level={logging.getLogger().level!r} "
-        f"disabled={logging.root.manager.disable!r} "
-        f"logs={all_logs!r}"
+        f"type={type(vlen)!r} chunks={getattr(vlen, 'chunks', None)!r}"
     )
