@@ -2,12 +2,13 @@
 
 import datetime
 import os
-from unittest import mock
 
 import numpy as np
+import pytest
 
+from satpy._config import config_search_paths
 from satpy.tests.reader_tests.test_netcdf_utils import FakeNetCDF4FileHandler
-from satpy.tests.utils import convert_file_content_to_data_array
+from satpy.tests.utils import convert_file_content_to_data_array, patch_base_classes
 
 DEFAULT_FILE_DTYPE = np.float32
 DEFAULT_FILE_SHAPE = (120,)
@@ -149,24 +150,22 @@ class TestNUCAPSReader:
 
     yaml_file = "nucaps.yaml"
 
-    def setup_method(self):
+    @pytest.fixture(autouse=True)
+    def _fake_handler(self):
         """Wrap NetCDF4 file handler with our own fake handler."""
-        from satpy._config import config_search_paths
         from satpy.readers.nucaps import NUCAPSFileHandler
-        self.reader_configs = config_search_paths(os.path.join("readers", self.yaml_file))
-        # http://stackoverflow.com/questions/12219967/how-to-mock-a-base-class-with-python-mock-library
-        self.p = mock.patch.object(NUCAPSFileHandler, "__bases__", (FakeNetCDF4FileHandler2,))
-        self.fake_handler = self.p.start()
-        self.p.is_local = True
+        with patch_base_classes(NUCAPSFileHandler, FakeNetCDF4FileHandler2):
+            yield
 
-    def teardown_method(self):
-        """Stop wrapping the NetCDF4 file handler."""
-        self.p.stop()
+    @pytest.fixture
+    def reader_configs(self):
+        """Get the configuration files of the reader."""
+        return config_search_paths(os.path.join("readers", self.yaml_file))
 
-    def test_init(self):
+    def test_init(self, reader_configs):
         """Test basic init with no extra parameters."""
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "NUCAPS-EDR_v1r0_npp_s201603011158009_e201603011158307_c201603011222270.nc",
         ])
@@ -175,10 +174,10 @@ class TestNUCAPSReader:
         # make sure we have some files
         assert r.file_handlers
 
-    def test_init_with_kwargs(self):
+    def test_init_with_kwargs(self, reader_configs):
         """Test basic init with extra parameters."""
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs, mask_surface=False)
+        r = load_reader(reader_configs, mask_surface=False)
         loadables = r.select_files_from_pathnames([
             "NUCAPS-EDR_v1r0_npp_s201603011158009_e201603011158307_c201603011222270.nc",
         ])
@@ -187,10 +186,10 @@ class TestNUCAPSReader:
         # make sure we have some files
         assert r.file_handlers
 
-    def test_load_nonpressure_based(self):
+    def test_load_nonpressure_based(self, reader_configs):
         """Test loading all channels that aren't based on pressure."""
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "NUCAPS-EDR_v1r0_npp_s201603011158009_e201603011158307_c201603011222270.nc",
         ])
@@ -211,10 +210,10 @@ class TestNUCAPSReader:
             assert isinstance(v.attrs["start_time"], datetime.datetime)
             assert isinstance(v.attrs["end_time"], datetime.datetime)
 
-    def test_load_pressure_based(self):
+    def test_load_pressure_based(self, reader_configs):
         """Test loading all channels based on pressure."""
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "NUCAPS-EDR_v1r0_npp_s201603011158009_e201603011158307_c201603011222270.nc",
         ])
@@ -246,10 +245,10 @@ class TestNUCAPSReader:
             if np.issubdtype(v.dtype, np.floating):
                 assert "_FillValue" not in v.attrs
 
-    def test_load_multiple_files_pressure(self):
+    def test_load_multiple_files_pressure(self, reader_configs):
         """Test loading Temperature from multiple input files."""
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "NUCAPS-EDR_v1r0_npp_s201603011158009_e201603011158307_c201603011222270.nc",
             "NUCAPS-EDR_v1r0_npp_s201603011159009_e201603011159307_c201603011222270.nc",
@@ -260,10 +259,10 @@ class TestNUCAPSReader:
         for v in datasets.values():
             assert v.ndim == 1
 
-    def test_load_individual_pressure_levels_true(self):
+    def test_load_individual_pressure_levels_true(self, reader_configs):
         """Test loading Temperature with individual pressure datasets."""
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "NUCAPS-EDR_v1r0_npp_s201603011158009_e201603011158307_c201603011222270.nc",
         ])
@@ -273,10 +272,10 @@ class TestNUCAPSReader:
         for v in datasets.values():
             assert v.ndim == 1
 
-    def test_load_individual_pressure_levels_min_max(self):
+    def test_load_individual_pressure_levels_min_max(self, reader_configs):
         """Test loading individual Temperature with min/max level specified."""
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "NUCAPS-EDR_v1r0_npp_s201603011158009_e201603011158307_c201603011222270.nc",
         ])
@@ -286,10 +285,10 @@ class TestNUCAPSReader:
         for v in datasets.values():
             assert v.ndim == 1
 
-    def test_load_individual_pressure_levels_single(self):
+    def test_load_individual_pressure_levels_single(self, reader_configs):
         """Test loading individual Temperature with specific levels."""
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "NUCAPS-EDR_v1r0_npp_s201603011158009_e201603011158307_c201603011222270.nc",
         ])
@@ -299,10 +298,10 @@ class TestNUCAPSReader:
         for v in datasets.values():
             assert v.ndim == 1
 
-    def test_load_pressure_levels_true(self):
+    def test_load_pressure_levels_true(self, reader_configs):
         """Test loading Temperature with all pressure levels."""
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "NUCAPS-EDR_v1r0_npp_s201603011158009_e201603011158307_c201603011222270.nc",
         ])
@@ -313,10 +312,10 @@ class TestNUCAPSReader:
             assert v.ndim == 2
             assert v.shape == DEFAULT_PRES_FILE_SHAPE
 
-    def test_load_pressure_levels_min_max(self):
+    def test_load_pressure_levels_min_max(self, reader_configs):
         """Test loading Temperature with min/max level specified."""
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "NUCAPS-EDR_v1r0_npp_s201603011158009_e201603011158307_c201603011222270.nc",
         ])
@@ -327,10 +326,10 @@ class TestNUCAPSReader:
             assert v.ndim == 2
             assert v.shape == (DEFAULT_PRES_FILE_SHAPE[0], 6)
 
-    def test_load_pressure_levels_single(self):
+    def test_load_pressure_levels_single(self, reader_configs):
         """Test loading a specific Temperature level."""
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "NUCAPS-EDR_v1r0_npp_s201603011158009_e201603011158307_c201603011222270.nc",
         ])
@@ -341,10 +340,10 @@ class TestNUCAPSReader:
             assert v.ndim == 2
             assert v.shape == (DEFAULT_PRES_FILE_SHAPE[0], 1)
 
-    def test_load_pressure_levels_single_and_pressure_levels(self):
+    def test_load_pressure_levels_single_and_pressure_levels(self, reader_configs):
         """Test loading a specific Temperature level and pressure levels."""
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "NUCAPS-EDR_v1r0_npp_s201603011158009_e201603011158307_c201603011222270.nc",
         ])
@@ -363,24 +362,22 @@ class TestNUCAPSScienceEDRReader:
 
     yaml_file = "nucaps.yaml"
 
-    def setup_method(self):
+    @pytest.fixture(autouse=True)
+    def _fake_handler(self):
         """Wrap NetCDF4 file handler with our own fake handler."""
-        from satpy._config import config_search_paths
         from satpy.readers.nucaps import NUCAPSFileHandler
-        self.reader_configs = config_search_paths(os.path.join("readers", self.yaml_file))
-        # http://stackoverflow.com/questions/12219967/how-to-mock-a-base-class-with-python-mock-library
-        self.p = mock.patch.object(NUCAPSFileHandler, "__bases__", (FakeNetCDF4FileHandler2,))
-        self.fake_handler = self.p.start()
-        self.p.is_local = True
+        with patch_base_classes(NUCAPSFileHandler, FakeNetCDF4FileHandler2):
+            yield
 
-    def teardown_method(self):
-        """Stop wrapping the NetCDF4 file handler."""
-        self.p.stop()
+    @pytest.fixture
+    def reader_configs(self):
+        """Get the configuration files of the reader."""
+        return config_search_paths(os.path.join("readers", self.yaml_file))
 
-    def test_init(self):
+    def test_init(self, reader_configs):
         """Test basic init with no extra parameters."""
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "NUCAPS-sciEDR_am_npp_s20190703223319_e20190703223349_STC_fsr.nc",
         ])
@@ -389,10 +386,10 @@ class TestNUCAPSScienceEDRReader:
         # make sure we have some files
         assert r.file_handlers
 
-    def test_load_nonpressure_based(self):
+    def test_load_nonpressure_based(self, reader_configs):
         """Test loading all channels that aren't based on pressure."""
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "NUCAPS-sciEDR_am_npp_s20190703223319_e20190703223349_STC_fsr.nc",
         ])
@@ -410,10 +407,10 @@ class TestNUCAPSScienceEDRReader:
             assert isinstance(v.attrs["start_time"], datetime.datetime)
             assert isinstance(v.attrs["end_time"], datetime.datetime)
 
-    def test_load_pressure_based(self):
+    def test_load_pressure_based(self, reader_configs):
         """Test loading all channels based on pressure."""
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "NUCAPS-sciEDR_am_npp_s20190703223319_e20190703223349_STC_fsr.nc",
         ])
@@ -440,10 +437,10 @@ class TestNUCAPSScienceEDRReader:
             # self.assertNotEqual(v.info['resolution'], 0)
             assert v.ndim == 2
 
-    def test_load_individual_pressure_levels_true(self):
+    def test_load_individual_pressure_levels_true(self, reader_configs):
         """Test loading Temperature with individual pressure datasets."""
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "NUCAPS-sciEDR_am_npp_s20190703223319_e20190703223349_STC_fsr.nc",
         ])
@@ -453,10 +450,10 @@ class TestNUCAPSScienceEDRReader:
         for v in datasets.values():
             assert v.ndim == 1
 
-    def test_load_individual_pressure_levels_min_max(self):
+    def test_load_individual_pressure_levels_min_max(self, reader_configs):
         """Test loading individual Temperature with min/max level specified."""
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "NUCAPS-sciEDR_am_npp_s20190703223319_e20190703223349_STC_fsr.nc",
         ])
@@ -466,10 +463,10 @@ class TestNUCAPSScienceEDRReader:
         for v in datasets.values():
             assert v.ndim == 1
 
-    def test_load_individual_pressure_levels_single(self):
+    def test_load_individual_pressure_levels_single(self, reader_configs):
         """Test loading individual Temperature with specific levels."""
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "NUCAPS-sciEDR_am_npp_s20190703223319_e20190703223349_STC_fsr.nc",
         ])
@@ -479,10 +476,10 @@ class TestNUCAPSScienceEDRReader:
         for v in datasets.values():
             assert v.ndim == 1
 
-    def test_load_pressure_levels_true(self):
+    def test_load_pressure_levels_true(self, reader_configs):
         """Test loading Temperature with all pressure levels."""
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "NUCAPS-sciEDR_am_npp_s20190703223319_e20190703223349_STC_fsr.nc",
         ])
@@ -493,10 +490,10 @@ class TestNUCAPSScienceEDRReader:
             assert v.ndim == 2
             assert v.shape == DEFAULT_PRES_FILE_SHAPE
 
-    def test_load_pressure_levels_min_max(self):
+    def test_load_pressure_levels_min_max(self, reader_configs):
         """Test loading Temperature with min/max level specified."""
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "NUCAPS-sciEDR_am_npp_s20190703223319_e20190703223349_STC_fsr.nc",
         ])
@@ -507,10 +504,10 @@ class TestNUCAPSScienceEDRReader:
             assert v.ndim == 2
             assert v.shape == (DEFAULT_PRES_FILE_SHAPE[0], 6)
 
-    def test_load_pressure_levels_single(self):
+    def test_load_pressure_levels_single(self, reader_configs):
         """Test loading a specific Temperature level."""
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "NUCAPS-sciEDR_am_npp_s20190703223319_e20190703223349_STC_fsr.nc",
         ])
@@ -521,10 +518,10 @@ class TestNUCAPSScienceEDRReader:
             assert v.ndim == 2
             assert v.shape == (DEFAULT_PRES_FILE_SHAPE[0], 1)
 
-    def test_load_pressure_levels_single_and_pressure_levels(self):
+    def test_load_pressure_levels_single_and_pressure_levels(self, reader_configs):
         """Test loading a specific Temperature level and pressure levels."""
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "NUCAPS-sciEDR_am_npp_s20190703223319_e20190703223349_STC_fsr.nc",
         ])

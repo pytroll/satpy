@@ -429,14 +429,14 @@ class TestAHIHSDFileHandler:
 class TestAHICalibration:
     """Test case for various AHI calibration types."""
 
-    @mock.patch("satpy.readers.ahi_hsd.AHIHSDFileHandler.__init__",
-                return_value=None)
-    def setup_method(self, *mocks):
+    @pytest.fixture(autouse=True)
+    def _setup_file_handler(self):
         """Create fake data for testing."""
         self.def_cali = [-0.0037, 15.20]
         self.upd_cali = [-0.0074, 30.40]
         self.bad_cali = [0.0, 0.0]
-        fh = AHIHSDFileHandler(filetype_info={"file_type": "hsd_b01"})
+        with mock.patch("satpy.readers.ahi_hsd.AHIHSDFileHandler.__init__", return_value=None):
+            fh = AHIHSDFileHandler(filetype_info={"file_type": "hsd_b01"})
         fh.calib_mode = "NOMINAL"
         fh.user_calibration = None
         fh.is_zipped = False
@@ -460,9 +460,8 @@ class TestAHICalibration:
                                          [2000, 5000]], dtype=np.uint16))
         self.fh = fh
 
-    def test_default_calibrate(self, *mocks):
+    def test_default_calibrate(self):
         """Test default in-file calibration modes."""
-        self.setup_method()
         # Counts
         assert self.fh.calibrate(data=123, calibration="counts") == 123
 

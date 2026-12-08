@@ -318,20 +318,23 @@ class TestHRITMSGPrologueFileHandler:
 class TestHRITMSGEpilogueFileHandler:
     """Test the HRIT epilogue file handler."""
 
-    @mock.patch("satpy.readers.seviri_l1b_hrit.HRITMSGEpilogueFileHandler.read_epilogue")
-    @mock.patch("satpy.readers.core.hrit.HRITFileHandler.__init__", autospec=True)
-    def setup_method(self, method, init, *mocks):
+    @pytest.fixture(autouse=True)
+    def _setup_file_handler(self):
         """Set up the test case."""
 
         def init_patched(self, *args, **kwargs):
             self.mda = {}
 
-        init.side_effect = init_patched
+        with (
+            mock.patch("satpy.readers.seviri_l1b_hrit.HRITMSGEpilogueFileHandler.read_epilogue"),
+            mock.patch("satpy.readers.core.hrit.HRITFileHandler.__init__", autospec=True) as init,
+        ):
+            init.side_effect = init_patched
 
-        self.reader = HRITMSGEpilogueFileHandler(filename="dummy_epilogue_filename",
-                                                 filename_info={"service": ""},
-                                                 filetype_info=None,
-                                                 calib_mode="nominal")
+            self.reader = HRITMSGEpilogueFileHandler(filename="dummy_epilogue_filename",
+                                                     filename_info={"service": ""},
+                                                     filetype_info=None,
+                                                     calib_mode="nominal")
 
     @mock.patch("satpy.readers.seviri_l1b_hrit.HRITMSGEpilogueFileHandler.read_epilogue")
     @mock.patch("satpy.readers.core.hrit.HRITFileHandler.__init__", autospec=True)

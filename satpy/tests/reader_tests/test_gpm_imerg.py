@@ -3,14 +3,16 @@
 
 import datetime as dt
 import os
-from unittest import mock
 
 import dask.array as da
 import h5py
 import numpy as np
+import pytest
 import xarray as xr
 
+from satpy._config import config_search_paths
 from satpy.tests.reader_tests.test_hdf5_utils import FakeHDF5FileHandler
+from satpy.tests.utils import patch_base_classes
 
 DEFAULT_FILE_SHAPE = (3600, 1800)
 DEFAULT_LAT_DATA = np.linspace(-89.95, 89.95,
@@ -72,21 +74,19 @@ class TestHdf5IMERG:
 
     yaml_file = "gpm_imerg.yaml"
 
-    def setup_method(self):
+    @pytest.fixture(autouse=True)
+    def _fake_handler(self):
         """Wrap HDF5 file handler with our own fake handler."""
-        from satpy._config import config_search_paths
         from satpy.readers.gpm_imerg import Hdf5IMERG
-        self.reader_configs = config_search_paths(os.path.join("readers", self.yaml_file))
-        # http://stackoverflow.com/questions/12219967/how-to-mock-a-base-class-with-python-mock-library
-        self.p = mock.patch.object(Hdf5IMERG, "__bases__", (FakeHDF5FileHandler2,))
-        self.fake_handler = self.p.start()
-        self.p.is_local = True
+        with patch_base_classes(Hdf5IMERG, FakeHDF5FileHandler2):
+            yield
 
-    def teardown_method(self):
-        """Stop wrapping the HDF5 file handler."""
-        self.p.stop()
+    @pytest.fixture
+    def reader_configs(self):
+        """Get the configuration files of the reader."""
+        return config_search_paths(os.path.join("readers", self.yaml_file))
 
-    def test_load_data(self):
+    def test_load_data(self, reader_configs):
         """Test loading data."""
         from pyproj import CRS
 
@@ -102,7 +102,7 @@ class TestHdf5IMERG:
                  "no_defs": None,
                  "type": "crs"}
 
-        reader = load_reader(self.reader_configs)
+        reader = load_reader(reader_configs)
         files = reader.select_files_from_pathnames(filenames)
         assert 1 == len(files)
         reader.create_filehandlers(files)
