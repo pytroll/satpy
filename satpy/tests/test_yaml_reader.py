@@ -4,6 +4,7 @@
 import datetime as dt
 import os
 import random
+import sys
 from tempfile import mkdtemp
 from unittest.mock import MagicMock, call, patch
 
@@ -257,6 +258,39 @@ class TestFileFileYAMLReaderMultiplePatterns:
         cloned_reader = deserialize(*serialize(reader))
         assert reader.file_handlers.keys() == cloned_reader.file_handlers.keys()
         assert reader.all_ids == cloned_reader.all_ids
+
+
+@pytest.fixture
+def many_files_reader():
+    """Create a reader with a file pattern that can match any number of files."""
+    config = {"reader": {"name": "fake",
+                         "sensors": ["canon"]},
+              "file_types": {"ftype1": {"file_reader": DummyReader,
+                                        "file_patterns": ["a{segment:05d}.bla"]}},
+              "datasets": {"ch1": {"name": "ch01",
+                                   "wavelength": [0.5, 0.6, 0.7],
+                                   "file_type": "ftype1"},
+                           "ch2": {"name": "ch02",
+                                   "wavelength": [0.7, 0.75, 0.8],
+                                   "file_type": "ftype2"}}}
+    return yr.FileYAMLReader(config)
+
+
+def test_create_filehandlers_for_more_files_than_recursion_limit(many_files_reader):
+    """Test creating more file handlers than the interpreter's recursion limit.
+
+    The ``available_datasets`` methods of the file handlers used to be chained
+    as nested generators, adding stack frames for every file handler until a
+    ``RecursionError`` was raised. See https://github.com/pytroll/satpy/issues/3297.
+    """
+    n_files = sys.getrecursionlimit() + 100
+    filenames = [f"a{segment:05d}.bla" for segment in range(n_files)]
+
+    created_fhs = many_files_reader.create_filehandlers(filenames)
+
+    assert len(created_fhs["ftype1"]) == n_files
+    assert set(many_files_reader.available_dataset_names) == {"ch01"}
+    assert many_files_reader.all_dataset_names == {"ch01", "ch02"}
 
 
 class TestFileYAMLReaderWithCustomIDKey:
