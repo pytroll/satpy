@@ -43,16 +43,16 @@ class METimageL1BNCFileHandler(METimageNCBaseFileHandler):
         super().__init__(filename, filename_info, filetype_info, **kwargs)
 
         # Read the variables which are required for the calibration
-        self._bt_conversion_a = self["data/calibration_data/bt_conversion_a"].values
-        self._bt_conversion_b = self["data/calibration_data/bt_conversion_b"].values
-        self._channel_cw_thermal = self["data/calibration_data/channel_cw_thermal"].values
+        self._bt_conversion_a = np.float32(self["data/calibration_data/bt_conversion_a"])
+        self._bt_conversion_b = np.float32(self["data/calibration_data/bt_conversion_b"])
+        self._channel_cw_thermal = np.float32(self["data/calibration_data/channel_cw_thermal"])
         self._earth_sun_distance = np.float32(self["status/satellite/earth_sun_distance_ratio"])
         # Operational products name this variable in lowercase; pre-launch test
         # data (2021-era "_T_" dissemination granules) used a leading capital B.
         try:
-            self._integrated_solar_irradiance = self["data/calibration_data/band_averaged_solar_irradiance"].values
+            self._integrated_solar_irradiance = np.float32(self["data/calibration_data/band_averaged_solar_irradiance"])
         except KeyError:
-            self._integrated_solar_irradiance = self["data/calibration_data/Band_averaged_solar_irradiance"].values
+            self._integrated_solar_irradiance = np.float32(self["data/calibration_data/Band_averaged_solar_irradiance"])
 
     def _perform_calibration(self, variable: xr.DataArray, dataset_info: dict) -> xr.DataArray:
         """Perform the calibration.
