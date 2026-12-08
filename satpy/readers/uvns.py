@@ -794,6 +794,93 @@ class UVNSFileHandler(NetCDF4FileHandler):
             key_name,
         )
 
+    def _get_item(self, key, always_cache):
+        """Read an item, applying UVNS-specific fallbacks.
+
+        The standard opener handles normal variables. Two UVNS-specific
+        cases are handled here, in one place:
+
+        1. Variables the xarray/h5netcdf stack cannot read (compound
+           dtype_view mismatches, malformed time/dimension metadata)
+           fall back to a direct netCDF4 read.
+        2. VLEN string variables are loaded eagerly — lazy dask access
+           to HDF5 VLEN datasets can crash the h5py/h5netcdf stack.
+        """
+        try:
+            val = super()._get_item(key, always_cache)
+        except Exception:
+            logger.warning(
+                "Standard read failed for %s; trying netCDF4 fallback",
+                key,
+                exc_info=True,
+            )
+            val = self._read_via_netcdf4(key)
+            self.cached_variables[key] = val
+            return val
+
+        record = self._uvns_record(key)
+        if (
+            record is not None
+            and record.is_vlen_string
+            and isinstance(val, xr.DataArray)
+            and val.chunks is not None
+        ):
+            logger.warning("Opening VLEN string variable eagerly: %s", key)
+            val = val.load()
+            self.cached_variables[key] = val
+
+        return val
+
+    def _uvns_record(self, key):
+        """Return the variable record for *key*, if discovery has run."""
+        records = getattr(self, "_records", None)
+        if not records:
+            return None
+        return records.get(DatasetNameRegistry.normalise_path(key))
+
+    def _read_via_netcdf4(self, key):
+        """Read a variable directly with netCDF4.
+
+        Fallback for variables the xarray/h5netcdf stack cannot read.
+        This is the repurposed implementation of the former
+        ``read_compound_via_netcdf4`` and works for any variable, not
+        only compounds.
+        """
+        parts = key.split("/")
+        group = "/".join(parts[:-1]) or None
+        name = parts[-1]
+
+        ds = netCDF4.Dataset(self.filename)
+        try:
+            grp = ds if group is None else ds[group]
+            var = grp.variables[name]
+            data = var[...]
+
+            attrs = {}
+            for attr_name in var.ncattrs():
+                try:
+                    attrs[attr_name] = var.getncattr(attr_name)
+                except Exception:
+                    logger.warning(
+                        "Skipping unreadable attribute %r on %r",
+                        attr_name,
+                        key,
+                    )
+
+            logger.warning(
+                "Loaded variable via netCDF4 fallback: %s (dtype=%s)",
+                key,
+                data.dtype,
+            )
+            return xr.DataArray(
+                data=data,
+                dims=var.dimensions,
+                attrs=attrs,
+                name=name,
+            )
+        finally:
+            ds.close()
+
     def _get_variable(self, key, val):
         """Get a variable from the file."""
         if key in self.cached_file_content:

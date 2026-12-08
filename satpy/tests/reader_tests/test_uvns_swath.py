@@ -198,9 +198,11 @@ def test_vlen_string_variable_opened_eagerly(tmp_path, caplog):
     )
 
     # Was the value already cached before our access? A cache hit would
-    # bypass _get_variable entirely (no logs, no guard).
-    cached_before = "product_name" in handler.cached_file_content
-
+    # bypass _get_item entirely (no logs, no guard).
+    cache = getattr(handler, "cached_variables", None)
+    if cache is None:
+        cache = getattr(handler, "cached_file_content", {})
+    cached_before = "product_name" in cache
     # Bytecode, not source: what the interpreter will actually execute.
     def _bytecode_consts(method):
         return [
