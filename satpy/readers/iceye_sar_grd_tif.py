@@ -20,6 +20,9 @@ resampling.
 The files can be read from an archive or from a remote location through fsspec, but reading is then not done in
 parallel.
 
+The calibrated data is always provided as power ratios (units "1" for the ``natural`` quantity), never as
+amplitudes, and the ``dB`` quantity is ten times the base 10 logarithm of these.
+
 Format description:
 ICEYE Product Documentation, Data Products and Product Metadata
 https://sar.iceye.com/latest/productspecification/dataproducts/

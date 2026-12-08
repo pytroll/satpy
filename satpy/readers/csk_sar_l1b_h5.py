@@ -13,6 +13,9 @@ The image is the amplitude of the signal, and sigma nought is obtained from its 
 factor of the product, and the reference slant range and reference incidence angle used by the processor for
 compensating the range spreading loss and the incidence angle. The thermal noise is not removed.
 
+The calibrated data is always provided as power ratios (units "1" for the ``natural`` quantity), never as
+amplitudes, and the ``dB`` quantity is ten times the base 10 logarithm of these.
+
 Format description:
 COSMO-SkyMed SAR Products Handbook, and COSMO-SkyMed Mission and Products Description
 https://www.asi.it/wp-content/uploads/2019/08/COSMO-SkyMed-Mission-and-Products-Description_rev3-2.pdf

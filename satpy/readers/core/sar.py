@@ -1,4 +1,11 @@
-"""Utilities shared by the SAR readers."""
+"""Utilities shared by the SAR readers.
+
+The SAR readers provide the calibrated data (sigma nought, beta nought, gamma) as power ratios, ie the ratio of the
+scattered power to the incident power per unit area, never as amplitudes. The units are thus "1" for the ``natural``
+quantity, and "dB" for the ``dB`` quantity, which is ten times the base 10 logarithm of the power ratio. The
+digital numbers of the products can be either the amplitude or the power of the signal depending on the format, and
+are converted to power before calibration.
+"""
 
 import datetime as dt
 import os
@@ -105,8 +112,8 @@ def get_calibration_and_quantity(dataid):
 def digital_numbers_to_intensity(digital_numbers, invalid_value=0, exponent=2):
     """Convert digital numbers to (uncalibrated) intensity as 32 bits floats, with the invalid pixels set to nan.
 
-    The digital numbers are raised to *exponent*: 2 when they are the amplitude of the signal, 1 when they are
-    already its power.
+    The result is always the intensity, ie the power of the signal. To that end, the digital numbers are raised to
+    *exponent*: 2 when they are the amplitude of the signal, 1 when they are already its power.
     """
     data = digital_numbers.astype(np.float32)
     data[digital_numbers == invalid_value] = np.nan
@@ -118,7 +125,7 @@ def digital_numbers_to_intensity(digital_numbers, invalid_value=0, exponent=2):
 
 
 def convert_to_decibels(data):
-    """Convert an array to decibels, in place."""
+    """Convert an array of power values to decibels (ten times the base 10 logarithm), in place."""
     with np.errstate(divide="ignore"):
         np.log10(data, out=data)
     data *= data.dtype.type(10)
@@ -143,7 +150,11 @@ def calibrate_with_factors(digital_numbers, factors, to_intensity, to_db):
 
 
 def get_units(quantity):
-    """Get the units of calibrated data for a quantity (natural or dB)."""
+    """Get the units of calibrated data for a quantity (natural or dB).
+
+    The calibrated data is a power ratio, hence "1" for the natural quantity. The dB quantity is ten times the base
+    10 logarithm of this power ratio.
+    """
     return "dB" if quantity == "dB" else "1"
 
 

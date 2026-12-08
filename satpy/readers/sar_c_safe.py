@@ -24,7 +24,9 @@ The digital numbers of the measurement files are calibrated and denoised as::
     (DN² - noise) / calibration²
 
 The calibration is interpolated linearly from the calibration vectors, and negative values after denoising are
-set to 0. No calibration constant is added, as it is already included in the calibration vectors.
+set to 0. No calibration constant is added, as it is already included in the calibration vectors. The result is thus
+always a power ratio (units "1" for the ``natural`` quantity), never an amplitude, and the ``dB`` quantity is ten times
+the base 10 logarithm of it.
 
 The denoising is done block-wise: the noise annotations provide noise vectors along the range (samples), and, for
 each burst of each subswath, the extent of a block along with noise values along the azimuth (lines). For each

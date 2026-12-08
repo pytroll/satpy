@@ -21,6 +21,9 @@ arrays, along with their ``crs``, such that the data can be saved to GeoTIFF wit
 The files can be read from an archive or from a remote location through fsspec. Note however that reading a
 compressed archive member is significantly slower than reading the extracted file.
 
+The calibrated data is always provided as power ratios (units "1" for the ``natural`` quantity), never as
+amplitudes, and the ``dB`` quantity is ten times the base 10 logarithm of these.
+
 Format description:
 RADARSAT-2 PRODUCT FORMAT DEFINITION
 RN-RP-51-2713

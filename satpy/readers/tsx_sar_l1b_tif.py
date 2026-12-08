@@ -23,6 +23,9 @@ The files can be read from an archive or from a remote location through fsspec. 
 compressed archive member, as in the ``.tar.gz`` archives these products are usually delivered in, is very slow
 compared to reading the extracted file.
 
+The calibrated data is always provided as power ratios (units "1" for the ``natural`` quantity), never as
+amplitudes, and the ``dB`` quantity is ten times the base 10 logarithm of these.
+
 Format description:
 TerraSAR-X Ground Segment Basic Product Specification Document
 TX-GS-DD-3302, Issue 1.9, 09.10.2013

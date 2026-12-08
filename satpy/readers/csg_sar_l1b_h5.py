@@ -18,6 +18,9 @@ of these arrays, along with their ``crs``, such that the data can be saved to Ge
 
 The files can be read from an archive or from a remote location through fsspec.
 
+The calibrated data is always provided as power ratios (units "1" for the ``natural`` quantity), never as
+amplitudes, and the ``dB`` quantity is ten times the base 10 logarithm of these.
+
 Format description:
 COSMO-SkyMed Seconda Generazione: System and Products Description
 CE-UOT-2021-002, Rev. A, 08/02/2021
@@ -176,6 +179,7 @@ class SARCSGFileHandler(BaseFileHandler):
         if self._h5_file.attrs["Calibration Constant Compensation Flag"] != 1:
             raise NotImplementedError("Cannot calibrate data without the calibration constant applied.")
         rescaling = self._get_rescaling()
+        # the calibrations are the same power ratio with different reference areas, so they have the same units
         if calibration == "sigma_nought":
             factors = np.full(self.shape[1], rescaling)
         elif calibration == "gamma":
