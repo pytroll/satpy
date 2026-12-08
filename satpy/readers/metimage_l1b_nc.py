@@ -92,7 +92,8 @@ class METimageL1BNCFileHandler(METimageNCBaseFileHandler):
             chan_index = dataset_info["chan_solar_index"]
             isi = self._integrated_solar_irradiance[chan_index]
             # Perform the calibration
-            calibrated_variable = self._calibrate_refl(variable, isi)
+            sun_earth_distance = self["status/satellite/earth_sun_distance_ratio"]
+            calibrated_variable = self._calibrate_refl(variable, isi, sun_earth_distance)
             calibrated_variable.attrs = variable.attrs
         # >8 v1.0
         elif calibration_name == "unnormalized_reflectance":
@@ -100,7 +101,8 @@ class METimageL1BNCFileHandler(METimageNCBaseFileHandler):
             chan_index = dataset_info["chan_solar_index"]
             isi = self._integrated_solar_irradiance[chan_index]
             # Perform the calibration
-            calibrated_variable = self._calibrate_refl(variable, isi)
+            sun_earth_distance = self["status/satellite/earth_sun_distance_ratio"]
+            calibrated_variable = self._calibrate_refl(variable, isi, sun_earth_distance)
             calibrated_variable.attrs = variable.attrs
         elif calibration_name == "radiance":
             calibrated_variable = variable
@@ -184,16 +186,17 @@ class METimageL1BNCFileHandler(METimageNCBaseFileHandler):
         return bt_values
 
     @staticmethod
-    def _calibrate_refl(radiance: np.ndarray, isi: float) -> np.ndarray:
+    def _calibrate_refl(radiance: np.ndarray, isi: float, sun_earth_distance: float) -> np.ndarray:
         """Perform the calibration to reflectance.
 
         Args:
             radiance: numpy ndarray containing the radiance values.
             isi: integrated solar irradiance [W/(m2 * μm)].
+            sun_earth_distance: Earth-Sun distance [AU].
 
         Returns:
             array containing the calibrated reflectance values.
 
         """
-        refl_values = (np.pi / isi) * radiance * 100.0
+        refl_values = (np.pi / isi) * radiance * 100.0 * sun_earth_distance ** 2
         return refl_values
