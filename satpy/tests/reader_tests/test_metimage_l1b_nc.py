@@ -186,8 +186,8 @@ def test_calibrate_bt():
     np.testing.assert_allclose(bt, expected_bt)
 
 
-def test_calibrate_refl():
-    """Test the reflectance calibration function."""
+def test_calibrate_unnorm_refl():
+    """Test the unnormalized reflectance calibration function."""
     radiance = np.array([[1.0, 2.0, 5.0], [7.0, 10.0, 20.0]])
 
     refl = METimageL1BNCFileHandler._calibrate_refl(radiance, 2.0)
@@ -267,12 +267,12 @@ def test_brightness_temperature_calibration(reader):
     np.testing.assert_allclose(calibrated_variable.values, expected_values)
 
 
-def test_reflectance_calibration(reader):
-    """Test that the reflectance calibration uses the file coefficients."""
+def test_unnorm_reflectance_calibration(reader):
+    """Test that the unnormalized reflectance calibration uses the file coefficients."""
     variable = _make_variable()
 
     calibrated_variable = reader._perform_calibration(variable,
-                                                      {"calibration": "reflectance",
+                                                      {"calibration": "unnormalized_reflectance",
                                                        "wavelength": [0.658, 0.668, 0.678],
                                                        "chan_solar_index": 2})
 
