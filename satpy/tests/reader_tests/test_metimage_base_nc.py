@@ -3,9 +3,6 @@
 
 import bz2
 import datetime
-import os
-import unittest
-import uuid
 from unittest import mock
 
 import numpy as np
@@ -18,376 +15,362 @@ from satpy.readers.core.metimage_nc import SCAN_ALT_TIE_POINTS, TIE_POINTS_FACTO
 TEST_FILE = "test_file_metimage_base_nc.nc"
 
 
-class TestMETimageNCBaseFileHandler(unittest.TestCase):
-    """Test the METimageNCBaseFileHandler reader."""
+@pytest.fixture
+def make_reader(metimage_base_nc_file, metimage_filename_info):
+    """Create a factory for file handlers of the test file, and close them after the test."""
+    readers = []
 
-    @mock.patch("satpy.readers.core.metimage_nc.METimageNCBaseFileHandler._perform_geo_interpolation")
-    def setUp(self, pgi_):
-        """Set up the test."""
-        # Easiest way to test the reader is to create a test netCDF file on the fly
-        # uses a UUID to avoid permission conflicts during execution of tests in parallel
-        self.test_file_name = TEST_FILE + str(uuid.uuid1()) + ".nc"
-        _create_metimage_base_nc_file(self.test_file_name)
-
-        # Create longitude and latitude "interpolated" arrays
-        interp_longitude, interp_latitude = _interpolated_lonlat()
-        pgi_.return_value = (interp_longitude, interp_latitude)
-
-        # Filename info valid for all readers
-        filename_info = _metimage_filename_info()
-        self.filename_info = filename_info
-
-        # Create a reader
-        self.reader = METimageNCBaseFileHandler(
-            filename=self.test_file_name,
-            filename_info=filename_info,
-            filetype_info={
-                "cached_longitude": "data/measurement_data/longitude",
-                "cached_latitude": "data/measurement_data/latitude"
-            }
-        )
-
-        # Create a second reader where orthorectification and interpolation are inhibited
-        # by means of the filetype_info flags
-        self.reader_2 = METimageNCBaseFileHandler(
-            filename=self.test_file_name,
-            filename_info=filename_info,
-            filetype_info={
-                "cached_longitude": "data/measurement_data/longitude",
-                "cached_latitude": "data/measurement_data/latitude",
-                "interpolate": False,
-                "orthorect": False
-            },
-            orthorect=True
-        )
-
-        # Create a third reader without defining cached latitude and longitude
-        # by means of the filetype_info flags
-        self.reader_3 = METimageNCBaseFileHandler(
-            filename=self.test_file_name,
-            filename_info=filename_info,
-            filetype_info={},
-            orthorect=True
-        )
-
-    def tearDown(self):
-        """Remove the previously created test file."""
-        self._close_readers()
-        # Catch Windows PermissionError for removing the created test file.
-        try:
-            os.remove(self.test_file_name)
-        except OSError:
-            pass
-
-    def _close_readers(self):
-        """Close the readers created in setUp, which hold the file open for reading."""
-        for reader in (self.reader, self.reader_2, self.reader_3):
-            reader.close()
-
-    def test_file_reading(self):
-        """Test the file product reading."""
-        # Checks that the basic functionalities are correctly executed
-        expected_start_time = datetime.datetime(year=2017, month=9, day=20,
-                                                hour=17, minute=30, second=40, microsecond=888000)
-        assert self.reader.start_time == expected_start_time
-
-        expected_end_time = datetime.datetime(year=2017, month=9, day=20,
-                                              hour=17, minute=41, second=17, microsecond=555000)
-        assert self.reader.end_time == expected_end_time
-
-        assert self.reader.spacecraft_name == "Metop-SG-A1"
-        # the netCDF instrument attribute is VII, so we hardcode metimage instead
-        assert self.reader.sensor == "metimage"
-        assert self.reader.ssp_lon is None
-
-        # Checks that the global attributes are correctly read
-        expected_global_attributes = {
-            "filename": self.test_file_name,
-            "start_time": expected_start_time,
-            "end_time": expected_end_time,
-            "spacecraft_name": "Metop-SG-A1",
-            "ssp_lon": None,
-            "sensor": "metimage",
-            "filename_start_time": datetime.datetime(year=2017, month=9, day=20,
-                                                     hour=12, minute=30, second=30),
-            "filename_end_time": datetime.datetime(year=2017, month=9, day=20,
-                                                   hour=18, minute=30, second=50),
-            "platform_name": "Metop-SG-A1",
-            "quality_group": {
-                "duration_of_product": 1.,
-                "duration_of_data_present": 2.,
-                "duration_of_data_missing": 3.,
-                "duration_of_data_degraded": 4.,
-                "gap_start_time_utc": (5., 6.),
-                "gap_end_time_utc": (7., 8.)
-            },
-            "rows_per_scan": 24
-        }
-
-        global_attributes = self.reader._get_global_attributes()
-        # Since the global_attributes dictionary contains numpy arrays,
-        # it is not possible to peform a simple equality test
-        # Must iterate on all keys to confirm that the dictionaries are equal
-        assert global_attributes.keys() == expected_global_attributes.keys()
-        for key in expected_global_attributes:
-            if key not in ["quality_group"]:
-                # Quality check must be valid for both iterable and not iterable elements
-                try:
-                    equal = all(global_attributes[key] == expected_global_attributes[key])
-                except (TypeError, ValueError):
-                    equal = global_attributes[key] == expected_global_attributes[key]
-                assert equal
-            else:
-                assert global_attributes[key].keys() == expected_global_attributes[key].keys()
-                for inner_key in global_attributes[key]:
-                    # Equality check must be valid for both iterable and not iterable elements
-                    try:
-                        equal = all(global_attributes[key][inner_key] == expected_global_attributes[key][inner_key])
-                    except (TypeError, ValueError):
-                        equal = global_attributes[key][inner_key] == expected_global_attributes[key][inner_key]
-                    assert equal
-
-    def test_start_end_time_additional_formats(self):
-        """Test parsing additional datetime formats."""
-        time_cases = [
-            (
-                "2017-09-20T17:30:40.888000",
-                datetime.datetime(2017, 9, 20, 17, 30, 40, 888000),
-                "2017-09-20T17:41:17.555000",
-                datetime.datetime(2017, 9, 20, 17, 41, 17, 555000),
-            ),
-            (
-                "2017-09-20 17:30:40",
-                datetime.datetime(2017, 9, 20, 17, 30, 40),
-                "2017-09-20 17:41:17",
-                datetime.datetime(2017, 9, 20, 17, 41, 17),
-            ),
-        ]
-
-        self._close_readers()
-
-        for start_str, expected_start, end_str, expected_end in time_cases:
-            with Dataset(self.test_file_name, "r+") as nc:
-                nc.sensing_start_time_utc = start_str
-                nc.sensing_end_time_utc = end_str
-
+    def _make_reader(filetype_info, **kwargs):
+        with mock.patch("satpy.readers.core.metimage_nc.METimageNCBaseFileHandler._perform_geo_interpolation",
+                        return_value=_interpolated_lonlat()):
             reader = METimageNCBaseFileHandler(
-                filename=self.test_file_name,
-                filename_info=self.filename_info,
-                filetype_info={},
+                filename=metimage_base_nc_file,
+                filename_info=metimage_filename_info,
+                filetype_info=filetype_info,
+                **kwargs
             )
+        readers.append(reader)
+        return reader
 
-            assert reader.start_time == expected_start
-            assert reader.end_time == expected_end
-            reader.close()
+    yield _make_reader
+    for reader in readers:
+        reader.close()
 
-    def test_bad_start_end_time(self):
-        """Test parsing a bad datetime format."""
-        self._close_readers()
 
-        with Dataset(self.test_file_name, "r+") as nc:
-            nc.sensing_start_time_utc = "201709201730"
-            nc.sensing_end_time_utc = "201709201740"
+@pytest.fixture
+def reader(make_reader):
+    """Create a file handler for the test file."""
+    return make_reader({
+        "cached_longitude": "data/measurement_data/longitude",
+        "cached_latitude": "data/measurement_data/latitude"
+    })
 
-        reader = METimageNCBaseFileHandler(
-            filename=self.test_file_name,
-            filename_info=self.filename_info,
-            filetype_info={},
-        )
 
-        with pytest.raises(ValueError, match="Unrecognized datetime format"):
-            reader.start_time
-        with pytest.raises(ValueError, match="Unrecognized datetime format"):
-            reader.end_time
+@pytest.fixture
+def reader_without_interpolation(make_reader):
+    """Create a file handler where orthorectification and interpolation are inhibited by filetype_info flags."""
+    return make_reader(
+        {
+            "cached_longitude": "data/measurement_data/longitude",
+            "cached_latitude": "data/measurement_data/latitude",
+            "interpolate": False,
+            "orthorect": False
+        },
+        orthorect=True
+    )
 
-    @mock.patch("satpy.readers.core.metimage_nc.tie_points_interpolation")
-    @mock.patch("satpy.readers.core.metimage_nc.tie_points_geo_interpolation")
-    def test_functions(self, tpgi_, tpi_):
-        """Test the functions."""
-        with pytest.raises(NotImplementedError):
-            self.reader._perform_orthorectification(mock.Mock(), mock.Mock())
 
-        with pytest.raises(NotImplementedError):
-            self.reader._perform_calibration(mock.Mock(), mock.Mock())
+@pytest.fixture
+def reader_without_cached_lonlat(make_reader):
+    """Create a file handler without cached latitude and longitude defined in filetype_info."""
+    return make_reader({}, orthorect=True)
 
-        # Checks that the _perform_interpolation function is correctly executed
-        variable = xr.DataArray(
-            dims=("y", "x"),
-            name="test_name",
-            attrs={
-                "key_1": "value_1",
-                "key_2": "value_2"
-            },
-            data=np.zeros((10, 100)),
-        )
-        tpi_.return_value = [xr.DataArray(
+
+@pytest.fixture
+def processing_mocks():
+    """Mock the calibration, interpolation and orthorectification methods of the file handler."""
+    base = "satpy.readers.core.metimage_nc.METimageNCBaseFileHandler."
+    with mock.patch(base + "_perform_calibration") as calibration, \
+            mock.patch(base + "_perform_interpolation") as interpolation, \
+            mock.patch(base + "_perform_orthorectification") as orthorectification:
+        yield mock.Mock(calibration=calibration, interpolation=interpolation,
+                        orthorectification=orthorectification)
+
+
+def test_file_reading(reader, metimage_base_nc_file):
+    """Test the file product reading."""
+    # Checks that the basic functionalities are correctly executed
+    expected_start_time = datetime.datetime(year=2017, month=9, day=20,
+                                            hour=17, minute=30, second=40, microsecond=888000)
+    assert reader.start_time == expected_start_time
+
+    expected_end_time = datetime.datetime(year=2017, month=9, day=20,
+                                          hour=17, minute=41, second=17, microsecond=555000)
+    assert reader.end_time == expected_end_time
+
+    assert reader.spacecraft_name == "Metop-SG-A1"
+    # the netCDF instrument attribute is VII, so we hardcode metimage instead
+    assert reader.sensor == "metimage"
+    assert reader.ssp_lon is None
+
+    # Checks that the global attributes are correctly read
+    expected_global_attributes = {
+        "filename": metimage_base_nc_file,
+        "start_time": expected_start_time,
+        "end_time": expected_end_time,
+        "spacecraft_name": "Metop-SG-A1",
+        "ssp_lon": None,
+        "sensor": "metimage",
+        "filename_start_time": datetime.datetime(year=2017, month=9, day=20,
+                                                 hour=12, minute=30, second=30),
+        "filename_end_time": datetime.datetime(year=2017, month=9, day=20,
+                                               hour=18, minute=30, second=50),
+        "platform_name": "Metop-SG-A1",
+        "quality_group": {
+            "duration_of_product": 1.,
+            "duration_of_data_present": 2.,
+            "duration_of_data_missing": 3.,
+            "duration_of_data_degraded": 4.,
+            "gap_start_time_utc": (5., 6.),
+            "gap_end_time_utc": (7., 8.)
+        },
+        "rows_per_scan": 24
+    }
+
+    global_attributes = reader._get_global_attributes()
+    # Since the global_attributes dictionary contains numpy arrays,
+    # it is not possible to peform a simple equality test
+    # Must iterate on all keys to confirm that the dictionaries are equal
+    assert global_attributes.keys() == expected_global_attributes.keys()
+    for key in expected_global_attributes:
+        if key not in ["quality_group"]:
+            # Quality check must be valid for both iterable and not iterable elements
+            try:
+                equal = all(global_attributes[key] == expected_global_attributes[key])
+            except (TypeError, ValueError):
+                equal = global_attributes[key] == expected_global_attributes[key]
+            assert equal
+        else:
+            assert global_attributes[key].keys() == expected_global_attributes[key].keys()
+            for inner_key in global_attributes[key]:
+                # Equality check must be valid for both iterable and not iterable elements
+                try:
+                    equal = all(global_attributes[key][inner_key] == expected_global_attributes[key][inner_key])
+                except (TypeError, ValueError):
+                    equal = global_attributes[key][inner_key] == expected_global_attributes[key][inner_key]
+                assert equal
+
+
+@pytest.mark.parametrize(
+    ("start_str", "expected_start", "end_str", "expected_end"),
+    [
+        (
+            "2017-09-20T17:30:40.888000",
+            datetime.datetime(2017, 9, 20, 17, 30, 40, 888000),
+            "2017-09-20T17:41:17.555000",
+            datetime.datetime(2017, 9, 20, 17, 41, 17, 555000),
+        ),
+        (
+            "2017-09-20 17:30:40",
+            datetime.datetime(2017, 9, 20, 17, 30, 40),
+            "2017-09-20 17:41:17",
+            datetime.datetime(2017, 9, 20, 17, 41, 17),
+        ),
+    ],
+)
+def test_start_end_time_additional_formats(make_reader, metimage_base_nc_file,
+                                           start_str, expected_start, end_str, expected_end):
+    """Test parsing additional datetime formats."""
+    with Dataset(metimage_base_nc_file, "r+") as nc:
+        nc.sensing_start_time_utc = start_str
+        nc.sensing_end_time_utc = end_str
+
+    reader = make_reader({})
+
+    assert reader.start_time == expected_start
+    assert reader.end_time == expected_end
+
+
+def test_bad_start_end_time(make_reader, metimage_base_nc_file):
+    """Test parsing a bad datetime format."""
+    with Dataset(metimage_base_nc_file, "r+") as nc:
+        nc.sensing_start_time_utc = "201709201730"
+        nc.sensing_end_time_utc = "201709201740"
+
+    reader = make_reader({})
+
+    with pytest.raises(ValueError, match="Unrecognized datetime format"):
+        reader.start_time
+    with pytest.raises(ValueError, match="Unrecognized datetime format"):
+        reader.end_time
+
+
+@mock.patch("satpy.readers.core.metimage_nc.tie_points_interpolation")
+@mock.patch("satpy.readers.core.metimage_nc.tie_points_geo_interpolation")
+def test_functions(tpgi_, tpi_, reader):
+    """Test the functions."""
+    with pytest.raises(NotImplementedError):
+        reader._perform_orthorectification(mock.Mock(), mock.Mock())
+
+    with pytest.raises(NotImplementedError):
+        reader._perform_calibration(mock.Mock(), mock.Mock())
+
+    # Checks that the _perform_interpolation function is correctly executed
+    variable = xr.DataArray(
+        dims=("y", "x"),
+        name="test_name",
+        attrs={
+            "key_1": "value_1",
+            "key_2": "value_2"
+        },
+        data=np.zeros((10, 100)),
+    )
+    tpi_.return_value = [xr.DataArray(
+        dims=("num_tie_points_act", "num_tie_points_alt"),
+        data=np.ones((10, 100))
+    )]
+
+    return_value = reader._perform_interpolation(variable)
+
+    tpi_.assert_called_with([variable], SCAN_ALT_TIE_POINTS, TIE_POINTS_FACTOR)
+    assert np.allclose(return_value, np.ones((10, 100)))
+    assert return_value.attrs == {"key_1": "value_1", "key_2": "value_2"}
+    assert return_value.name == "test_name"
+    assert return_value.dims == ("num_pixels", "num_lines")
+
+    # Checks that the _perform_geo_interpolation function is correctly executed
+    variable_lon = xr.DataArray(
+        dims=("y", "x"),
+        name="test_lon",
+        attrs={
+            "key_1": "value_lon_1",
+            "key_2": "value_lon_2"
+        },
+        data=np.zeros((10, 100))
+    )
+    variable_lat = xr.DataArray(
+        dims=("y", "x"),
+        name="test_lat",
+        attrs={
+            "key_1": "value_lat_1",
+            "key_2": "value_lat_2"
+        },
+        data=np.ones((10, 100)) * 2.
+    )
+
+    tpgi_.return_value = (
+        xr.DataArray(
             dims=("num_tie_points_act", "num_tie_points_alt"),
             data=np.ones((10, 100))
-        )]
-
-        return_value = self.reader._perform_interpolation(variable)
-
-        tpi_.assert_called_with([variable], SCAN_ALT_TIE_POINTS, TIE_POINTS_FACTOR)
-        assert np.allclose(return_value, np.ones((10, 100)))
-        assert return_value.attrs == {"key_1": "value_1", "key_2": "value_2"}
-        assert return_value.name == "test_name"
-        assert return_value.dims == ("num_pixels", "num_lines")
-
-        # Checks that the _perform_geo_interpolation function is correctly executed
-        variable_lon = xr.DataArray(
-            dims=("y", "x"),
-            name="test_lon",
-            attrs={
-                "key_1": "value_lon_1",
-                "key_2": "value_lon_2"
-            },
-            data=np.zeros((10, 100))
+        ),
+        xr.DataArray(
+            dims=("num_tie_points_act", "num_tie_points_alt"),
+            data=6 * np.ones((10, 100))
         )
-        variable_lat = xr.DataArray(
-            dims=("y", "x"),
-            name="test_lat",
-            attrs={
-                "key_1": "value_lat_1",
-                "key_2": "value_lat_2"
-            },
-            data=np.ones((10, 100)) * 2.
-        )
+    )
 
-        tpgi_.return_value = (
-            xr.DataArray(
-                dims=("num_tie_points_act", "num_tie_points_alt"),
-                data=np.ones((10, 100))
-            ),
-            xr.DataArray(
-                dims=("num_tie_points_act", "num_tie_points_alt"),
-                data=6 * np.ones((10, 100))
-            )
-        )
+    return_lon, return_lat = reader._perform_geo_interpolation(variable_lon, variable_lat)
 
-        return_lon, return_lat = self.reader._perform_geo_interpolation(variable_lon, variable_lat)
+    tpgi_.assert_called_with(variable_lon, variable_lat, SCAN_ALT_TIE_POINTS, TIE_POINTS_FACTOR)
 
-        tpgi_.assert_called_with(variable_lon, variable_lat, SCAN_ALT_TIE_POINTS, TIE_POINTS_FACTOR)
+    assert np.allclose(return_lon, np.ones((10, 100)))
+    assert return_lon.attrs == {"key_1": "value_lon_1", "key_2": "value_lon_2"}
+    assert return_lon.name == "test_lon"
+    assert return_lon.dims == ("num_pixels", "num_lines")
 
-        assert np.allclose(return_lon, np.ones((10, 100)))
-        assert return_lon.attrs == {"key_1": "value_lon_1", "key_2": "value_lon_2"}
-        assert return_lon.name == "test_lon"
-        assert return_lon.dims == ("num_pixels", "num_lines")
+    assert np.allclose(return_lat, 6 * np.ones((10, 100)))
+    assert return_lat.attrs == {"key_1": "value_lat_1", "key_2": "value_lat_2"}
+    assert return_lat.name == "test_lat"
+    assert return_lat.dims == ("num_pixels", "num_lines")
 
-        assert np.allclose(return_lat, 6 * np.ones((10, 100)))
-        assert return_lat.attrs == {"key_1": "value_lat_1", "key_2": "value_lat_2"}
-        assert return_lat.name == "test_lat"
-        assert return_lat.dims == ("num_pixels", "num_lines")
 
-    def test_standardize_dims(self):
-        """Test the standardize dims function."""
-        test_variable = xr.DataArray(
-            dims=("num_pixels", "num_lines"),
-            name="test_data",
-            attrs={
-                "key_1": "value_lat_1",
-                "key_2": "value_lat_2"
-            },
-            data=np.ones((10, 100)) * 1.
-        )
-        out_variable = self.reader._standardize_dims(test_variable)
-        assert np.allclose(out_variable.values, np.ones((100, 10)))
-        assert out_variable.dims == ("y", "x")
-        assert out_variable.attrs["key_1"] == "value_lat_1"
+def test_standardize_dims(reader):
+    """Test the standardize dims function."""
+    test_variable = xr.DataArray(
+        dims=("num_pixels", "num_lines"),
+        name="test_data",
+        attrs={
+            "key_1": "value_lat_1",
+            "key_2": "value_lat_2"
+        },
+        data=np.ones((10, 100)) * 1.
+    )
+    out_variable = reader._standardize_dims(test_variable)
+    assert np.allclose(out_variable.values, np.ones((100, 10)))
+    assert out_variable.dims == ("y", "x")
+    assert out_variable.attrs["key_1"] == "value_lat_1"
 
-    @mock.patch("satpy.readers.core.metimage_nc.METimageNCBaseFileHandler._perform_calibration")
-    @mock.patch("satpy.readers.core.metimage_nc.METimageNCBaseFileHandler._perform_interpolation")
-    @mock.patch("satpy.readers.core.metimage_nc.METimageNCBaseFileHandler._perform_orthorectification")
-    def test_dataset(self, po_, pi_, pc_):
-        """Test the execution of the get_dataset function."""
-        # Checks the correct execution of the get_dataset function with a valid file_key
-        variable = self.reader.get_dataset(None, {"file_key": "data/measurement_data/tpw",
-                                                  "calibration": None})
-        pc_.assert_not_called()
-        pi_.assert_not_called()
-        po_.assert_not_called()
 
-        assert np.allclose(variable.values, np.ones((100, 10)))
-        assert variable.dims == ("y", "x")
-        assert variable.attrs["test_attr"] == "attr"
-        assert variable.attrs["units"] is None
-        assert "valid_min" not in variable.attrs
+def test_get_dataset(reader, processing_mocks):
+    """Test the execution of the get_dataset function."""
+    # Checks the correct execution of the get_dataset function with a valid file_key
+    variable = reader.get_dataset(None, {"file_key": "data/measurement_data/tpw",
+                                         "calibration": None})
+    processing_mocks.calibration.assert_not_called()
+    processing_mocks.interpolation.assert_not_called()
+    processing_mocks.orthorectification.assert_not_called()
 
-        # Checks the correct execution of the get_dataset function with a valid file_key
-        # and required calibration and interpolation
-        self.reader.get_dataset(None, {"file_key": "data/measurement_data/tpw",
-                                       "calibration": "reflectance",
-                                       "interpolate": True,
-                                       "standard_name": "longitude"})
-        pc_.assert_called()
-        pi_.assert_called()
-        po_.assert_not_called()
+    assert np.allclose(variable.values, np.ones((100, 10)))
+    assert variable.dims == ("y", "x")
+    assert variable.attrs["test_attr"] == "attr"
+    assert variable.attrs["units"] is None
+    assert "valid_min" not in variable.attrs
 
-        # Checks the correct execution of the get_dataset function with a valid file_key
-        # and required orthorectification
-        self.reader.orthorect = True
-        self.reader.get_dataset(None, {"file_key": "data/measurement_data/tpw",
-                                       "calibration": None,
-                                       "orthorect_data": "test_orthorect_data"})
-        po_.assert_called()
+    # Checks the correct execution of the get_dataset function with a valid file_key
+    # and required calibration and interpolation
+    reader.get_dataset(None, {"file_key": "data/measurement_data/tpw",
+                              "calibration": "reflectance",
+                              "interpolate": True,
+                              "standard_name": "longitude"})
+    processing_mocks.calibration.assert_called()
+    processing_mocks.interpolation.assert_called()
+    processing_mocks.orthorectification.assert_not_called()
 
-        # Checks the correct execution of the get_dataset function with an invalid file_key
-        invalid_dataset = self.reader.get_dataset(None, {"file_key": "test_invalid", "calibration": None})
-        # Checks that the function returns None
-        assert invalid_dataset is None
+    # Checks the correct execution of the get_dataset function with a valid file_key
+    # and required orthorectification
+    reader.orthorect = True
+    reader.get_dataset(None, {"file_key": "data/measurement_data/tpw",
+                              "calibration": None,
+                              "orthorect_data": "test_orthorect_data"})
+    processing_mocks.orthorectification.assert_called()
 
-        pc_.reset_mock()
-        pi_.reset_mock()
-        po_.reset_mock()
+    # Checks the correct execution of the get_dataset function with an invalid file_key
+    invalid_dataset = reader.get_dataset(None, {"file_key": "test_invalid", "calibration": None})
+    # Checks that the function returns None
+    assert invalid_dataset is None
 
-        # Checks the correct execution of the get_dataset function with a 'cached_longitude' file_key
-        longitude = self.reader.get_dataset(None, {"file_key": "cached_longitude",
-                                                   "calibration": "reflectance",
-                                                   "interpolate": True})
-        pc_.assert_not_called()
-        pi_.assert_not_called()
-        assert longitude[0, 0] == -110.0  # -180 + (250-180)
+    processing_mocks.calibration.reset_mock()
+    processing_mocks.interpolation.reset_mock()
+    processing_mocks.orthorectification.reset_mock()
 
-        # Checks the correct execution of the get_dataset function with a 'cached_latitude' file_key
-        latitude = self.reader.get_dataset(None, {"file_key": "cached_latitude",
-                                                  "calibration": None})
-        assert latitude[0, 0] == 2.0
+    # Checks the correct execution of the get_dataset function with a 'cached_longitude' file_key
+    longitude = reader.get_dataset(None, {"file_key": "cached_longitude",
+                                          "calibration": "reflectance",
+                                          "interpolate": True})
+    processing_mocks.calibration.assert_not_called()
+    processing_mocks.interpolation.assert_not_called()
+    assert longitude[0, 0] == -110.0  # -180 + (250-180)
 
-        # Repeats some check with the reader where orthorectification and interpolation are inhibited
-        # by means of the filetype_info flags
+    # Checks the correct execution of the get_dataset function with a 'cached_latitude' file_key
+    latitude = reader.get_dataset(None, {"file_key": "cached_latitude",
+                                         "calibration": None})
+    assert latitude[0, 0] == 2.0
 
-        pc_.reset_mock()
-        pi_.reset_mock()
-        po_.reset_mock()
 
-        # Checks the correct execution of the get_dataset function with a valid file_key
-        # and required calibration and interpolation
-        self.reader_2.get_dataset(None, {"file_key": "data/measurement_data/tpw",
-                                         "calibration": "reflectance",
-                                         "interpolate": True,
-                                         "standard_name": "longitude"})
-        pc_.assert_called()
-        pi_.assert_not_called()
-        po_.assert_not_called()
+def test_get_dataset_without_interpolation(reader_without_interpolation, processing_mocks):
+    """Test get_dataset when orthorectification and interpolation are inhibited by the filetype_info flags."""
+    # Checks the correct execution of the get_dataset function with a valid file_key
+    # and required calibration and interpolation
+    reader_without_interpolation.get_dataset(None, {"file_key": "data/measurement_data/tpw",
+                                                    "calibration": "reflectance",
+                                                    "interpolate": True,
+                                                    "standard_name": "longitude"})
+    processing_mocks.calibration.assert_called()
+    processing_mocks.interpolation.assert_not_called()
+    processing_mocks.orthorectification.assert_not_called()
 
-        # Checks the correct execution of the get_dataset function with a valid file_key
-        # and required orthorectification
-        self.reader_2.get_dataset(None, {"file_key": "data/measurement_data/tpw",
-                                         "calibration": None,
-                                         "orthorect_data": "test_orthorect_data"})
-        po_.assert_not_called()
+    # Checks the correct execution of the get_dataset function with a valid file_key
+    # and required orthorectification
+    reader_without_interpolation.get_dataset(None, {"file_key": "data/measurement_data/tpw",
+                                                    "calibration": None,
+                                                    "orthorect_data": "test_orthorect_data"})
+    processing_mocks.orthorectification.assert_not_called()
 
-        # Checks the correct execution of the get_dataset function with a 'cached_longitude' file_key
-        longitude = self.reader_2.get_dataset(None, {"file_key": "cached_longitude",
-                                                     "calibration": None})
-        assert longitude[0, 0] == -160.0  # -180 + (200-180)
+    # Checks the correct execution of the get_dataset function with a 'cached_longitude' file_key
+    longitude = reader_without_interpolation.get_dataset(None, {"file_key": "cached_longitude",
+                                                                "calibration": None})
+    assert longitude[0, 0] == -160.0  # -180 + (200-180)
 
-        # Checks the correct execution of the get_dataset function with a 'cached_longitude' file_key
-        # in a reader without defined longitude
-        longitude = self.reader_3.get_dataset(None, {"file_key": "cached_longitude",
-                                                     "calibration": "reflectance",
-                                                     "interpolate": True})
-        # Checks that the function returns None
-        assert longitude is None
+
+def test_get_dataset_without_cached_lonlat(reader_without_cached_lonlat, processing_mocks):
+    """Test get_dataset for cached longitude in a file handler without cached longitude defined."""
+    # Checks the correct execution of the get_dataset function with a 'cached_longitude' file_key
+    # in a reader without defined longitude
+    longitude = reader_without_cached_lonlat.get_dataset(None, {"file_key": "cached_longitude",
+                                                                "calibration": "reflectance",
+                                                                "interpolate": True})
+    # Checks that the function returns None
+    assert longitude is None
 
 
 @pytest.fixture

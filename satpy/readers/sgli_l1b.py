@@ -4,6 +4,9 @@
 GCOM-C has an imager instrument: SGLI
 https://www.wmo-sat.info/oscar/instruments/view/505
 
+In 250 m IRS products, SW1, SW2, and SW4 are stored at 1 km.
+These channels are loaded with geolocation at their native resolution.
+
 Test data is available here:
 https://suzaku.eorc.jaxa.jp/GCOM_C/data/product_std.html
 The live data is available from here:
@@ -11,10 +14,13 @@ https://gportal.jaxa.jp/gpr/search?tab=1
 And the format description is here:
 https://gportal.jaxa.jp/gpr/assets/mng_upload/GCOM-C/SGLI_Level1_Product_Format_Description_en.pdf
 
+Use dataset names ``T1`` and ``T2`` for the 10.8 and 12.0 µm thermal infrared radiances.
+
 """
 
 import datetime as dt
 import logging
+from functools import cached_property
 from warnings import warn
 
 import dask.array as da
@@ -43,7 +49,7 @@ class HDF5SGLI(BaseFileHandler):
     def __init__(self, filename, filename_info, filetype_info):
         """Initialize the filehandler."""
         super().__init__(filename, filename_info, filetype_info)
-        self.resolution = resolutions[self.filename_info["resolution"]]
+        self.resolution = filetype_info.get("nominal_resolution") or resolutions[self.filename_info["resolution"]]
         self.h5file = h5py.File(self.filename, "r")
 
     @property
@@ -58,14 +64,29 @@ class HDF5SGLI(BaseFileHandler):
         the_time = self.h5file["Global_attributes"].attrs["Scene_end_time"].item()
         return dt.datetime.strptime(the_time.decode("ascii"), "%Y%m%d %H:%M:%S.%f")
 
+    @cached_property
+    def _image_shapes(self):
+        images = self.h5file["Image_data"]
+        shapes = {self.resolution: (images.attrs["Number_of_lines"].item(), images.attrs["Number_of_pixels"].item())}
+        for name, band in images.items():
+            if name.startswith("Lt_") and "Spatial_resolution" in band.attrs:
+                shapes[band.attrs["Spatial_resolution"].item()] = band.shape
+        return shapes
+
     def get_dataset(self, key, info):
         """Get the dataset from the file."""
-        if key["resolution"] != self.resolution:
+        if key["resolution"] not in self._image_shapes:
             return
         file_key = info["file_key"]
         if key["name"].startswith("P"):
             file_key = file_key.format(polarization=polarization_keys[key["polarization"]])
         h5dataset = self.h5file[file_key]
+        band_resolution = np.asarray(h5dataset.attrs.get("Spatial_resolution", self.resolution)).item()
+        if not key["name"].startswith(("longitude", "latitude")) and key["resolution"] != band_resolution:
+            raise ValueError(
+                f"Requested {key['name']} at {key['resolution']} m, "
+                f"but {self.filename} stores it at {band_resolution:g} m"
+            )
 
         chunks = normalize_chunks(("auto", "auto"), h5dataset.shape, previous_chunks=h5dataset.chunks, dtype=np.float32)
         dataset = da.from_array(h5dataset, chunks=chunks)
@@ -85,7 +106,7 @@ class HDF5SGLI(BaseFileHandler):
         with xr.set_options(keep_attrs=True):
             if key["name"].startswith(("VN", "SW", "P")):
                 dataset = self.get_visible_dataset(key, dataset)
-            elif key["name"].startswith("TI"):
+            elif key["name"].startswith("T"):
                 dataset = self.get_ir_dataset(key, dataset)
             elif key["name"].startswith(("longitude", "latitude")):
                 dataset = self.get_lon_lats(key)
@@ -165,26 +186,28 @@ class HDF5SGLI(BaseFileHandler):
         lats = self.h5file["Geometry_data/Latitude"]
         attrs = lons.attrs
         resampling_interval = attrs["Resampling_interval"].item()
-        if resampling_interval != 1:
-            lons, lats = self.interpolate_spherical(lons, lats, resampling_interval)
+        if resampling_interval != 1 or key["resolution"] != self.resolution:
+            lons, lats = self.interpolate_spherical(lons, lats, resampling_interval, key["resolution"])
         if key["name"].startswith("longitude"):
             dataset = lons
         else:
             dataset = lats
         return xr.DataArray(dataset, attrs=attrs, dims=["y", "x"])
 
-    def interpolate_spherical(self, azimuthal_angle, polar_angle, resampling_interval):
+    def interpolate_spherical(self, azimuthal_angle, polar_angle, resampling_interval, resolution=None):
         """Interpolate spherical coordinates."""
         from geotiepoints.geointerpolator import GeoSplineInterpolator
 
-        full_shape = (self.h5file["Image_data"].attrs["Number_of_lines"].item(),
-                      self.h5file["Image_data"].attrs["Number_of_pixels"].item())
-
-        tie_lines = np.arange(0, polar_angle.shape[0] * resampling_interval, resampling_interval)
-        tie_cols = np.arange(0, polar_angle.shape[1] * resampling_interval, resampling_interval)
+        if resolution is None:
+            resolution = self.resolution
+        scale = resolution / self.resolution
+        # Each coarse pixel is centered on the fine pixels it covers.
+        offset = (scale - 1) / 2
+        tie_lines = (np.arange(polar_angle.shape[0]) * resampling_interval - offset) / scale
+        tie_cols = (np.arange(polar_angle.shape[1]) * resampling_interval - offset) / scale
 
         interpolator = GeoSplineInterpolator((tie_lines, tie_cols), azimuthal_angle, polar_angle, kx=2, ky=2)
-        new_azi, new_pol = interpolator.interpolate_to_shape(full_shape, chunks="auto")
+        new_azi, new_pol = interpolator.interpolate_to_shape(self._image_shapes[resolution], chunks="auto")
         return new_azi, new_pol
 
     def get_angles(self, key):

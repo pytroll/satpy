@@ -3,7 +3,6 @@
 
 import os
 import sys
-import unittest
 from unittest import mock
 
 import pytest
@@ -17,7 +16,7 @@ else:
     IMAGE_FILENAME = "/foo.tif"
     PATH_TO_IMAGE = "/path/to/image"
 
-class TestStaticImageCompositor(unittest.TestCase):
+class TestStaticImageCompositor:
     """Test case for the static compositor."""
 
     @mock.patch("satpy.area.get_area_def")

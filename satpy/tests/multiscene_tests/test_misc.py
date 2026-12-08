@@ -1,7 +1,6 @@
 
 """Unit tests for the Multiscene object."""
 
-import unittest
 from unittest import mock
 
 import pytest
@@ -12,7 +11,7 @@ from satpy.tests.multiscene_tests.test_utils import _create_test_area, _create_t
 from satpy.tests.utils import make_dataid
 
 
-class TestMultiScene(unittest.TestCase):
+class TestMultiScene:
     """Test basic functionality of MultiScene."""
 
     def test_init_empty(self):

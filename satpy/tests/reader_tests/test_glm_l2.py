@@ -1,10 +1,10 @@
 """The glm_l2 reader tests package."""
 
 import os
-import unittest
 from unittest import mock
 
 import numpy as np
+import pytest
 import xarray as xr
 
 
@@ -95,31 +95,32 @@ def setup_fake_dataset():
     return fake_dataset
 
 
-class TestGLML2FileHandler(unittest.TestCase):
+class TestGLML2FileHandler:
     """Tests for the GLM L2 reader."""
 
-    @mock.patch("satpy.readers.core.abi.xr")
-    def setUp(self, xr_):
+    @pytest.fixture
+    def reader(self):
         """Create a fake file handler to test."""
         from satpy.readers.glm_l2 import NCGriddedGLML2
         fake_dataset = setup_fake_dataset()
-        xr_.open_dataset.return_value = fake_dataset
-        self.reader = NCGriddedGLML2("filename",
-                                     {"platform_shortname": "G16",
-                                      "scene_abbr": "C", "scan_mode": "M3"},
-                                     {"filetype": "glm_l2_imagery"})
+        with mock.patch("satpy.readers.core.abi.xr") as xr_:
+            xr_.open_dataset.return_value = fake_dataset
+            return NCGriddedGLML2("filename",
+                                  {"platform_shortname": "G16",
+                                   "scene_abbr": "C", "scan_mode": "M3"},
+                                  {"filetype": "glm_l2_imagery"})
 
-    def test_basic_attributes(self):
+    def test_basic_attributes(self, reader):
         """Test getting basic file attributes."""
         import datetime as dt
-        assert self.reader.start_time == dt.datetime(2017, 9, 20, 17, 30, 40)
-        assert self.reader.end_time == dt.datetime(2017, 9, 20, 17, 41, 17)
+        assert reader.start_time == dt.datetime(2017, 9, 20, 17, 30, 40)
+        assert reader.end_time == dt.datetime(2017, 9, 20, 17, 41, 17)
 
-    def test_get_dataset(self):
+    def test_get_dataset(self, reader):
         """Test the get_dataset method."""
         from satpy.tests.utils import make_dataid
         key = make_dataid(name="flash_extent_density")
-        res = self.reader.get_dataset(key, {"info": "info"})
+        res = reader.get_dataset(key, {"info": "info"})
         exp = {"instrument_ID": None,
                "modifiers": (),
                "name": "flash_extent_density",
@@ -146,11 +147,11 @@ class TestGLML2FileHandler(unittest.TestCase):
 
         assert res.attrs == exp
 
-    def test_get_dataset_dqf(self):
+    def test_get_dataset_dqf(self, reader):
         """Test the get_dataset method with special DQF var."""
         from satpy.tests.utils import make_dataid
         key = make_dataid(name="DQF")
-        res = self.reader.get_dataset(key, {"info": "info"})
+        res = reader.get_dataset(key, {"info": "info"})
         exp = {"instrument_ID": None,
                "modifiers": (),
                "name": "DQF",
@@ -181,33 +182,34 @@ class TestGLML2FileHandler(unittest.TestCase):
         assert np.issubdtype(res.dtype, np.integer)
 
 
-class TestGLML2Reader(unittest.TestCase):
+class TestGLML2Reader:
     """Test high-level reading functionality of GLM L2 reader."""
 
     yaml_file = "glm_l2.yaml"
 
-    @mock.patch("satpy.readers.core.abi.xr")
-    def setUp(self, xr_):
+    @pytest.fixture
+    def reader(self):
         """Create a fake reader to test."""
         from satpy._config import config_search_paths
         from satpy.readers.core.loading import load_reader
-        self.reader_configs = config_search_paths(os.path.join("readers", self.yaml_file))
+        reader_configs = config_search_paths(os.path.join("readers", self.yaml_file))
         fake_dataset = setup_fake_dataset()
-        xr_.open_dataset.return_value = fake_dataset
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "OR_GLM-L2-GLMC-M3_G16_s20192862159000_e20192862200000_c20192862200350.nc",
             "CSPP_CG_GLM-L2-GLMC-M3_G16_s20192862159000_e20192862200000_c20192862200350.nc",
         ])
         assert len(loadables) == 2
-        r.create_filehandlers(loadables)
-        self.reader = r
+        with mock.patch("satpy.readers.core.abi.xr") as xr_:
+            xr_.open_dataset.return_value = fake_dataset
+            r.create_filehandlers(loadables)
+        return r
 
-    def test_available_datasets(self):
+    def test_available_datasets(self, reader):
         """Test that resolution is added to YAML configured variables."""
         # make sure we have some files
-        assert self.reader.file_handlers
-        available_datasets = list(self.reader.available_dataset_ids)
+        assert reader.file_handlers
+        available_datasets = list(reader.available_dataset_ids)
         # flash_extent_density, DQF, and not_configured are available in our tests
         assert len(available_datasets) == 3
         for ds_id in available_datasets:
