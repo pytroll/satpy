@@ -1,9 +1,10 @@
 """Unittests for resamplers."""
 
+import logging
 import os
 import shutil
+import sys
 import tempfile
-import unittest
 from unittest import mock
 
 import dask.array as da
@@ -87,7 +88,7 @@ def get_test_data(input_shape=(100, 50), output_shape=(200, 100), output_proj=No
     return ds1, source, ds2, swath_def, target
 
 
-class TestHLResample(unittest.TestCase):
+class TestHLResample:
     """Test the higher level resampling functions."""
 
     def test_type_preserve(self):
@@ -113,11 +114,11 @@ class TestHLResample(unittest.TestCase):
         assert np.all(res.values == expected_filled)
 
 
-class TestKDTreeResampler(unittest.TestCase):
+class TestKDTreeResampler:
     """Test the kd-tree resampler."""
 
     @mock.patch("satpy.resample.kdtree.xr.Dataset")
-    @mock.patch("satpy.resample.kdtree.zarr.open")
+    @mock.patch("zarr.open")
     @mock.patch("satpy.resample.kdtree.KDTreeResampler._create_cache_filename")
     @mock.patch("pyresample.kd_tree.XArrayResamplerNN")
     def test_kd_resampling(self, xr_resampler, create_filename, zarr_open,
@@ -192,6 +193,35 @@ class TestKDTreeResampler(unittest.TestCase):
         fill_value = 8
         resampler.compute(data, fill_value=fill_value)
         resampler.resampler.get_sample_from_neighbour_info.assert_called_with(data, fill_value)
+
+
+def test_kdtree_resamplers_available_without_zarr():
+    """Test that a broken zarr installation doesn't make the kd-tree resamplers unavailable."""
+    import satpy.resample
+    from satpy.resample.base import get_all_resampler_classes
+
+    # mock.patch.dict drops modules first imported inside it, so import everything beforehand
+    get_all_resampler_classes()
+    # None in sys.modules makes 'import zarr' raise ImportError (ex. zarr 2 with numcodecs 0.16)
+    with mock.patch.dict(sys.modules, {"zarr": None}), mock.patch.object(satpy.resample, "kdtree"):
+        # force a fresh import of the kdtree module, the original is restored afterwards
+        del sys.modules["satpy.resample.kdtree"]
+        resamplers = get_all_resampler_classes()
+    assert {"kd_tree", "nearest", "bilinear"} <= resamplers.keys()
+
+
+def test_resampler_module_import_error_is_logged(caplog):
+    """Test that a builtin resampler module failing to import is logged instead of silently ignored."""
+    from satpy.resample.base import get_all_resampler_classes
+
+    # mock.patch.dict drops modules first imported inside it, so import everything beforehand
+    get_all_resampler_classes()
+    with mock.patch.dict(sys.modules, {"satpy.resample.bucket": None}), \
+            caplog.at_level(logging.WARNING, logger="satpy.resample.base"):
+        resamplers = get_all_resampler_classes()
+    assert "bucket_avg" not in resamplers
+    assert "nearest" in resamplers
+    assert "Resamplers from 'satpy.resample.bucket' are not available" in caplog.text
 
 
 class TestNativeResampler:
@@ -318,7 +348,7 @@ class TestNativeResampler:
         assert new_data.shape == (140, 140)
 
 
-class TestBilinearResampler(unittest.TestCase):
+class TestBilinearResampler:
     """Test the bilinear resampler."""
 
     @mock.patch("satpy.resample.kdtree._move_existing_caches")
@@ -419,10 +449,10 @@ class TestBilinearResampler(unittest.TestCase):
             shutil.rmtree(the_dir)
 
 
-class TestBucketAvg(unittest.TestCase):
+class TestBucketAvg:
     """Test the bucket resampler."""
 
-    def setUp(self):
+    def setup_method(self):
         """Create fake area definitions and resampler to be tested."""
         from satpy.resample.bucket import BucketAvg
         get_lonlats = mock.MagicMock()
@@ -531,10 +561,10 @@ class TestBucketAvg(unittest.TestCase):
         assert res.dims == ("foo", "bar", "baz")
 
 
-class TestBucketSum(unittest.TestCase):
+class TestBucketSum:
     """Test the sum bucket resampler."""
 
-    def setUp(self):
+    def setup_method(self):
         """Create fake area definitions and resampler to be tested."""
         from satpy.resample.bucket import BucketSum
         get_lonlats = mock.MagicMock()
@@ -583,10 +613,10 @@ class TestBucketSum(unittest.TestCase):
             skipna=True)
 
 
-class TestBucketCount(unittest.TestCase):
+class TestBucketCount:
     """Test the count bucket resampler."""
 
-    def setUp(self):
+    def setup_method(self):
         """Create fake area definitions and resampler to be tested."""
         from satpy.resample.bucket import BucketCount
         get_lonlats = mock.MagicMock()
@@ -623,10 +653,10 @@ class TestBucketCount(unittest.TestCase):
         assert res.shape == (3, 5, 5)
 
 
-class TestBucketFraction(unittest.TestCase):
+class TestBucketFraction:
     """Test the fraction bucket resampler."""
 
-    def setUp(self):
+    def setup_method(self):
         """Create fake area definitions and resampler to be tested."""
         from satpy.resample.bucket import BucketFraction
         get_lonlats = mock.MagicMock()

@@ -1,7 +1,6 @@
 """Tests for the goes imager nc reader (NOAA CLASS variant)."""
 
 import datetime
-import unittest
 from unittest import mock
 
 import numpy as np
@@ -17,15 +16,11 @@ from satpy.tests.utils import make_dataid
 # - request
 
 
-class GOESNCBaseFileHandlerTest(unittest.TestCase):
+class TestGOESNCBaseFileHandler:
     """Testing the file handler."""
 
-    longMessage = True
-
-    @mock.patch("satpy.readers.goes_imager_nc.xr")
-    @mock.patch.multiple("satpy.readers.goes_imager_nc.GOESNCBaseFileHandler",
-                         _get_sector=mock.MagicMock())
-    def setUp(self, xr_):
+    @pytest.fixture(autouse=True)
+    def _setup_file_handler(self):
         """Set up the tests."""
         from satpy.readers.goes_imager_nc import CALIB_COEFS, GOESNCBaseFileHandler
 
@@ -45,12 +40,17 @@ class GOESNCBaseFileHandlerTest(unittest.TestCase):
                                   dims=("time",)),
              "bands": xr.DataArray(data=np.array([self.band]))},
             attrs={"Satellite Sensor": "G-15"})
-        xr_.open_dataset.return_value = self.nc
 
-        # Instantiate reader using the mocked open_dataset() method. Also, make
-        # the reader believe all abstract methods have been implemented.
-        self.reader = GOESNCBaseFileHandler(filename="dummy", filename_info={},
-                                            filetype_info={})
+        with (
+            mock.patch("satpy.readers.goes_imager_nc.xr") as xr_,
+            mock.patch.object(GOESNCBaseFileHandler, "_get_sector"),
+        ):
+            xr_.open_dataset.return_value = self.nc
+
+            # Instantiate reader using the mocked open_dataset() method. Also, make
+            # the reader believe all abstract methods have been implemented.
+            self.reader = GOESNCBaseFileHandler(filename="dummy", filename_info={},
+                                                filetype_info={})
 
     def test_init(self):
         """Tests reader initialization."""
@@ -119,7 +119,7 @@ class GOESNCBaseFileHandlerTest(unittest.TestCase):
         refl = self.reader._calibrate_vis(radiance=rad,
                                           k=self.coefs["00_7"]["k"])
         assert np.allclose(refl.data, refl_expected.data, atol=1e-06), \
-            "Incorrect conversion from radiance to reflectance"
+            "Incorrect conversion from radiance to unnormalized_reflectance"
 
     def test_calibrate_ir(self):
         """Test IR calibration."""
@@ -321,13 +321,16 @@ class TestMetadata:
         xr.testing.assert_allclose(earth_mask_tst, earth_mask_ref)
 
 
-class GOESNCFileHandlerTest(unittest.TestCase):
+class TestGOESNCFileHandler:
     """Test the file handler."""
 
-    longMessage = True
+    @pytest.fixture(params=["G-15     ", "GOES-15"])
+    def satellite_attr(self, request):
+        """Get satellite attribute."""
+        return request.param
 
-    @mock.patch("satpy.readers.goes_imager_nc.xr")
-    def setUp(self, xr_):
+    @pytest.fixture(autouse=True)
+    def setup_reader(self, satellite_attr):
         """Set up the tests."""
         from satpy.readers.goes_imager_nc import CALIB_COEFS, GOESNCFileHandler
 
@@ -341,25 +344,24 @@ class GOESNCFileHandlerTest(unittest.TestCase):
 
         # Mock file access to return a fake dataset. Choose a medium count value
         # (100) to avoid elements being masked due to invalid
-        # radiance/reflectance/BT
+        # radiance/unnormalized_reflectance/BT
         nrows = ncols = 300
         self.counts = 100 * 32 * np.ones((1, nrows, ncols))  # emulate 10-bit
         self.lon = np.zeros((nrows, ncols))  # Dummy
         self.lat = np.repeat(np.linspace(-150, 150, nrows), ncols).reshape(
             nrows, ncols)  # Includes invalid values to be masked
-
-        xr_.open_dataset.return_value = xr.Dataset(
+        dataset = xr.Dataset(
             {"data": xr.DataArray(data=self.counts, dims=("time", "yc", "xc")),
              "lon": xr.DataArray(data=self.lon, dims=("yc", "xc")),
              "lat": xr.DataArray(data=self.lat, dims=("yc", "xc")),
              "time": xr.DataArray(data=np.array([0], dtype="datetime64[ns]"),
                                   dims=("time",)),
              "bands": xr.DataArray(data=np.array([1]))},
-            attrs={"Satellite Sensor": "G-15"})
-
-        # Instantiate reader using the mocked open_dataset() method
-        self.reader = GOESNCFileHandler(filename="dummy", filename_info={},
-                                        filetype_info={})
+            attrs={"Satellite Sensor": satellite_attr}
+        )
+        with mock.patch("satpy.readers.goes_imager_nc.xr.open_dataset", return_value=dataset):
+            self.reader = GOESNCFileHandler(filename="dummy", filename_info={},
+                                            filetype_info={})
 
     def test_get_dataset_coords(self):
         """Test whether coordinates returned by get_dataset() are correct."""
@@ -405,12 +407,12 @@ class GOESNCFileHandlerTest(unittest.TestCase):
     def test_get_dataset_masks(self):
         """Test whether data and coordinates are masked consistently."""
         # Requires that no element has been masked due to invalid
-        # radiance/reflectance/BT (see setUp()).
+        # radiance/unnormalized_reflectance/BT (see setUp()).
         lon = self.reader.get_dataset(key=make_dataid(name="longitude"),
                                       info={})
         lon_mask = lon.to_masked_array().mask
         for ch in self.channels:
-            for calib in ("counts", "radiance", "reflectance",
+            for calib in ("counts", "radiance", "unnormalized_reflectance",
                           "brightness_temperature"):
                 try:
                     data = self.reader.get_dataset(
@@ -423,18 +425,22 @@ class GOESNCFileHandlerTest(unittest.TestCase):
 
     def test_get_dataset_invalid(self):
         """Test handling of invalid calibrations."""
+        from satpy.dataset.dataid import ValueList, default_id_keys_config
+        cal_enum = ValueList("Calibration", " ".join(default_id_keys_config["calibration"]["enum"]))
         # VIS -> BT
         args = dict(key=make_dataid(name="00_7",
                                     calibration="brightness_temperature"),
                     info={})
-        with pytest.raises(ValueError, match="Cannot calibrate VIS channel to 2"):
+        with pytest.raises(ValueError,
+                           match=f"Cannot calibrate VIS channel to {cal_enum.brightness_temperature.value}"):
             self.reader.get_dataset(**args)
 
-        # IR -> Reflectance
+        # IR -> unnormalized_reflectance
         args = dict(key=make_dataid(name="10_7",
-                                    calibration="reflectance"),
+                                    calibration="unnormalized_reflectance"),
                     info={})
-        with pytest.raises(ValueError, match="Cannot calibrate IR channel to 1"):
+        with pytest.raises(ValueError,
+                           match=f"Cannot calibrate IR channel to {cal_enum.unnormalized_reflectance.value}"):
             self.reader.get_dataset(**args)
 
         # Unsupported calibration
@@ -443,12 +449,18 @@ class GOESNCFileHandlerTest(unittest.TestCase):
                                      calibration="invalid"),
                      info={})
 
+    def test_reflectance_warns(self):
+        """Test that asking for reflectance calibration issues a warning."""
+        with pytest.warns(DeprecationWarning, match="is missing Solar Zenith Angle"):
+            _ = self.reader.get_dataset(key=make_dataid(name="00_7", calibration="reflectance"),
+                                        info={})
+
     def test_calibrate(self):
         """Test whether the correct calibration methods are called."""
         for ch in self.channels:
             if is_vis_channel(ch):
                 calibs = {"radiance": "_viscounts2radiance",
-                          "reflectance": "_calibrate_vis"}
+                          "unnormalized_reflectance": "_calibrate_vis"}
             else:
                 calibs = {"radiance": "_ircounts2radiance",
                           "brightness_temperature": "_calibrate_ir"}

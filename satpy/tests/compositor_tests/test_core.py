@@ -1,7 +1,6 @@
 
 """Tests for compositor core functionality."""
 
-import unittest
 from unittest import mock
 
 import dask.array as da
@@ -105,6 +104,49 @@ class TestMatchDataArrays:
         ret_datasets = comp.match_data_arrays([ds, ds])
         assert "acq_time" not in ret_datasets[0].coords
 
+    @pytest.mark.parametrize(
+        ("data_dims", "data_shape", "coord_dims", "keep_coord"),
+        [
+            pytest.param(("y", "x"), (3, 4), ("y",), False, id="foreign-dim-no-time-dim"),
+            pytest.param(
+                ("time", "y", "x"),
+                (2, 3, 4),
+                ("y",),
+                False,
+                id="foreign-dim-with-time-dim",
+            ),
+            pytest.param(
+                ("time", "y", "x"),
+                (2, 3, 4),
+                ("time",),
+                True,
+                id="matching-dimension-coordinate",
+            ),
+        ],
+    )
+    def test_drop_coordinates_handles_time_coordinate_dimensions(
+        self, data_dims, data_shape, coord_dims, keep_coord
+    ):
+        """Keep only a true dimension coordinate among negligible coordinates."""
+        from satpy.composites.core import CompositeBase
+
+        coord_size = data_shape[data_dims.index(coord_dims[0])]
+        coord_values = np.arange(coord_size)
+        data = xr.DataArray(
+            np.arange(np.prod(data_shape)).reshape(data_shape),
+            dims=data_dims,
+            coords={"time": xr.DataArray(coord_values, dims=coord_dims)},
+        )
+
+        result = CompositeBase.drop_coordinates([data])[0]
+
+        assert result.dims == data_dims
+        assert result.shape == data_shape
+        assert ("time" in result.coords) is keep_coord
+        if keep_coord:
+            assert result.coords["time"].dims == ("time",)
+            np.testing.assert_array_equal(result.coords["time"], coord_values)
+
     def test_almost_equal_geo_coordinates(self):
         """Test that coordinates that are almost-equal still match.
 
@@ -138,7 +180,7 @@ class TestMatchDataArrays:
         assert 0 not in (new_data_arr2 - new_data_arr1).shape
 
 
-class TestInlineComposites(unittest.TestCase):
+class TestInlineComposites:
     """Test inline composites."""
 
     def test_inline_composites(self):
@@ -168,10 +210,10 @@ class TestInlineComposites(unittest.TestCase):
         assert comps["seviri"][fog_dep_ids[1]].attrs["prerequisites"] == ["IR_108", "IR_087"]
 
 
-class TestSingleBandCompositor(unittest.TestCase):
+class TestSingleBandCompositor:
     """Test the single-band compositor."""
 
-    def setUp(self):
+    def setup_method(self):
         """Create test data."""
         from satpy.composites.core import SingleBandCompositor
         self.comp = SingleBandCompositor(name="test")
@@ -205,10 +247,10 @@ class TestSingleBandCompositor(unittest.TestCase):
         assert res.attrs["resolution"] == 333
 
 
-class TestGenericCompositor(unittest.TestCase):
+class TestGenericCompositor:
     """Test generic compositor."""
 
-    def setUp(self):
+    def setup_method(self):
         """Create test data."""
         from satpy.composites.core import GenericCompositor
         self.comp = GenericCompositor(name="test")
@@ -384,6 +426,7 @@ def test_add_bands_sequence():
         res = add_bands(data_arr, new_bands)
     _check_add_band_results(res, exp_bands, np.float32)
 
+
 def test_add_bands_p_l():
     """Test failing P to L case."""
     from satpy.composites.core import add_bands
@@ -411,7 +454,7 @@ def _check_add_band_results(res, res_bands, dtype):
     assert res.dtype == dtype
 
 
-class TestEnhance2Dataset(unittest.TestCase):
+class TestEnhance2Dataset:
     """Test the enhance2dataset utility."""
 
     @mock.patch("satpy.enhancements.enhancer.get_enhanced_image")
@@ -468,7 +511,7 @@ class TestEnhance2Dataset(unittest.TestCase):
         assert res.max().values == 1
 
 
-class TestInferMode(unittest.TestCase):
+class TestInferMode:
     """Test the infer_mode utility."""
 
     def test_bands_coords_is_used(self):

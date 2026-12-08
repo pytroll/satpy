@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
-import unittest
 import warnings
 from typing import Any, Dict
 from unittest import mock
@@ -83,7 +82,7 @@ def _new_unzip(fname, prefix=""):
     return fname
 
 
-class TestAHIHSDNavigation(unittest.TestCase):
+class TestAHIHSDNavigation:
     """Test the AHI HSD reader navigation."""
 
     @mock.patch("satpy.readers.ahi_hsd.np2str")
@@ -359,7 +358,7 @@ class TestAHIHSDFileHandler:
                     key,
                     {
                         "units": "%",
-                        "standard_name": "toa_bidirectional_reflectance",
+                        "standard_name": "product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance",
                         "wavelength": 2,
                         "resolution": 1000,
                     })
@@ -427,17 +426,17 @@ class TestAHIHSDFileHandler:
                 fh._check_fpos(fp_, fpos, 0, "header 1")
 
 
-class TestAHICalibration(unittest.TestCase):
+class TestAHICalibration:
     """Test case for various AHI calibration types."""
 
-    @mock.patch("satpy.readers.ahi_hsd.AHIHSDFileHandler.__init__",
-                return_value=None)
-    def setUp(self, *mocks):
+    @pytest.fixture(autouse=True)
+    def _setup_file_handler(self):
         """Create fake data for testing."""
         self.def_cali = [-0.0037, 15.20]
         self.upd_cali = [-0.0074, 30.40]
         self.bad_cali = [0.0, 0.0]
-        fh = AHIHSDFileHandler(filetype_info={"file_type": "hsd_b01"})
+        with mock.patch("satpy.readers.ahi_hsd.AHIHSDFileHandler.__init__", return_value=None):
+            fh = AHIHSDFileHandler(filetype_info={"file_type": "hsd_b01"})
         fh.calib_mode = "NOMINAL"
         fh.user_calibration = None
         fh.is_zipped = False
@@ -461,9 +460,8 @@ class TestAHICalibration(unittest.TestCase):
                                          [2000, 5000]], dtype=np.uint16))
         self.fh = fh
 
-    def test_default_calibrate(self, *mocks):
+    def test_default_calibrate(self):
         """Test default in-file calibration modes."""
-        self.setUp()
         # Counts
         assert self.fh.calibrate(data=123, calibration="counts") == 123
 
@@ -481,11 +479,20 @@ class TestAHICalibration(unittest.TestCase):
                                calibration="brightness_temperature")
         np.testing.assert_allclose(bt, bt_exp)
 
+        # 8< v1.0
         # Reflectance
         refl_exp = np.array([[2.92676, 2.214325],
                              [1.50189, 0.]])
+        with pytest.warns(DeprecationWarning, match="is missing Solar Zenith Angle"):
+            refl = self.fh.calibrate(data=self.counts, calibration="reflectance")
+        assert np.allclose(refl, refl_exp)
+        # >8 v1.0
+
+        # unnormalized_reflectance
+        refl_exp = np.array([[2.92676, 2.214325],
+                             [1.50189, 0.]])
         refl = self.fh.calibrate(data=self.counts,
-                                 calibration="reflectance")
+                                 calibration="unnormalized_reflectance")
         assert np.allclose(refl, refl_exp)
 
     def test_updated_calibrate(self):

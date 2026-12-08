@@ -24,7 +24,8 @@ PLATFORMS_INSTRUMENTS = {"FY-3A": "mersi-1",
                          "FY-3D": "mersi-2",
                          "FY-3E": "mersi-ll",
                          "FY-3F": "mersi-3",
-                         "FY-3G": "mersi-rm"}
+                         "FY-3G": "mersi-rm",
+                         "FY-3H": "mersi-3"}
 
 
 class MERSIL1B(HDF5FileHandler):
@@ -59,9 +60,9 @@ class MERSIL1B(HDF5FileHandler):
         return self["/attr/Satellite Name"]
 
     def get_refl_mult(self):
-        """Get reflectance multiplier."""
+        """Get unnormalized_reflectance multiplier."""
         if self.sensor_name == "mersi-rm":
-            # MERSI-RM has reflectance in the range 0-1, so we need to convert
+            # MERSI-RM has unnormalized_reflectance in the range 0-1, so we need to convert
             return 100.
         else:
             return 1.
@@ -113,6 +114,17 @@ class MERSIL1B(HDF5FileHandler):
 
     def get_dataset(self, dataset_id, ds_info):
         """Load data variable and metadata and calibrate if needed."""
+        # 8< v1.0
+        import warnings
+        if "calibration" in dataset_id and dataset_id["calibration"] == "reflectance":
+            warnings.warn(
+                "The 'reflectance' calibration for MERSI L1b is missing Solar Zenith Angle (SZA) "
+                "normalization and is actually unnormalized reflectance. To reflect this, "
+                "'reflectance' is deprecated; please use 'unnormalized_reflectance' instead. "
+                "The underlying data remain identical.",
+                DeprecationWarning,
+                stacklevel=2)
+        # >8 v1.0
         file_key = ds_info.get("file_key", dataset_id["name"])
         band_index = ds_info.get("band_index")
         data = self[file_key]
@@ -127,18 +139,23 @@ class MERSIL1B(HDF5FileHandler):
         data = self._mask_data(data, dataset_id, attrs)
         data = self._get_dn_corrections(data, band_index, dataset_id, attrs)
 
-        if dataset_id.get("calibration") == "reflectance":
+        if dataset_id.get("calibration") in [
+                # 8< v1.0
+                "reflectance",
+                # >8 v1.0
+                "unnormalized_reflectance"]:
             data = self._get_ref_dataset(data, ds_info)
 
         elif dataset_id.get("calibration") == "radiance":
             data = self._get_rad_dataset(data, ds_info, dataset_id)
 
         elif dataset_id.get("calibration") == "brightness_temperature":
-            # Converts um^-1 (wavenumbers) and (mW/m^2)/(str/cm^-1) (radiance data)
-            # to SI units m^-1, mW*m^-3*str^-1.
-            wave_number = 1. / (dataset_id["wavelength"][1] / 1e6)
             # MERSI-1 doesn't have additional corrections
             calibration_index = None if self.sensor_name == "mersi-1" else ds_info["calibration_index"]
+            # Converts um^-1 (wavenumbers) and (mW/m^2)/(str/cm^-1) (radiance data)
+            # to SI units m^-1, mW*m^-3*str^-1.
+            wavelength = self._get_central_wavelength(dataset_id["wavelength"], calibration_index)
+            wave_number = 1. / (wavelength / 1e6)
             data = self._get_bt_dataset(data, calibration_index, wave_number)
 
         data.attrs = attrs
@@ -184,15 +201,15 @@ class MERSIL1B(HDF5FileHandler):
             return data
 
     def _get_ref_dataset(self, data, ds_info):
-        """Get the dataset as reflectance.
+        """Get the dataset as unnormalized_reflectance.
 
         For MERSI-1/2/RM, coefficients will be as::
 
-            Reflectance = coeffs_1 + coeffs_2 * DN + coeffs_3 * DN ** 2
+            unnormalized_reflectance = coeffs_1 + coeffs_2 * DN + coeffs_3 * DN ** 2
 
-        For MERSI-LL, the DN value is in radiance and the reflectance could be calculated by::
+        For MERSI-LL, the DN value is in radiance and the unnormalized_reflectance could be calculated by::
 
-            Reflectance = Rad * pi / E0 * 100
+            unnormalized_reflectance = Rad * pi / E0 * 100
 
         Here E0 represents the solar irradiance of the specific band and is the coefficient.
 
@@ -211,7 +228,7 @@ class MERSIL1B(HDF5FileHandler):
 
         For MERSI-2/RM VIS bands, this could be calculated by::
 
-            Rad = Reflectance / 100 * E0 / pi
+            Rad = unnormalized_reflectance / 100 * E0 / pi
 
         For MERSI-2, E0 is in the attribute "Solar_Irradiance".
         For MERSI-RM, E0 is in the calibration dataset "Solar_Irradiance".
@@ -234,8 +251,39 @@ class MERSIL1B(HDF5FileHandler):
             rad = data
         return rad
 
+    def _get_central_wavelength(self, nominal_wavelength, calibration_index):
+        """Get the central wavelength (um) at which to convert radiance to brightness temperature.
+
+        The ``TBB_Trans_Coefficient`` pairs in the files are fitted against the
+        monochromatic brightness temperature at the band's effective central
+        wavelength, which the files state in ``Effect_Center_WaveLength``
+        (root attribute for MERSI-2/MERSI-3, ``Calibration/Effect_Center_WaveLength``
+        for MERSI-LL). The thermal bands are the last six values in either case.
+        When the file has no such value, or it falls outside the band's
+        wavelength range, the nominal central wavelength from the yaml is used.
+        """
+        nominal = nominal_wavelength[1]
+        if calibration_index is None:
+            return nominal
+        for key in ("/attr/Effect_Center_WaveLength", "Calibration/Effect_Center_WaveLength"):
+            try:
+                values = np.asarray(self[key], dtype=np.float64).ravel()
+            except KeyError:
+                continue
+            if values.size < N_TOT_IR_CHANS_LL:
+                continue
+            value = values[values.size - N_TOT_IR_CHANS_LL + calibration_index]
+            if np.isfinite(value) and nominal_wavelength[0] <= value <= nominal_wavelength[2]:
+                return float(value)
+        return nominal
+
     def _get_bt_dataset(self, data, calibration_index, wave_number):
         """Get the dataset as brightness temperature.
+
+        The radiance is first converted to a monochromatic brightness temperature
+        ``T_mono`` at ``wave_number``, then the band correction from the file is applied::
+
+            T = A * T_mono + B
 
         Apparently we don't use these calibration factors for Rad -> BT::
 
@@ -268,12 +316,12 @@ class MERSIL1B(HDF5FileHandler):
         elif self.sensor_name == "mersi-2":
             corr_coeff_a = float(self["/attr/TBB_Trans_Coefficient_A"][calibration_index])
             corr_coeff_b = float(self["/attr/TBB_Trans_Coefficient_B"][calibration_index])
-        elif self.sensor_name == "mersi-ll":
-            # MERSI-LL stores these coefficients differently
+        elif self.sensor_name in ("mersi-ll", "mersi-3"):
+            # MERSI-LL and MERSI-3 store the six A values followed by the six B values
             try:
                 coeffs = self["/attr/TBB_Trans_Coefficient"]
-                corr_coeff_a = coeffs[calibration_index]
-                corr_coeff_b = coeffs[calibration_index + N_TOT_IR_CHANS_LL]
+                corr_coeff_a = float(coeffs[calibration_index])
+                corr_coeff_b = float(coeffs[calibration_index + N_TOT_IR_CHANS_LL])
             except KeyError:
                 return data
         else:
@@ -281,8 +329,7 @@ class MERSIL1B(HDF5FileHandler):
             corr_coeff_a = 0
 
         if corr_coeff_a != 0:
-            data = (data - corr_coeff_b) / corr_coeff_a if self.sensor_name != "mersi-1" else \
-                data * corr_coeff_a + corr_coeff_b
+            data = data * corr_coeff_a + corr_coeff_b
         # some bands have 0 counts for the first N columns and
         # seem to be invalid data points
         data = data.where(data != 0)

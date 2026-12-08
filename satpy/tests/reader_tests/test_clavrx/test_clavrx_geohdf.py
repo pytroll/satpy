@@ -1,7 +1,6 @@
 """Module for testing the satpy.readers.clavrx module."""
 
 import os
-import unittest
 from unittest import mock
 
 import numpy as np
@@ -9,7 +8,9 @@ import pytest
 import xarray as xr
 from pyresample.geometry import AreaDefinition
 
+from satpy._config import config_search_paths
 from satpy.tests.reader_tests.test_hdf4_utils import FakeHDF4FileHandler
+from satpy.tests.utils import patch_base_classes
 
 DEFAULT_FILE_DTYPE = np.uint16
 DEFAULT_FILE_SHAPE = (10, 300)
@@ -100,29 +101,27 @@ class FakeHDF4FileHandlerGeo(FakeHDF4FileHandler):
         return file_content
 
 
-class TestCLAVRXReaderGeo(unittest.TestCase):
+class TestCLAVRXReaderGeo:
     """Test CLAVR-X Reader with Geo files."""
 
     yaml_file = "clavrx.yaml"
 
-    def setUp(self):
+    @pytest.fixture(autouse=True)
+    def _fake_handler(self):
         """Wrap HDF4 file handler with our own fake handler."""
-        from satpy._config import config_search_paths
         from satpy.readers.clavrx import CLAVRXHDF4FileHandler
-        self.reader_configs = config_search_paths(os.path.join("readers", self.yaml_file))
-        # http://stackoverflow.com/questions/12219967/how-to-mock-a-base-class-with-python-mock-library
-        self.p = mock.patch.object(CLAVRXHDF4FileHandler, "__bases__", (FakeHDF4FileHandlerGeo,))
-        self.fake_handler = self.p.start()
-        self.p.is_local = True
+        with patch_base_classes(CLAVRXHDF4FileHandler, FakeHDF4FileHandlerGeo):
+            yield
 
-    def tearDown(self):
-        """Stop wrapping the NetCDF4 file handler."""
-        self.p.stop()
+    @pytest.fixture
+    def reader_configs(self):
+        """Get the configuration files of the reader."""
+        return config_search_paths(os.path.join("readers", self.yaml_file))
 
-    def test_init(self):
+    def test_init(self, reader_configs):
         """Test basic init with no extra parameters."""
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "clavrx_H08_20180806_1800.level2.hdf",
         ])
@@ -131,12 +130,12 @@ class TestCLAVRXReaderGeo(unittest.TestCase):
         # make sure we have some files
         assert r.file_handlers
 
-    def test_no_nav_donor(self):
+    def test_no_nav_donor(self, reader_configs):
         """Test exception raised when no donor file is available."""
         import xarray as xr
 
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         fake_fn = "clavrx_H08_20180806_1800.level2.hdf"
         with mock.patch("satpy.readers.clavrx.SDS", xr.DataArray):
             loadables = r.select_files_from_pathnames([fake_fn])
@@ -146,12 +145,12 @@ class TestCLAVRXReaderGeo(unittest.TestCase):
             with pytest.raises(IOError, match=msg):
                 r.load(["refl_1_38um_nom", "variable2", "variable3"])
 
-    def test_load_all_old_donor(self):
+    def test_load_all_old_donor(self, reader_configs):
         """Test loading all test datasets with old donor."""
         import xarray as xr
 
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         with mock.patch("satpy.readers.clavrx.SDS", xr.DataArray):
             loadables = r.select_files_from_pathnames([
                 "clavrx_H08_20180806_1800.level2.hdf",
@@ -191,12 +190,12 @@ class TestCLAVRXReaderGeo(unittest.TestCase):
                 assert np.issubdtype(v.dtype, np.integer)
                 assert v.attrs.get("flag_meanings") is not None
 
-    def test_load_all_new_donor(self):
+    def test_load_all_new_donor(self, reader_configs):
         """Test loading all test datasets with new donor."""
         import xarray as xr
 
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         with mock.patch("satpy.readers.clavrx.SDS", xr.DataArray):
             loadables = r.select_files_from_pathnames([
                 "clavrx_H08_20180806_1800.level2.hdf",

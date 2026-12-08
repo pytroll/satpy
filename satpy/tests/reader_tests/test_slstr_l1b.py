@@ -2,7 +2,6 @@
 """Module for testing the satpy.readers.nc_slstr module."""
 
 import datetime as dt
-import unittest
 import unittest.mock as mock
 
 import numpy as np
@@ -22,6 +21,7 @@ local_id_keys_config = {"name": {
     "calibration": {
         "enum": [
             "reflectance",
+            "unnormalized_reflectance",
             "brightness_temperature",
             "radiance",
             "counts"
@@ -50,11 +50,10 @@ local_id_keys_config = {"name": {
 }
 
 
-class TestSLSTRL1B(unittest.TestCase):
+class TestSLSTRL1B:
     """Common setup for SLSTR_L1B tests."""
 
-    @mock.patch("satpy.readers.slstr_l1b.xr")
-    def setUp(self, xr_):
+    def setup_method(self):
         """Create a fake dataset using the given radiance data."""
         self.base_data = np.array(([1., 2., 3., 4., 5., 6., 7., 8., 9.],
                                    [7., 8., 9., 10., 11., 12., 13., 14., 15.],
@@ -273,6 +272,7 @@ class TestSLSTRCalibration(TestSLSTRL1B):
             test.get_dataset(ds_id, dict(filename_info, **{"file_key": "S5"}))
             mock_apply.assert_called()
 
+    # 8< v1.0
     @mock.patch("satpy.readers.slstr_l1b.xr")
     @mock.patch("satpy.readers.slstr_l1b.da")
     def test_reflectance_calibration(self, da_, xr_):
@@ -283,6 +283,22 @@ class TestSLSTRCalibration(TestSLSTRL1B):
                          "start_time": 0, "end_time": 0,
                          "stripe": "a", "view": "n", "baseline": 4}
         ds_id = make_dataid(name="S5", calibration="reflectance", stripe="a", view="nadir")
+        test = NCSLSTR1B("somedir/S1_radiance_an.nc", filename_info, "c")
+        data = test.get_dataset(ds_id, dict(filename_info, **{"file_key": "S5"}))
+        assert data.units == "%"
+        np.testing.assert_allclose(data.values, self.rad * np.pi)
+    # >8 v1.0
+
+    @mock.patch("satpy.readers.slstr_l1b.xr")
+    @mock.patch("satpy.readers.slstr_l1b.da")
+    def test_unnormalized_reflectance(self, da_, xr_):
+        """Test reflectance calibration."""
+        xr_.open_dataset.return_value = self.fake_dataset
+        da_.map_blocks.return_value = self.rad / 100.
+        filename_info = {"mission_id": "S3A", "dataset_name": "S5",
+                         "start_time": 0, "end_time": 0,
+                         "stripe": "a", "view": "n", "baseline": 4}
+        ds_id = make_dataid(name="S5", calibration="unnormalized_reflectance", stripe="a", view="nadir")
         test = NCSLSTR1B("somedir/S1_radiance_an.nc", filename_info, "c")
         data = test.get_dataset(ds_id, dict(filename_info, **{"file_key": "S5"}))
         assert data.units == "%"
