@@ -38,6 +38,12 @@ from satpy.readers.core.landsat import (
 )
 from satpy.readers.core.loading import load_reader
 
+# NOTE:
+# The following fixtures are not defined in this file, but are used and injected by Pytest:
+# - tmp_path_factory
+# - request
+# - tmp_path
+
 # ----------------------------------------------------
 # Constants ------------------------------------------
 # ----------------------------------------------------
