@@ -156,7 +156,7 @@ def _make_variable():
             "key_1": "value_1",
             "key_2": "value_2"
         },
-        data=da.ones((NUM_LINES, NUM_PIXELS), chunks=(ROWS_PER_SCAN, NUM_PIXELS))
+        data=da.ones((NUM_LINES, NUM_PIXELS), chunks=(ROWS_PER_SCAN, NUM_PIXELS), dtype=np.float32)
     )
 
 
@@ -270,6 +270,7 @@ def test_brightness_temperature_calibration(reader):
                                                        "chan_thermal_index": 3})
 
     expected_values = np.full((NUM_LINES, NUM_PIXELS), 1237.52069907)
+    assert calibrated_variable.dtype == np.float32
     np.testing.assert_allclose(calibrated_variable.values, expected_values)
 
 
@@ -283,6 +284,7 @@ def test_unnorm_reflectance_calibration(reader):
                                                        "chan_solar_index": 2})
 
     expected_values = np.full((NUM_LINES, NUM_PIXELS), 104.71975512 * EARTH_SUN_DISTANCE_RATIO ** 2)
+    assert calibrated_variable.dtype == np.float32
     np.testing.assert_allclose(calibrated_variable.values, expected_values)
     assert calibrated_variable.attrs == variable.attrs
 
