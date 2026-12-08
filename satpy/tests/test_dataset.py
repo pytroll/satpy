@@ -6,7 +6,14 @@ import datetime as dt
 import numpy as np
 import pytest
 
-from satpy.dataset.dataid import DataID, DataQuery, ModifierTuple, WavelengthRange, minimal_default_keys_config
+from satpy.dataset.dataid import (
+    DataID,
+    DataQuery,
+    ModifierTuple,
+    WavelengthRange,
+    default_id_keys_config,
+    minimal_default_keys_config,
+)
 from satpy.readers.pmw_channels_definitions import FrequencyDoubleSideBand, FrequencyQuadrupleSideBand, FrequencyRange
 from satpy.tests.utils import make_cid, make_dataid, make_dsq
 
@@ -670,7 +677,8 @@ class TestIDQueryInteractions:
         did2 = DataID(self.default_id_keys_config, name="cheese_shops", wavelength=(1.1, 2.1, 3.1))
         dsids, distances = dq.sort_dataids([did2, did])
         assert list(dsids) == [did, did2]
-        assert np.allclose(distances, [0, 0.1])
+        # one distance per key: name, wavelength, modifiers
+        assert np.allclose(distances, [(0, 0, 0), (0, 0.1, 0)])
 
         dq = DataQuery(name="cheese_shops")
         did = DataID(self.default_id_keys_config, name="cheese_shops", resolution=200)
@@ -701,38 +709,46 @@ class TestIDQueryInteractions:
         assert distances[0] < distances[1]
         assert distances[1] < distances[2]
 
-    def test_seviri_hrv_has_priority_over_vis008(self):
-        """Check that the HRV channel has priority over VIS008 when querying 0.8µm."""
-        dids = [DataID(self.default_id_keys_config, name="HRV",
-                       wavelength=WavelengthRange(min=0.5, central=0.7, max=0.9, unit="µm"), resolution=1000.134348869,
-                       calibration="reflectance", modifiers=()),
-                DataID(self.default_id_keys_config, name="HRV",
-                       wavelength=WavelengthRange(min=0.5, central=0.7, max=0.9, unit="µm"), resolution=1000.134348869,
-                       calibration="radiance", modifiers=()),
-                DataID(self.default_id_keys_config, name="HRV",
-                       wavelength=WavelengthRange(min=0.5, central=0.7, max=0.9, unit="µm"), resolution=1000.134348869,
-                       calibration="counts", modifiers=()),
-                DataID(self.default_id_keys_config, name="VIS006",
-                       wavelength=WavelengthRange(min=0.56, central=0.635, max=0.71, unit="µm"),
-                       resolution=3000.403165817, calibration="reflectance", modifiers=()),
-                DataID(self.default_id_keys_config, name="VIS006",
-                       wavelength=WavelengthRange(min=0.56, central=0.635, max=0.71, unit="µm"),
-                       resolution=3000.403165817, calibration="radiance", modifiers=()),
-                DataID(self.default_id_keys_config, name="VIS006",
-                       wavelength=WavelengthRange(min=0.56, central=0.635, max=0.71, unit="µm"),
-                       resolution=3000.403165817, calibration="counts", modifiers=()),
-                DataID(self.default_id_keys_config, name="VIS008",
-                       wavelength=WavelengthRange(min=0.74, central=0.81, max=0.88, unit="µm"),
-                       resolution=3000.403165817, calibration="reflectance", modifiers=()),
-                DataID(self.default_id_keys_config, name="VIS008",
-                       wavelength=WavelengthRange(min=0.74, central=0.81, max=0.88, unit="µm"),
-                       resolution=3000.403165817, calibration="radiance", modifiers=()),
-                DataID(self.default_id_keys_config, name="VIS008",
-                       wavelength=WavelengthRange(min=0.74, central=0.81, max=0.88, unit="µm"),
-                       resolution=3000.403165817, calibration="counts", modifiers=())]
-        dq = DataQuery(wavelength=0.8)
-        res, distances = dq.sort_dataids(dids)
-        assert res[0]["name"] == "HRV"
+
+@pytest.mark.parametrize(
+    ("query", "preferred", "other"),
+    [
+        pytest.param(
+            {"wavelength": 0.8},
+            {"name": "VIS008", "wavelength": (0.74, 0.81, 0.88), "resolution": 3000.403165817},
+            {"name": "HRV", "wavelength": (0.5, 0.7, 0.9), "resolution": 1000.134348869},
+            id="closer_wavelength_over_finer_resolution",
+        ),
+        pytest.param(
+            {"name": "M05"},
+            {"name": "M05", "resolution": 742, "calibration": "counts"},
+            {"name": "M05", "resolution": 1000, "calibration": "reflectance"},
+            id="finer_resolution_over_calibration",
+        ),
+        pytest.param(
+            {"name": "M05"},
+            {"name": "M05", "calibration": "reflectance", "modifiers": ("sunz_corrected", "rayleigh_corrected")},
+            {"name": "M05", "calibration": "unnormalized_reflectance", "modifiers": ()},
+            id="calibration_over_fewer_modifiers",
+        ),
+    ],
+)
+def test_sort_dataids_key_priority(query, preferred, other):
+    """Check that an earlier ID key decides the order before any later key is compared."""
+    preferred_id = DataID(default_id_keys_config, **preferred)
+    other_id = DataID(default_id_keys_config, **other)
+    dsids, distances = DataQuery(**query).sort_dataids([other_id, preferred_id])
+    assert list(dsids) == [preferred_id, other_id]
+    assert distances[0] < distances[1]
+
+
+def test_sort_dataids_non_matching_last():
+    """Check that a DataID not matching the query sorts last even if an earlier key is closer."""
+    non_matching = DataID(default_id_keys_config, name="M05", resolution=742, calibration="radiance")
+    matching = DataID(default_id_keys_config, name="M05", resolution=1000, calibration="reflectance")
+    dsids, distances = DataQuery(name="M05", calibration="reflectance").sort_dataids([non_matching, matching])
+    assert list(dsids) == [matching, non_matching]
+    assert distances[1] is np.inf
 
 
 def test_frequency_quadruple_side_band_class_method_convert():
