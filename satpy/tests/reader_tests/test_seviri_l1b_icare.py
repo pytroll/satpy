@@ -1,14 +1,16 @@
 """Tests for the SEVIRI L1b HDF4 from ICARE reader."""
 import os
-import unittest
 from unittest import mock
 
 import dask.array as da
 import numpy as np
 import pytest
 
+from satpy._config import config_search_paths
 from satpy.readers.core.loading import load_reader
+from satpy.readers.seviri_l1b_icare import SEVIRI_ICARE
 from satpy.tests.reader_tests.test_hdf4_utils import FakeHDF4FileHandler
+from satpy.tests.utils import patch_base_classes
 
 DEFAULT_FILE_DTYPE = np.uint16
 DEFAULT_FILE_SHAPE = (10, 300)
@@ -61,23 +63,21 @@ class FakeHDF4FileHandler2(FakeHDF4FileHandler):
         return file_content
 
 
-class TestSEVIRIICAREReader(unittest.TestCase):
+class TestSEVIRIICAREReader:
     """Test SEVIRI L1b HDF4 from ICARE Reader."""
 
     yaml_file = "seviri_l1b_icare.yaml"
 
-    def setUp(self):
+    @pytest.fixture(autouse=True)
+    def _fake_handler(self):
         """Wrap HDF4 file handler with own fake file handler."""
-        from satpy._config import config_search_paths
-        from satpy.readers.seviri_l1b_icare import SEVIRI_ICARE
-        self.reader_configs = config_search_paths(os.path.join("readers", self.yaml_file))
-        self.p = mock.patch.object(SEVIRI_ICARE, "__bases__", (FakeHDF4FileHandler2,))
-        self.fake_handler = self.p.start()
-        self.p.is_local = True
+        with patch_base_classes(SEVIRI_ICARE, FakeHDF4FileHandler2):
+            yield
 
-    def tearDown(self):
-        """Stop wrapping the HDF4 file handler."""
-        self.p.stop()
+    @pytest.fixture
+    def reader_configs(self):
+        """Get the configuration files of the reader."""
+        return config_search_paths(os.path.join("readers", self.yaml_file))
 
     def compare_areas(self, v):
         """Compare produced AreaDefinition with expected."""
@@ -94,9 +94,9 @@ class TestSEVIRIICAREReader(unittest.TestCase):
         np.testing.assert_almost_equal(v.attrs["area"].area_extent,
                                        test_area["area_extent"])
 
-    def test_init(self):
+    def test_init(self, reader_configs):
         """Test basic init with no extra parameters."""
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "GEO_L1B-MSG1_2004-12-29T12-15-00_G_VIS08_V1-04.hdf",
             "GEO_L1B-MSG1_2004-12-29T12-15-00_G_IR108_V1-04.hdf"
@@ -105,10 +105,10 @@ class TestSEVIRIICAREReader(unittest.TestCase):
         r.create_filehandlers(loadables)
         assert r.file_handlers
 
-    def test_load_dataset_vis(self):
+    def test_load_dataset_vis(self, reader_configs):
         """Test loading all datasets from a full swath file."""
         import datetime as dt
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "GEO_L1B-MSG1_2004-12-29T12-15-00_G_VIS08_V1-04.hdf"
         ])
@@ -120,9 +120,9 @@ class TestSEVIRIICAREReader(unittest.TestCase):
             assert v.attrs["end_time"] == date
             assert v.attrs["calibration"] == "reflectance"
 
-    def test_load_dataset_ir(self):
+    def test_load_dataset_ir(self, reader_configs):
         """Test loading all datasets from a full swath file."""
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "GEO_L1B-MSG1_2004-12-29T12-15-00_G_IR108_V1-04.hdf"
         ])
@@ -132,9 +132,9 @@ class TestSEVIRIICAREReader(unittest.TestCase):
         for v in datasets.values():
             assert v.attrs["calibration"] == "brightness_temperature"
 
-    def test_area_def_lores(self):
+    def test_area_def_lores(self, reader_configs):
         """Test loading all datasets from an area of interest file."""
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "GEO_L1B-MSG1_2004-12-29T12-15-00_G_VIS08_V1-04.hdf"
         ])
@@ -143,9 +143,9 @@ class TestSEVIRIICAREReader(unittest.TestCase):
         self.compare_areas(ds["VIS008"])
         assert ds["VIS008"].attrs["area"].proj_id == "msg_lowres"
 
-    def test_area_def_hires(self):
+    def test_area_def_hires(self, reader_configs):
         """Test loading all datasets from an area of interest file."""
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "GEO_L1B-MSG1_2004-12-29T12-15-00_G_HRV_V1-04.hdf",
         ])
@@ -168,7 +168,7 @@ class TestSEVIRIICAREReader(unittest.TestCase):
                         "FakeHDF4FileHandler2.get_test_content") as patched_func:
             def _run_target():
                 patched_func.return_value = file_data
-                return self.p.target(mock.MagicMock(),
+                return SEVIRI_ICARE(mock.MagicMock(),
                                      mock.MagicMock(),
                                      mock.MagicMock()).sensor_name
 
@@ -184,17 +184,17 @@ class TestSEVIRIICAREReader(unittest.TestCase):
     def test_bad_bandname(self):
         """Check reader raises an error if a band bandname is passed."""
         with pytest.raises(NameError):
-            self.p.target(mock.MagicMock(),
+            SEVIRI_ICARE(mock.MagicMock(),
                           mock.MagicMock(),
                           mock.MagicMock())._get_dsname({"name": "badband"})
 
-    def test_nocompute(self):
+    def test_nocompute(self, reader_configs):
         """Test that dask does not compute anything in the reader itself."""
         import dask
 
         from satpy.tests.utils import CustomScheduler
         with dask.config.set(scheduler=CustomScheduler(max_computes=0)):
-            r = load_reader(self.reader_configs)
+            r = load_reader(reader_configs)
             loadables = r.select_files_from_pathnames([
                 "GEO_L1B-MSG1_2004-12-29T12-15-00_G_VIS08_V1-04.hdf"
             ])

@@ -2,7 +2,6 @@
 """Module for testing the satpy.readers.nc_slstr module."""
 
 import datetime as dt
-import unittest
 import unittest.mock as mock
 
 import numpy as np
@@ -51,11 +50,10 @@ local_id_keys_config = {"name": {
 }
 
 
-class TestSLSTRL1B(unittest.TestCase):
+class TestSLSTRL1B:
     """Common setup for SLSTR_L1B tests."""
 
-    @mock.patch("satpy.readers.slstr_l1b.xr")
-    def setUp(self, xr_):
+    def setup_method(self):
         """Create a fake dataset using the given radiance data."""
         self.base_data = np.array(([1., 2., 3., 4., 5., 6., 7., 8., 9.],
                                    [7., 8., 9., 10., 11., 12., 13., 14., 15.],

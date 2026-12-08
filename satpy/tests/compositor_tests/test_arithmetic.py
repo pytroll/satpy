@@ -2,7 +2,6 @@
 """Tests for arithmetic compositors."""
 
 import datetime as dt
-import unittest
 
 import dask.array as da
 import numpy as np
@@ -10,10 +9,10 @@ import pytest
 import xarray as xr
 
 
-class TestDifferenceCompositor(unittest.TestCase):
+class TestDifferenceCompositor:
     """Test case for the difference compositor."""
 
-    def setUp(self):
+    def setup_method(self):
         """Create test data."""
         from pyresample.geometry import AreaDefinition
         area = AreaDefinition("test", "test", "test",
@@ -108,3 +107,5 @@ def test_sum_compositor(fake_dataset_pair):
     comp = SumCompositor(name="sum", standard_name="channel_sum")
     res = comp(fake_dataset_pair)
     np.testing.assert_allclose(res.values, 12)
+    assert res.attrs["name"] == "sum"
+    assert res.attrs["standard_name"] == "channel_sum"

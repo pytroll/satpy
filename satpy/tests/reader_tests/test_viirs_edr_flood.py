@@ -1,11 +1,12 @@
 """Tests for the VIIRS EDR Flood reader."""
 import os
-import unittest
-from unittest import mock
 
 import numpy as np
+import pytest
 
+from satpy._config import config_search_paths
 from satpy.tests.reader_tests.test_hdf4_utils import FakeHDF4FileHandler
+from satpy.tests.utils import patch_base_classes
 
 DEFAULT_FILE_DTYPE = np.uint16
 DEFAULT_FILE_SHAPE = (10, 300)
@@ -53,28 +54,27 @@ class FakeHDF4FileHandler2(FakeHDF4FileHandler):
         return file_content
 
 
-class TestVIIRSEDRFloodReader(unittest.TestCase):
+class TestVIIRSEDRFloodReader:
     """Test VIIRS EDR Flood Reader."""
 
     yaml_file = "viirs_edr_flood.yaml"
 
-    def setUp(self):
+    @pytest.fixture(autouse=True)
+    def _fake_handler(self):
         """Wrap HDF4 file handler with own fake file handler."""
-        from satpy._config import config_search_paths
         from satpy.readers.viirs_edr_flood import VIIRSEDRFlood
-        self.reader_configs = config_search_paths(os.path.join("readers", self.yaml_file))
-        self.p = mock.patch.object(VIIRSEDRFlood, "__bases__", (FakeHDF4FileHandler2,))
-        self.fake_handler = self.p.start()
-        self.p.is_local = True
+        with patch_base_classes(VIIRSEDRFlood, FakeHDF4FileHandler2):
+            yield
 
-    def tearDown(self):
-        """Stop wrapping the HDF4 file handler."""
-        self.p.stop()
+    @pytest.fixture
+    def reader_configs(self):
+        """Get the configuration files of the reader."""
+        return config_search_paths(os.path.join("readers", self.yaml_file))
 
-    def test_init(self):
+    def test_init(self, reader_configs):
         """Test basic init with no extra parameters."""
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "WATER_VIIRS_Prj_SVI_npp_d20180824_t1828213_e1839433_b35361_cspp_dev_10_300_01.hdf"
         ])
@@ -82,10 +82,10 @@ class TestVIIRSEDRFloodReader(unittest.TestCase):
         r.create_filehandlers(loadables)
         assert r.file_handlers
 
-    def test_load_dataset(self):
+    def test_load_dataset(self, reader_configs):
         """Test loading all datasets from a full swath file."""
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "WATER_VIIRS_Prj_SVI_npp_d20180824_t1828213_e1839433_b35361_cspp_dev_10_300_01.hdf"
         ])
@@ -95,10 +95,10 @@ class TestVIIRSEDRFloodReader(unittest.TestCase):
         for v in datasets.values():
             assert v.attrs["units"] == "none"
 
-    def test_load_dataset_aoi(self):
+    def test_load_dataset_aoi(self, reader_configs):
         """Test loading all datasets from an area of interest file."""
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "WATER_VIIRS_Prj_SVI_npp_d20180824_t1828213_e1839433_b35361_cspp_dev_001_10_300_01.hdf"
         ])

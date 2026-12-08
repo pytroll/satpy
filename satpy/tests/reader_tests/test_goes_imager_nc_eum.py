@@ -1,22 +1,20 @@
 """Tests for the goes imager nc reader (EUMETSAT variant)."""
 
-import unittest
 from unittest import mock
 
 import numpy as np
+import pytest
 import xarray as xr
 
 from satpy.readers.goes_imager_nc import is_vis_channel
 from satpy.tests.utils import make_dataid
 
 
-class GOESNCEUMFileHandlerRadianceTest(unittest.TestCase):
+class TestGOESNCEUMFileHandlerRadiance:
     """Tests for the radiances."""
 
-    longMessage = True
-
-    @mock.patch("satpy.readers.goes_imager_nc.xr")
-    def setUp(self, xr_):
+    @pytest.fixture(autouse=True)
+    def _setup_file_handler(self):
         """Set up the tests."""
         from satpy.readers.goes_imager_nc import CALIB_COEFS, GOESEUMNCFileHandler
 
@@ -35,21 +33,22 @@ class GOESNCEUMFileHandlerRadianceTest(unittest.TestCase):
         self.lat = np.repeat(np.linspace(-150, 150, nrows), ncols).reshape(
             nrows, ncols)  # Includes invalid values to be masked
 
-        xr_.open_dataset.return_value = xr.Dataset(
-            {"data": xr.DataArray(data=self.radiance, dims=("time", "yc", "xc")),
-             "time": xr.DataArray(data=np.array([0], dtype="datetime64[ns]"),
-                                  dims=("time",)),
-             "bands": xr.DataArray(data=np.array([1]))},
-            attrs={"Satellite Sensor": "G-15"})
+        with mock.patch("satpy.readers.goes_imager_nc.xr") as xr_:
+            xr_.open_dataset.return_value = xr.Dataset(
+                {"data": xr.DataArray(data=self.radiance, dims=("time", "yc", "xc")),
+                 "time": xr.DataArray(data=np.array([0], dtype="datetime64[ns]"),
+                                      dims=("time",)),
+                 "bands": xr.DataArray(data=np.array([1]))},
+                attrs={"Satellite Sensor": "G-15"})
 
-        geo_data = xr.Dataset(
-            {"lon": xr.DataArray(data=self.lon, dims=("yc", "xc")),
-             "lat": xr.DataArray(data=self.lat, dims=("yc", "xc"))},
-            attrs={"Satellite Sensor": "G-15"})
+            geo_data = xr.Dataset(
+                {"lon": xr.DataArray(data=self.lon, dims=("yc", "xc")),
+                 "lat": xr.DataArray(data=self.lat, dims=("yc", "xc"))},
+                attrs={"Satellite Sensor": "G-15"})
 
-        # Instantiate reader using the mocked open_dataset() method
-        self.reader = GOESEUMNCFileHandler(filename="dummy", filename_info={},
-                                           filetype_info={}, geo_data=geo_data)
+            # Instantiate reader using the mocked open_dataset() method
+            self.reader = GOESEUMNCFileHandler(filename="dummy", filename_info={},
+                                               filetype_info={}, geo_data=geo_data)
 
     def test_get_dataset_radiance(self):
         """Test getting the radiances."""
@@ -97,13 +96,11 @@ class GOESNCEUMFileHandlerRadianceTest(unittest.TestCase):
                 assert sector == sector_ref, "Incorrect sector identification"
 
 
-class GOESNCEUMFileHandlerVISTest(unittest.TestCase):
+class TestGOESNCEUMFileHandlerVIS:
     """Testing the unnormalized_reflectance."""
 
-    longMessage = True
-
-    @mock.patch("satpy.readers.goes_imager_nc.xr")
-    def setUp(self, xr_):
+    @pytest.fixture(autouse=True)
+    def _setup_file_handler(self):
         """Set up the tests."""
         from satpy.readers.goes_imager_nc import CALIB_COEFS, GOESEUMNCFileHandler
 
@@ -122,21 +119,22 @@ class GOESNCEUMFileHandlerVISTest(unittest.TestCase):
         self.lat = np.repeat(np.linspace(-150, 150, nrows), ncols).reshape(
             nrows, ncols)  # Includes invalid values to be masked
 
-        xr_.open_dataset.return_value = xr.Dataset(
-            {"data": xr.DataArray(data=self.vis_data, dims=("time", "yc", "xc")),
-             "time": xr.DataArray(data=np.array([0], dtype="datetime64[ns]"),
-                                  dims=("time",)),
-             "bands": xr.DataArray(data=np.array([1]))},
-            attrs={"Satellite Sensor": "G-15"})
+        with mock.patch("satpy.readers.goes_imager_nc.xr") as xr_:
+            xr_.open_dataset.return_value = xr.Dataset(
+                {"data": xr.DataArray(data=self.vis_data, dims=("time", "yc", "xc")),
+                 "time": xr.DataArray(data=np.array([0], dtype="datetime64[ns]"),
+                                      dims=("time",)),
+                 "bands": xr.DataArray(data=np.array([1]))},
+                attrs={"Satellite Sensor": "G-15"})
 
-        geo_data = xr.Dataset(
-            {"lon": xr.DataArray(data=self.lon, dims=("yc", "xc")),
-             "lat": xr.DataArray(data=self.lat, dims=("yc", "xc"))},
-            attrs={"Satellite Sensor": "G-15"})
+            geo_data = xr.Dataset(
+                {"lon": xr.DataArray(data=self.lon, dims=("yc", "xc")),
+                 "lat": xr.DataArray(data=self.lat, dims=("yc", "xc"))},
+                attrs={"Satellite Sensor": "G-15"})
 
-        # Instantiate reader using the mocked open_dataset() method
-        self.reader = GOESEUMNCFileHandler(filename="dummy", filename_info={},
-                                           filetype_info={}, geo_data=geo_data)
+            # Instantiate reader using the mocked open_dataset() method
+            self.reader = GOESEUMNCFileHandler(filename="dummy", filename_info={},
+                                               filetype_info={}, geo_data=geo_data)
 
     def test_get_dataset_vis(self):
         """Test getting the visible data."""

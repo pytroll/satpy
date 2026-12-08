@@ -209,8 +209,8 @@ class Scene:
         will be consulted.
 
         """
-        start_times = [data_arr.attrs["start_time"] for data_arr in self.values()
-                       if "start_time" in data_arr.attrs]
+        start_times = [start_time for data_arr in self.values()
+                       if (start_time := data_arr.attrs.get("start_time")) is not None]
         if not start_times:
             start_times = self._reader_times("start_time")
         if not start_times:
@@ -226,8 +226,8 @@ class Scene:
         :attr:`Scene.start_time` is returned.
 
         """
-        end_times = [data_arr.attrs["end_time"] for data_arr in self.values()
-                     if "end_time" in data_arr.attrs]
+        end_times = [end_time for data_arr in self.values()
+                     if (end_time := data_arr.attrs.get("end_time")) is not None]
         if not end_times:
             end_times = self._reader_times("end_time")
         if not end_times:
@@ -581,9 +581,14 @@ class Scene:
 
         return datasets_by_area.items()
 
+    # 8< v1.0
     def keys(self, **kwargs):
         """Get DataID keys for the underlying data container."""
         return self._datasets.keys(**kwargs)
+    # >8 v1.0
+    # def keys(self):
+    #     """Get DataID keys for the underlying data container."""
+    #     return self._datasets.keys()
 
     def values(self):
         """Get values for the underlying data container."""
@@ -1345,8 +1350,8 @@ class Scene:
         new_scn = self.copy()
         datasets = compute(*(new_scn._datasets.values()), **kwargs)
 
-        for i, k in enumerate(new_scn._datasets.keys()):
-            new_scn[k] = datasets[i]
+        for k, ds in zip(new_scn._datasets.keys(), datasets):
+            new_scn[k] = ds
 
         return new_scn
 
@@ -1359,8 +1364,8 @@ class Scene:
         new_scn = self.copy()
         datasets = persist(*(new_scn._datasets.values()), **kwargs)
 
-        for i, k in enumerate(new_scn._datasets.keys()):
-            new_scn[k] = datasets[i]
+        for k, ds in zip(new_scn._datasets.keys(), datasets):
+            new_scn[k] = ds
 
         return new_scn
 

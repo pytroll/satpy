@@ -104,10 +104,6 @@ class LandsatProduct:
     pan_extent: tuple | None = None  # area extent of the panchromatic band B8, if any
     wavelengths: dict = field(default_factory=dict)  # band wavelengths which depend on the platform (MSS)
     absent_datasets: tuple = ()  # datasets of the reader not produced by this platform (MSS)
-    # 8< v1.0
-    # Products offering both the deprecated 'reflectance' and the 'unnormalized_reflectance' calibrations
-    has_unnormalized_reflectance: bool = False
-    # >8 v1.0
 
     @property
     def level(self):
@@ -160,7 +156,7 @@ PRODUCTS = [
                      "B11": (0.0003342, 0.1, 480.8883, 1201.1442)},
         saturation={"B1": False, "B2": False, "B3": False, "B4": True, "B5": False, "B6": False, "B7": False,
                     "B8": False, "B9": False},
-        thermal="B11", has_angles=True, has_unnormalized_reflectance=True,
+        thermal="B11", has_angles=True,
     ),
     LandsatProduct(
         id="oli_tirs_l2", reader="oli_tirs_l2_tif", prefix="LC09_L2SP_029030_20240616_20240617_02_T1",
@@ -265,15 +261,14 @@ class CalibrationCase:
     expected: Callable  # expected(counts, coefficients of the dataset in ``LandsatProduct.calibration``)
     deprecated: bool = False  # whether loading it raises a DeprecationWarning
 
-
-# Functions computing the expected calibrated values, see ``LandsatProduct.calibration`` for the coefficients.
-# They are applied to the counts as float64, so they are an independent reference for the float32 reader output.
-
     @property
     def id(self):
         """Test id."""
         return f"{self.dataset}-{self.calibration}"
 
+
+# Functions computing the expected calibrated values, see ``LandsatProduct.calibration`` for the coefficients.
+# They are applied to the counts as float64, so they are an independent reference for the float32 reader output.
 
 def _counts(counts, coefs):
     return counts
@@ -312,17 +307,16 @@ def _spectral_cases(product):
     if product.level == 2:
         return cases + [CalibrationCase(SPECTRAL, "reflectance", "%", "surface_bidirectional_reflectance",
                                         _l2_reflectance)]
-    cases += [CalibrationCase(SPECTRAL, "radiance", RADIANCE_UNITS, TOA_RADIANCE, _linear),
-              # 8< v1.0
-              CalibrationCase(SPECTRAL, "reflectance", "%", "toa_bidirectional_reflectance", _l1_reflectance,
-                              deprecated=True),
-              # >8 v1.0
-              ]
-    if product.has_unnormalized_reflectance:
-        cases.append(CalibrationCase(
-            SPECTRAL, "unnormalized_reflectance", "%",
-            "product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance", _l1_reflectance))
-    return cases
+    # Level-1 reflectance is not normalized by the solar zenith angle, unlike the level-2 surface reflectance
+    return cases + [
+        CalibrationCase(SPECTRAL, "radiance", RADIANCE_UNITS, TOA_RADIANCE, _linear),
+        CalibrationCase(SPECTRAL, "unnormalized_reflectance", "%",
+                        "product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance", _l1_reflectance),
+        # 8< v1.0
+        CalibrationCase(SPECTRAL, "reflectance", "%", "toa_bidirectional_reflectance", _l1_reflectance,
+                        deprecated=True),
+        # >8 v1.0
+    ]
 
 
 def _thermal_cases(product):
@@ -556,8 +550,10 @@ def _actual_attrs(data_arr):
             "saturated": data_arr.attrs.get("saturated")}
 
 
+# 8< v1.0
 # Loading 'reflectance', the default calibration of the spectral bands, is deprecated for level-1 products
 @pytest.mark.filterwarnings("ignore:The 'reflectance' calibration:DeprecationWarning")
+# >8 v1.0
 @pytest.mark.parametrize("product", product_params(), indirect=True)
 def test_all_datasets_load(product, landsat_files):
     """Test that every dataset of the reader is available and loads, not only the bands used in other tests."""
@@ -567,6 +563,25 @@ def test_all_datasets_load(product, landsat_files):
 
     scn.load(scn.available_dataset_names())
     assert {data_id["name"] for data_id in scn.keys()} == set(landsat_files.paths)
+
+
+def _bands_with_calibration(scn, calibration):
+    return {data_id["name"] for data_id in scn.all_dataset_ids() if data_id.get("calibration") == calibration}
+
+
+@pytest.mark.parametrize("product", product_params(), indirect=True)
+def test_unnormalized_reflectance_availability(product, landsat_files):
+    """Test that every level-1 reflective band, and no level-2 band, has the unnormalized reflectance calibration."""
+    # The calibration tests only load B4, the other bands are checked here from the reader configuration
+    scn = Scene(reader=product.reader, filenames=landsat_files.all_paths)
+    unnormalized_bands = _bands_with_calibration(scn, "unnormalized_reflectance")
+    if product.level == 2:
+        assert not unnormalized_bands
+        return
+    # Every level-1 band has radiance, and the reflective bands are the ones without brightness temperature
+    reflective_bands = _bands_with_calibration(scn, "radiance") - _bands_with_calibration(scn, "brightness_temperature")
+    assert reflective_bands
+    assert unnormalized_bands == reflective_bands
 
 
 # The files are given to the Scene as paths, or as FSFile objects like files on remote file systems
@@ -589,10 +604,14 @@ def test_basic_load(product, landsat_files, to_filenames):
 
 def _expect_deprecation(deprecated):
     if deprecated:
-        return pytest.warns(DeprecationWarning, match="'reflectance' is deprecated")
+        return pytest.warns(DeprecationWarning, match="'reflectance' calibration for Landsat L1")
     return contextlib.nullcontext()
 
 
+# 8< v1.0
+# Calibrations not marked as deprecated, like the level-2 'reflectance', must not raise the deprecation warning
+@pytest.mark.filterwarnings("error:The 'reflectance' calibration:DeprecationWarning")
+# >8 v1.0
 @pytest.mark.parametrize(("product", "case"), product_case_params(_calibration_cases), indirect=["product"])
 def test_calibration(product, case, landsat_files):
     """Test the calibrated values, units and standard names, with fill values masked."""
