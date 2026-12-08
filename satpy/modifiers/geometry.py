@@ -217,14 +217,12 @@ class EffectiveSolarPathLengthCorrector(SunZenithCorrectorBase):
         """Collect custom configuration values.
 
         Args:
-            # 8< v1.0
             correction_limit:
                 Solar zenith angle in degrees where correction limiting
                 begins. Deprecated.
 
             max_sza:
                 Maximum valid angle in degrees for solar zenith angle correction. Deprecated.
-            # >8 v1.0
 
             **kwargs:
                 Additional keyword arguments passed to the parent class.
