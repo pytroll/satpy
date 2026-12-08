@@ -46,6 +46,7 @@ class METimageL1BNCFileHandler(METimageNCBaseFileHandler):
         self._bt_conversion_a = self["data/calibration_data/bt_conversion_a"].values
         self._bt_conversion_b = self["data/calibration_data/bt_conversion_b"].values
         self._channel_cw_thermal = self["data/calibration_data/channel_cw_thermal"].values
+        self._earth_sun_distance = np.float32(self["status/satellite/earth_sun_distance_ratio"])
         # Operational products name this variable in lowercase; pre-launch test
         # data (2021-era "_T_" dissemination granules) used a leading capital B.
         try:
@@ -92,8 +93,7 @@ class METimageL1BNCFileHandler(METimageNCBaseFileHandler):
             chan_index = dataset_info["chan_solar_index"]
             isi = self._integrated_solar_irradiance[chan_index]
             # Perform the calibration
-            sun_earth_distance = self["status/satellite/earth_sun_distance_ratio"]
-            calibrated_variable = self._calibrate_refl(variable, isi, sun_earth_distance)
+            calibrated_variable = self._calibrate_refl(variable, isi, self._earth_sun_distance)
             calibrated_variable.attrs = variable.attrs
         # >8 v1.0
         elif calibration_name == "unnormalized_reflectance":
@@ -101,8 +101,7 @@ class METimageL1BNCFileHandler(METimageNCBaseFileHandler):
             chan_index = dataset_info["chan_solar_index"]
             isi = self._integrated_solar_irradiance[chan_index]
             # Perform the calibration
-            sun_earth_distance = self["status/satellite/earth_sun_distance_ratio"]
-            calibrated_variable = self._calibrate_refl(variable, isi, sun_earth_distance)
+            calibrated_variable = self._calibrate_refl(variable, isi, self._earth_sun_distance)
             calibrated_variable.attrs = variable.attrs
         elif calibration_name == "radiance":
             calibrated_variable = variable
@@ -172,7 +171,7 @@ class METimageL1BNCFileHandler(METimageNCBaseFileHandler):
         """Perform the calibration to brightness temperature.
 
         Args:
-            radiance: numpy ndarray containing the radiance values.
+            radiance: xarray DataArray containing the radiance values.
             cw: center wavelength [μm].
             a: temperature coefficient [-].
             b: temperature coefficient [K].
@@ -190,7 +189,7 @@ class METimageL1BNCFileHandler(METimageNCBaseFileHandler):
         """Perform the calibration to reflectance.
 
         Args:
-            radiance: numpy ndarray containing the radiance values.
+            radiance: xarray DataArray containing the radiance values.
             isi: integrated solar irradiance [W/(m2 * μm)].
             sun_earth_distance: Earth-Sun distance [AU].
 
