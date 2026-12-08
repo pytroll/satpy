@@ -39,6 +39,7 @@ Mode A (single band, ``VISR``)
     IR: ``counts`` and ``brightness_temperature``. The raw counts are
     already on the documented VISSR brightness scale, so
     T = 418 - B for B >= 176 and T = 330 - B / 2 below that (kelvin).
+
     VIS: ``counts`` and ``unnormalized_reflectance``. The counts are
     6-bit values stored in a byte (multiples of 4, at most 252). They are
     proportional to the square root of the radiance (Kidder and Vonder Haar,
