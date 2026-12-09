@@ -595,12 +595,16 @@ class ModuleTestFCIL1cNcReader:
             assert res[ch].attrs[key] == item
 
     @staticmethod
-    def _get_assert_erased_attrs_and_empty_ancillary_variables(res, ch):
-        """Test that the attributes listed have been erased, and that the ancillary variable attr is empty."""
+    def _get_assert_erased_attrs(res, ch):
+        """Test that the attributes listed have been erased."""
         LIST_ATTRIBUTES = ["add_offset", "warm_add_offset", "scale_factor",
                            "warm_scale_factor", "valid_range"]
         for atr in LIST_ATTRIBUTES:
-            assert atr not in res[ch].attrsĸ
+            assert atr not in res[ch].attrs
+
+    @staticmethod
+    def _get_assert_empty_ancillary_var(res, ch):
+        """Test that the ancillary variable attr is empty."""
         assert res[ch].attrs["ancillary_variables"] == []
 
     @staticmethod
@@ -633,12 +637,15 @@ class ModuleTestFCIL1cNcReader:
     def _get_assert_load(self, res, ch, dict_arg, filenames):
         """Test the value for different channels."""
         self._get_assert_attrs(res, ch, dict_arg["attrs_dict"])
+        self._get_assert_empty_ancillary_var(res, ch)
+
         if dict_arg["attrs_dict"]["calibration"] in ["radiance", "brightness_temperature",
                                                      # 8< v1.0
                                                      "reflectance",
                                                      # >8 v1.0
                                                      "unnormalized_reflectance"]:
             self._get_assert_erased_attrs(res, ch)
+
         if dict_arg["attrs_dict"]["calibration"] in [
                 # 8< v1.0
                 "reflectance",
