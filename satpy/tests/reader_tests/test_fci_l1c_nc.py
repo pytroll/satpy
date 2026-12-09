@@ -595,12 +595,13 @@ class ModuleTestFCIL1cNcReader:
             assert res[ch].attrs[key] == item
 
     @staticmethod
-    def _get_assert_erased_attrs(res, ch):
-        """Test that the attributes listed have been erased."""
+    def _get_assert_erased_attrs_and_empty_ancillary_variables(res, ch):
+        """Test that the attributes listed have been erased, and that the ancillary variable attr is empty."""
         LIST_ATTRIBUTES = ["add_offset", "warm_add_offset", "scale_factor",
                            "warm_scale_factor", "valid_range"]
         for atr in LIST_ATTRIBUTES:
-            assert atr not in res[ch].attrs
+            assert atr not in res[ch].attrsĸ
+        assert res[ch].attrs["ancillary_variables"] == []
 
     @staticmethod
     def _unnormalized_reflectance_test(tab, filenames):
