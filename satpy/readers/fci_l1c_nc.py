@@ -118,17 +118,18 @@ Auxiliary Datasets
 For each channel, the reader also supports a number of auxiliary datasets, such as the ``pixel_quality``,
 the ``index_map`` and the related geometric and acquisition parameters: ``time`` (the pixel-wise acquisition time),
 ``subsatellite_latitude``, ``subsatellite_longitude``, ``platform_altitude``, ``subsolar_latitude``,
-``subsolar_longitude``, ``"earth_sun_distance"``, ``"sun_satellite_distance"``,
-``"swath_number"``, and ``"swath_direction"``.
+``subsolar_longitude``, ``earth_sun_distance``, ``sun_satellite_distance``,
+``swath_number``, and ``swath_direction``.
 
 All auxiliary data can be obtained by prepending the channel name such as
 ``"vis_04_time"`` or ``"vis_04_subsolar_latitude"``, and using this as a dataset to load alongside the actual channel.
 
 .. note::
     The pixel quality is included in the ``ancillary_variables`` attribute for ``effective_radiance``
-    variables inside the L1c NetCDF files. The reader, however, will drop this attribute to avoid the overhead
-    of automatically loading the pixel quality each time for each channel. Users that need a channel pixel
-    quality can load it explicitly as a dataset it in the ``load`` call with e.g. ``vis_04_pixel_quality``.
+    variables inside the L1c NetCDF files. The reader, however, since satpy>0.60
+    will drop this attribute to avoid the overhead of automatically loading the pixel quality each time for
+    each channel. Users that need a channel pixel quality can load it explicitly
+    as a dataset in the ``load`` call with e.g. ``vis_04_pixel_quality``.
 
 Memory Footprint
 ================
