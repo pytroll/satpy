@@ -427,9 +427,15 @@ def _get_observation_time(data_arr: xr.DataArray, chunks: tuple) -> dt.datetime 
     """
     if "acq_time" not in data_arr.coords:
         return data_arr.attrs["start_time"]
-    line_times = da.asarray(data_arr.coords["acq_time"].data)[:, np.newaxis].rechunk((chunks[0], 1))
+    acq_time = data_arr.coords["acq_time"]
+    pixel_times = da.asarray(acq_time.data)
+    if acq_time.dims == ("y",):
+        pixel_times = pixel_times[:, np.newaxis]
+    # rechunk before broadcasting so that no chunk has to be split afterwards
+    pixel_times = pixel_times.rechunk(tuple(dim_chunks if dim_size > 1 else 1
+                                            for dim_chunks, dim_size in zip(chunks, pixel_times.shape)))
     shape = tuple(sum(dim_chunks) for dim_chunks in chunks)
-    return da.broadcast_to(line_times, shape, chunks=chunks)
+    return da.broadcast_to(pixel_times, shape, chunks=chunks)
 
 
 @cache_to_zarr_if("cache_lonlats", sanitize_args_func=_sanitize_args_with_chunks)
