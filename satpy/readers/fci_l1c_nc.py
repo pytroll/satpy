@@ -439,6 +439,8 @@ class FCIL1cNCFileHandler(NetCDF4FsspecFileHandler):
             resattrs.pop("scale_factor")
             resattrs.pop("warm_scale_factor")
             resattrs.pop("valid_range")
+            resattrs.pop("valid_cold_range")
+            resattrs.pop("comment")
             # Some xarray versions can propagate _FillValue too:
             resattrs.pop("_FillValue", None)
 

@@ -598,7 +598,7 @@ class ModuleTestFCIL1cNcReader:
     def _get_assert_erased_attrs(res, ch):
         """Test that the attributes listed have been erased."""
         LIST_ATTRIBUTES = ["add_offset", "warm_add_offset", "scale_factor",
-                           "warm_scale_factor", "valid_range"]
+                           "warm_scale_factor", "valid_range", "comment", "valid_cold_range"]
         for atr in LIST_ATTRIBUTES:
             assert atr not in res[ch].attrs
 
