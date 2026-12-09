@@ -17,11 +17,11 @@ release note supplied with the sample data (a MAG document that is not
 publicly available). Product versions and configurations evolve; the files
 themselves remain the authority for the variables they contain.
 
-Terminology: ISO 80000-3:2019 uses **repetency** for the quantity commonly
-called wavenumber. The `Level 1 data guide <irs_l1_user_guide_>`_ uses
-“repetency (wavenumber)” where it helps connect the ISO term to community
-usage; literal IRS product variable and dimension names such as ``wavenumber``
-remain unchanged for compatibility.
+Terminology: ISO 80000-3:2019 uses **repetency** for the quantity the IRS
+products and `Level 1 data guide <irs_l1_user_guide_>`_ call wavenumber. This
+design document uses “repetency (wavenumber)” to introduce the ISO term
+alongside common usage; literal IRS product variable and dimension names such
+as ``wavenumber`` remain unchanged for compatibility.
 
 Current reader scope
 --------------------
