@@ -1,10 +1,12 @@
 """Utilities shared by the SAR readers.
 
-The SAR readers provide the calibrated data (sigma nought, beta nought, gamma) as power ratios, ie the ratio of the
-scattered power to the incident power per unit area, never as amplitudes. The units are thus "1" for the ``natural``
-quantity, and "dB" for the ``dB`` quantity, which is ten times the base 10 logarithm of the power ratio. The
-digital numbers of the products can be either the amplitude or the power of the signal depending on the format, and
-are converted to power before calibration.
+The radar measures the power it receives relative to the power it transmitted. The calibration converts this to
+the radar cross section per unit area (sigma nought, beta nought and gamma, depending on the reference area), which
+describes the surface independently of the distance and of the antenna. This is a ratio of powers (in m²/m², ie
+dimensionless), and the SAR readers always provide it as such, never as an amplitude. The units are thus "1" for the
+``natural`` quantity, and "dB" for the ``dB`` quantity, which is ten times the base 10 logarithm of the power ratio.
+The digital numbers of the products can be either the amplitude or the power of the signal depending on the format,
+and are converted to power before calibration.
 """
 
 import datetime as dt
