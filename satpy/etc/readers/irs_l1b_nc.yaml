@@ -1,5 +1,5 @@
 reader:
-  name: irs_l1b
+  name: irs_l1b_nc
   short_name: MTG IRS L1B
   long_name: MTG IRS Level 1B Principal Components
   description: >
@@ -13,8 +13,6 @@ reader:
 
 file_types:
   irs_l1b_pc:
-    file_reader: !!python/name:satpy.readers.irs_l1b.IrsL1BFileHandler
-    product: PC
-    level: l1b
+    file_reader: !!python/name:satpy.readers.irs_l1b.IRSL1BFileHandler
     file_patterns:
       - "{pflag}_{country}-{organization}-{location},{data_designator},{spacecraft}+IRS-1B-PC--{coverage}--CHK-BODY---{format}_{creation_flag}_{originator}_{generation_time:%Y%m%d%H%M%S}_{facility}_{environment}_{sensing_start_time:%Y%m%d%H%M%S}_{sensing_end_time:%Y%m%d%H%M%S}_{processing_mode}__{disposition_mode}_{repeat_cycle}_{count}.nc"

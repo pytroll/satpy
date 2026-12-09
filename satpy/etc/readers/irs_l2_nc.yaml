@@ -1,5 +1,5 @@
 reader:
-  name: irs_l2
+  name: irs_l2_nc
   short_name: MTG IRS L2
   long_name: MTG IRS Level 2 State Vector Product
   description: >
@@ -12,8 +12,6 @@ reader:
 
 file_types:
   irs_l2_svp:
-    file_reader: !!python/name:satpy.readers.irs_l2.IrsL2FileHandler
-    product: SVP
-    level: l2
+    file_reader: !!python/name:satpy.readers.irs_l2.IRSL2FileHandler
     file_patterns:
       - "{pflag}_{country}-{organization}-{location},{data_designator},{spacecraft}+IRS-2-SVP--{coverage}--CHK-BODY---{format}_{creation_flag}_{originator}_{generation_time:%Y%m%d%H%M%S}_{facility}_{environment}_{sensing_start_time:%Y%m%d%H%M%S}_{sensing_end_time:%Y%m%d%H%M%S}_{processing_mode}__{disposition_mode}_{repeat_cycle}_{count}.nc"

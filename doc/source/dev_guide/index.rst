@@ -20,6 +20,7 @@ at the pages listed below.
     aux_data
     writing_tests
     testing
+    irs_reader_design
 
 Coding guidelines
 =================
