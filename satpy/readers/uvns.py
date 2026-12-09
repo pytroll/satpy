@@ -706,7 +706,7 @@ class Sentinel5WavelengthHandler(WavelengthHandler):
         valid range are treated as unavailable.
 
         Returns:
-        -------
+        --------
         dict
             Mapping of derived dataset name to Satpy dataset metadata.
         """
@@ -1013,7 +1013,7 @@ class Sentinel4WavelengthHandler(WavelengthHandler):
         as having no wavelength solution.
 
         Returns:
-        -------
+        --------
         dict
             Mapping of derived dataset name to Satpy dataset metadata.
         """
@@ -1163,7 +1163,7 @@ class Sentinel4WavelengthHandler(WavelengthHandler):
         """Load a Sentinel-4 spectral-map coefficient dataset.
 
         Raises:
-        ------
+        -------
         KeyError
             If the spectral map contains no Chebyshev coefficients.
         """
