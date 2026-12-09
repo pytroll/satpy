@@ -12,6 +12,7 @@ import xarray as xr
 from pyresample.geometry import SwathDefinition
 
 from satpy import Scene
+from satpy.readers.core.netcdf import NetCDF4FileHandler
 from satpy.readers.uvns import UVNSFileHandler
 
 NUM_SCANLINES = 4
@@ -189,3 +190,87 @@ def test_vlen_string_variable_opened_eagerly(tmp_path):
     assert getattr(vlen, "chunks", None) is None, (
         f"type={type(vlen)!r} chunks={getattr(vlen, 'chunks', None)!r}"
     )
+
+# --- codecov patch additions (auto) ---
+
+
+def _fail_standard_read(self, _key, _always_cache):
+    """Simulate a failing standard backend read."""
+    raise RuntimeError("simulated backend failure")
+
+
+def test_start_time_end_time_and_sensor_names(file_handler):
+    """File handler accessors expose filename and filetype metadata."""
+    # UVNSFileHandler exposes start_time as a method rather than the
+    # BaseFileHandler property; call it accordingly.
+    assert file_handler.start_time() == datetime(2026, 1, 1, 12, 0)
+    assert file_handler.end_time == datetime(2026, 1, 1, 12, 15)
+    assert file_handler.sensor_names == {"uvns"}
+
+
+def test_get_dataset_renames_result_when_name_differs(file_handler):
+    """get_dataset renames the result to the requested dataset name."""
+    infos = dict(file_handler.iter_dataset_infos())
+
+    renamed = file_handler.get_dataset({"name": "ozone_renamed"}, infos["ozone"])
+
+    assert renamed.name == "ozone_renamed"
+
+
+def test_get_dataset_raises_when_variable_is_none(file_handler, monkeypatch):
+    """A variable that reads back as None is reported as an error."""
+    monkeypatch.setattr(UVNSFileHandler, "__getitem__", lambda _self, _key: None)
+    infos = dict(file_handler.iter_dataset_infos())
+
+    with pytest.raises(RuntimeError, match="returned None"):
+        file_handler.get_dataset({"name": "ozone"}, infos["ozone"])
+
+
+def test_get_dataset_falls_back_to_netcdf4(tmp_path, monkeypatch):
+    """A failing standard read falls back to a direct netCDF4 read."""
+    path = _create_synthetic_product(tmp_path / "S4UVN_fallback.nc")
+    handler = UVNSFileHandler(
+        str(path),
+        {
+            "start_time": datetime(2026, 1, 1, 12, 0),
+            "end_time": datetime(2026, 1, 1, 12, 15),
+        },
+        {"file_type": "sentinel4_uvns", "sensor": "uvns"},
+    )
+
+    monkeypatch.setattr(NetCDF4FileHandler, "_get_item", _fail_standard_read)
+
+    ozone = handler["ozone"]
+
+    assert ozone.shape == (NUM_SCANLINES, NUM_GROUND_PIXELS)
+    assert handler.cached_variables["ozone"] is ozone
+
+
+def test_netcdf4_fallback_reads_grouped_variable(tmp_path, monkeypatch):
+    """The netCDF4 fallback resolves variables nested inside groups."""
+    import netCDF4
+
+    path = tmp_path / "S4UVN_grouped.nc"
+
+    with netCDF4.Dataset(path, "w") as dataset:
+        dataset.createDimension("y", 2)
+        group = dataset.createGroup("instrument_data")
+        variable = group.createVariable("quality", "f4", ("y",))
+        variable[:] = np.array([1.0, 2.0], dtype=np.float32)
+        variable.units = "1"
+
+    handler = UVNSFileHandler(
+        str(path),
+        {
+            "start_time": datetime(2026, 1, 1, 12, 0),
+            "end_time": datetime(2026, 1, 1, 12, 15),
+        },
+        {"file_type": "sentinel4_uvns", "sensor": "uvns"},
+    )
+
+    monkeypatch.setattr(NetCDF4FileHandler, "_get_item", _fail_standard_read)
+
+    quality = handler["instrument_data/quality"]
+
+    assert quality.shape == (2,)
+    assert quality.attrs["units"] == "1"

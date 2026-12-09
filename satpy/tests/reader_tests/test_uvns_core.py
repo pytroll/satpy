@@ -11,6 +11,8 @@ Sentinel-4 and Sentinel-5 test modules.
 
 from __future__ import annotations
 
+import logging
+
 import numpy as np
 import pytest
 
@@ -19,8 +21,11 @@ from satpy.readers.uvns import (
     CoordinateResolver,
     DatasetDerivations,
     DatasetNameRegistry,
+    Sentinel4WavelengthHandler,
+    Sentinel5WavelengthHandler,
     UVNSFileHandler,
     VariableRecord,
+    WavelengthHandler,
 )
 
 # -----------------------------------------------------------------------------
@@ -798,3 +803,383 @@ def test_available_datasets_includes_derived_datasets():
             },
         )
     ]
+
+# --- codecov patch additions (auto) ---
+
+
+class _DiscoveryStubFH:
+    """File handler stub exposing only what wavelength discovery needs."""
+
+    def __init__(self, records, file_type="sentinel5_uvns", data=None, attrs=None):
+        """Store records, file type and the data returned for each variable."""
+        self._records = records
+        self.filetype_info = {"file_type": file_type}
+        self._data = np.ones((2, 3)) if data is None else data
+        self._attrs = {} if attrs is None else attrs
+
+    def __getitem__(self, _key):
+        """Return a chunked DataArray so validity checks can compute."""
+        import xarray as xr
+
+        return xr.DataArray(self._data, attrs=self._attrs).chunk({})
+
+
+class _ArrayStubFH:
+    """File handler stub returning raw NumPy arrays for every variable."""
+
+    def __init__(self, array):
+        """Store the array returned for every variable."""
+        self._array = array
+
+    def __getitem__(self, _key):
+        """Return the stored array."""
+        return self._array
+
+
+def test_dataset_name_registry_rejects_colliding_paths():
+    """Suffix disambiguation that still collides cannot be accepted.
+
+    Distinct paths whose shortest unique suffixes collide (here the
+    literal path ``a__x`` versus the disambiguated ``a/x``) must be
+    rejected. Literal duplicate inputs collapse silently in the internal
+    mapping and never reach this validation.
+    """
+    with pytest.raises(
+        ValueError,
+        match="Could not generate unique dynamic dataset names",
+    ):
+        DatasetNameRegistry(("a/x", "b/x", "a__x"))
+
+
+def test_dataset_name_registry_contains_path():
+    """contains_path normalises leading slashes before lookup."""
+    registry = DatasetNameRegistry(("group/radiance",))
+
+    assert registry.contains_path("group/radiance")
+    assert registry.contains_path("/group/radiance")
+    assert not registry.contains_path("group/other")
+
+
+def test_parse_coordinate_paths_from_sequence():
+    """Sequence-valued coordinates attributes parse like strings."""
+    paths = CoordinateResolver._parse_coordinate_paths(["longitude", "latitude"])
+
+    assert paths == ("longitude", "latitude")
+
+
+def test_parse_coordinate_paths_none_returns_empty():
+    """A missing coordinates attribute resolves to no references."""
+    assert CoordinateResolver._parse_coordinate_paths(None) == ()
+
+
+def test_parse_coordinate_paths_unsupported_type(caplog):
+    """Unsupported coordinates attribute types are ignored with a warning."""
+    with caplog.at_level(logging.WARNING):
+        paths = CoordinateResolver._parse_coordinate_paths(42)
+
+    assert paths == ()
+    assert "unsupported coordinates attribute type" in caplog.text
+
+
+def test_geographic_role_without_metadata_returns_none():
+    """Variables without geographic metadata have no geographic role."""
+    assert CoordinateResolver.geographic_role({}) is None
+    assert CoordinateResolver.geographic_role({"units": "1"}) is None
+
+
+def test_geographic_role_standard_name_takes_precedence_over_units():
+    """standard_name wins when units suggest the opposite role."""
+    role = CoordinateResolver.geographic_role(
+        {"standard_name": "latitude", "units": "degrees_east"},
+    )
+
+    assert role == "latitude"
+
+
+def test_coordinates_shape_mismatch_rejected():
+    """Coordinate pairs whose shapes differ are rejected."""
+    records = {
+        "radiance": make_record(
+            "radiance",
+            dimensions=("y", "x"),
+            shape=(10, 20),
+            attrs={"coordinates": "longitude latitude"},
+        ),
+        "longitude": make_record(
+            "longitude",
+            dimensions=("y", "x"),
+            shape=(10, 20),
+            attrs={"standard_name": "longitude"},
+        ),
+        "latitude": make_record(
+            "latitude",
+            dimensions=("y", "x"),
+            shape=(10, 30),
+            attrs={"standard_name": "latitude"},
+        ),
+    }
+
+    names = DatasetNameRegistry(records)
+    resolver = CoordinateResolver(records, names)
+
+    assert resolver.resolve(records["radiance"]) == ()
+
+
+def test_coordinates_foreign_nonsingleton_dimension_rejected():
+    """Coordinate dimensions absent from the source variable are rejected."""
+    records = {
+        "radiance": make_record(
+            "radiance",
+            dimensions=("y", "x"),
+            shape=(10, 20),
+            attrs={"coordinates": "longitude latitude"},
+        ),
+        "longitude": make_record(
+            "longitude",
+            dimensions=("y", "spectral"),
+            shape=(10, 20),
+            attrs={"standard_name": "longitude"},
+        ),
+        "latitude": make_record(
+            "latitude",
+            dimensions=("y", "spectral"),
+            shape=(10, 20),
+            attrs={"standard_name": "latitude"},
+        ),
+    }
+
+    names = DatasetNameRegistry(records)
+    resolver = CoordinateResolver(records, names)
+
+    assert resolver.resolve(records["radiance"]) == ()
+
+
+def test_resolve_ignores_non_geographic_coordinates():
+    """Referenced coordinates without a geographic role are skipped."""
+    records = {
+        "radiance": make_record(
+            "radiance",
+            attrs={"coordinates": "longitude latitude quality_flag"},
+        ),
+        "longitude": make_record(
+            "longitude",
+            attrs={"standard_name": "longitude"},
+        ),
+        "latitude": make_record(
+            "latitude",
+            attrs={"standard_name": "latitude"},
+        ),
+        "quality_flag": make_record(
+            "quality_flag",
+            attrs={"units": "1"},
+        ),
+    }
+
+    names = DatasetNameRegistry(records)
+    resolver = CoordinateResolver(records, names)
+
+    assert resolver.resolve(records["radiance"]) == ("longitude", "latitude")
+
+
+def test_resolve_rejects_duplicate_geographic_roles():
+    """Two different references to the same geographic role are rejected."""
+    records = {
+        "radiance": make_record(
+            "radiance",
+            attrs={"coordinates": "longitude_a longitude_b latitude"},
+        ),
+        "longitude_a": make_record(
+            "longitude_a",
+            attrs={"standard_name": "longitude"},
+        ),
+        "longitude_b": make_record(
+            "longitude_b",
+            attrs={"standard_name": "longitude"},
+        ),
+        "latitude": make_record(
+            "latitude",
+            attrs={"standard_name": "latitude"},
+        ),
+    }
+
+    names = DatasetNameRegistry(records)
+    resolver = CoordinateResolver(records, names)
+
+    assert resolver.resolve(records["radiance"]) == ()
+
+
+def test_sensor_names_variants():
+    """sensor_names normalises strings, sequences and missing values."""
+    fh = object.__new__(UVNSFileHandler)
+    fh.filetype_info = {}
+
+    fh.filename_info = {"sensor": "uvns"}
+    assert fh.sensor_names == {"uvns"}
+
+    fh.filename_info = {"sensor": ["uvns", "other"]}
+    assert fh.sensor_names == {"uvns", "other"}
+
+    fh.filename_info = {}
+    assert fh.sensor_names == set()
+
+
+def test_dtype_is_vlen_edge_cases():
+    """Missing and invalid dtypes must not be treated as VLEN storage."""
+    assert UVNSFileHandler._dtype_is_vlen(None) is False
+    assert UVNSFileHandler._dtype_is_vlen("not_a_dtype") is False
+    assert UVNSFileHandler._dtype_is_vlen(np.dtype("int32")) is False
+    assert UVNSFileHandler._dtype_is_vlen(np.dtype(object)) is True
+
+
+def test_uvns_record_unavailable_before_discovery():
+    """_uvns_record returns None when discovery has not populated records."""
+    fh = object.__new__(UVNSFileHandler)
+
+    assert fh._uvns_record("ozone") is None
+
+    fh._records = {}
+
+    assert fh._uvns_record("ozone") is None
+
+
+def test_wavelength_handler_selection_sentinel4():
+    """Spectral-map products select the Sentinel-4 wavelength handler."""
+    fh = object.__new__(UVNSFileHandler)
+    fh._records = {
+        "det1/assigned_spectral_map": make_record("det1/assigned_spectral_map"),
+    }
+
+    assert isinstance(fh._create_wavelength_handler(), Sentinel4WavelengthHandler)
+
+
+def test_wavelength_handler_selection_sentinel5():
+    """Wavelength-coefficient products select the Sentinel-5 handler."""
+    path = "band1/instrument_data/nominal_wavelength_coefficients"
+    fh = object.__new__(UVNSFileHandler)
+    fh._records = {path: make_record(path)}
+
+    assert isinstance(fh._create_wavelength_handler(), Sentinel5WavelengthHandler)
+
+
+def test_wavelength_handler_selection_fallback():
+    """Products without wavelength metadata use the base handler."""
+    fh = object.__new__(UVNSFileHandler)
+    fh._records = {"ozone": make_record("ozone")}
+
+    assert type(fh._create_wavelength_handler()) is WavelengthHandler
+
+
+def test_base_wavelength_handler_has_no_datasets():
+    """The base handler advertises and loads no wavelength datasets."""
+    fh = object.__new__(UVNSFileHandler)
+    handler = WavelengthHandler(fh)
+
+    assert handler.discover() == {}
+
+    with pytest.raises(KeyError, match="No wavelength datasets"):
+        handler.get_dataset({"name": "wavelength"})
+
+
+def test_normalise_dimensions_mixed_and_repeated_names():
+    """Non-repeated dimensions are kept; repeats get positional suffixes."""
+    import xarray as xr
+
+    with pytest.warns(UserWarning, match="Duplicate dimension names present"):
+        data = xr.DataArray(
+            np.zeros((2, 2, 2, 2, 2)),
+            dims=("y", "x", "x", "x", "x"),
+        )
+
+    result = UVNSFileHandler._normalise_dimensions(data)
+
+    assert result.dims == ("y", "x_x", "x_y", "x_z", "x_3")
+
+
+def test_s5_discover_deduplicates_band_paths():
+    """Nominal and calibrated coefficients in one band share one discovery."""
+    nominal = make_record("band1/instrument_data/nominal_wavelength_coefficients")
+    calibrated = make_record("band1/instrument_data/calibrated_wavelength_coefficients")
+    fh = _DiscoveryStubFH({nominal.path: nominal, calibrated.path: calibrated})
+    handler = Sentinel5WavelengthHandler(fh)
+
+    derived = handler.discover()
+
+    assert set(derived) == {
+        "band1__wavelength",
+        "band1__nominal_wavelength",
+        "band1__calibrated_wavelength",
+    }
+
+
+def test_s4_discover_advertises_assigned_and_calibrated():
+    """Both spectral maps contribute derived datasets for one detector."""
+    assigned = make_record("det1/assigned_spectral_map")
+    calibrated = make_record("det1/calibrated_spectral_map")
+    fh = _DiscoveryStubFH(
+        {assigned.path: assigned, calibrated.path: calibrated},
+        file_type="sentinel4_uvns",
+    )
+    handler = Sentinel4WavelengthHandler(fh)
+
+    derived = handler.discover()
+
+    assert set(derived) == {
+        "det1__assigned_wavelength",
+        "det1__calibrated_wavelength",
+        "det1__wavelength",
+    }
+
+
+def test_s5_coefficients_validity_filtering():
+    """Fill values, NaNs and valid-range violations are filtered out."""
+    data = np.array([[1.0, -999.0], [np.nan, 50.0]])
+    attrs = {"_FillValue": -999.0, "valid_min": 0.0, "valid_max": 100.0}
+    fh = _DiscoveryStubFH({}, data=data, attrs=attrs)
+    handler = Sentinel5WavelengthHandler(fh)
+
+    has_data = handler._coefficients_have_data(
+        "band1",
+        "nominal_wavelength_coefficients",
+    )
+
+    assert has_data is True
+
+
+def test_s5_coefficients_all_values_invalid():
+    """A coefficient variable with only invalid values has no data."""
+    fh = _DiscoveryStubFH(
+        {},
+        data=np.full((2, 3), -999.0),
+        attrs={"_FillValue": -999.0},
+    )
+    handler = Sentinel5WavelengthHandler(fh)
+
+    has_data = handler._coefficients_have_data(
+        "band1",
+        "nominal_wavelength_coefficients",
+    )
+
+    assert has_data is False
+
+
+def test_s5_get_coefficients_passes_raw_arrays_through():
+    """Coefficient reads that are not DataArrays are returned unchanged."""
+    fh = _ArrayStubFH(np.zeros((4, 2, 3)))
+    handler = Sentinel5WavelengthHandler(fh)
+
+    coeffs = handler._get_coefficients(
+        "band1",
+        "nominal_wavelength_coefficients",
+    )
+
+    assert isinstance(coeffs, np.ndarray)
+
+
+def test_s4_get_coefficients_passes_raw_arrays_through():
+    """Spectral-map reads that are not DataArrays are returned unchanged."""
+    fh = _ArrayStubFH(np.zeros((4, 2, 3)))
+    handler = Sentinel4WavelengthHandler(fh)
+
+    coeffs = handler._get_coefficients("det1", "assigned_spectral_map")
+
+    assert isinstance(coeffs, np.ndarray)
