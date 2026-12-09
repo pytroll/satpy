@@ -25,7 +25,14 @@ class FakeFileHandler:
         return self._datasets[key]
 
 
-def make_record(path, *, dimensions=("y", "x"), shape=(10, 20), attrs=None):
+def make_record(
+    path,
+    *,
+    dimensions=("y", "x"),
+    shape=(10, 20),
+    attrs=None,
+    is_compound=False,
+):
     """Create a minimal VariableRecord for UVNS tests."""
     return VariableRecord(
         path=path,
@@ -35,4 +42,5 @@ def make_record(path, *, dimensions=("y", "x"), shape=(10, 20), attrs=None):
         shape=shape,
         dtype="float32",
         attrs=attrs or {},
+        is_compound=is_compound,
     )
