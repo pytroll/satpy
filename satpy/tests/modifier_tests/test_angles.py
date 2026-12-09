@@ -487,3 +487,57 @@ class TestSunAnglesFromObservationTime:
         assert not np.isnan(cos_sza).any()
         valid_time = np.broadcast_to(acq_time.reshape((10, -1)), lons.shape)[8]
         np.testing.assert_allclose(cos_sza[8], cos_zen(valid_time, lons[8], lats[8]), rtol=0, atol=1e-12)
+
+    @pytest.mark.parametrize("acq_time_func", [_scanline_acq_times, _pixel_acq_times])
+    def test_get_angles_uses_acq_time(self, acq_time_func):
+        """Test that the sun zenith and azimuth angles are those of the acquisition time."""
+        from pyorbital.astronomy import cos_zen, get_alt_az
+
+        from satpy.modifiers.angles import get_angles
+
+        acq_time = acq_time_func()
+        data = _get_terminator_test_data()
+        data_with_time = data.assign_coords(acq_time=(data.dims[:acq_time.ndim], acq_time))
+        lons, lats = _get_terminator_lonlats()
+        pixel_times = np.broadcast_to(acq_time.reshape((10, -1)), lons.shape)
+
+        sata, satz, suna, sunz = get_angles(data_with_time)
+
+        assert suna.chunks == data.chunks
+        assert sunz.chunks == data.chunks
+        exp_sunz = np.rad2deg(np.arccos(cos_zen(pixel_times, lons, lats)))
+        exp_suna = np.rad2deg(get_alt_az(pixel_times, lons, lats)[1]) % 360
+        np.testing.assert_allclose(sunz.compute(), exp_sunz, rtol=0, atol=1e-10)
+        np.testing.assert_allclose(suna.compute(), exp_suna, rtol=0, atol=1e-10)
+        # the sensor angles do not depend on the acquisition time
+        sata_no_time, satz_no_time, suna_no_time, sunz_no_time = get_angles(data)
+        np.testing.assert_array_equal(sata.compute(), sata_no_time.compute())
+        np.testing.assert_array_equal(satz.compute(), satz_no_time.compute())
+        assert abs(sunz - sunz_no_time).max().compute() > 2.0
+        assert abs(suna - suna_no_time).max().compute() > 0.1
+
+    def test_cached_get_angles_uses_acq_time(self, tmp_path):
+        """Test that sun angles are never taken from a cache filled with other observation times."""
+        from satpy.modifiers.angles import get_angles
+
+        data = _get_terminator_test_data()
+        acq_time = _scanline_acq_times()
+        scene1 = data.assign_coords(acq_time=("y", acq_time))
+        scene2 = data.assign_coords(acq_time=("y", acq_time[::-1].copy()))
+
+        with satpy.config.set(cache_lonlats=True, cache_sensor_angles=True, cache_dir=str(tmp_path)):
+            res = [da.compute(*(angle.data for angle in get_angles(scene))) for scene in (scene1, data, scene2)]
+            # lons, lats, sensor azimuth and sensor zenith are cached once for all the scenes
+            assert len(glob(str(tmp_path / "*.zarr"))) == 4
+        (sata1, satz1, suna1, sunz1), (_, _, suna, sunz), (sata2, satz2, suna2, sunz2) = res
+
+        np.testing.assert_array_equal(sata1, sata2)
+        np.testing.assert_array_equal(satz1, satz2)
+        np.testing.assert_allclose(sunz1[0], sunz[0], rtol=0, atol=1e-10)
+        np.testing.assert_allclose(sunz2[-1], sunz[-1], rtol=0, atol=1e-10)
+        np.testing.assert_allclose(suna1[0], suna[0], rtol=0, atol=1e-10)
+        np.testing.assert_allclose(suna2[-1], suna[-1], rtol=0, atol=1e-10)
+        assert np.all(abs(sunz1[-1] - sunz[-1]) > 2.0)
+        assert np.all(abs(sunz2[0] - sunz[0]) > 2.0)
+        assert np.all(abs(sunz1 - sunz2)[[0, -1]] > 2.0)
+        assert np.all(abs(suna1 - suna2)[[0, -1]] > 0.1)
