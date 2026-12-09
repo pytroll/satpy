@@ -1,8 +1,8 @@
-"""Base reader functionality for MTG Infrared Sounder (IRS) Level 1B and Level 2 products.
+"""Shared NetCDF reader functionality for MTG Infrared Sounder (IRS) products.
 
 The Level 1B PC reader exposes the stored principal-component scores; it does
-not reconstruct spectra, which requires the external/global PC basis. Level 2
-SVP variables are exposed individually with their native auxiliary dimensions.
+not reconstruct spectra, which requires the external/global PC basis. Future
+IRS product readers can build on this base for common NetCDF handling.
 """
 
 from __future__ import annotations

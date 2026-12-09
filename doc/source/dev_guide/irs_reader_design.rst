@@ -26,18 +26,19 @@ as ``wavenumber`` remain unchanged for compatibility.
 Current reader scope
 --------------------
 
-The ``irs_l1b_pc_nc`` reader supports the EUMETSAT
+The currently implemented ``irs_l1b_pc_nc`` reader supports the EUMETSAT
 `IRS Level 1B PC product <https://user.eumetsat.int/catalogue/EO:EUM:DAT:0737>`_
 only. It does not support the separate
 `IRS Level 1B SSS product <https://user.eumetsat.int/catalogue/EO:EUM:DAT:0741>`_;
 that product requires a distinct reader and name (for example
-``irs_l1b_sss_nc``) if added later. The initial readers dynamically expose
-spatial variables found in IRS L1B PC NetCDF and L2 SVP NetCDF files. L1B PC
-scores are returned as stored, while L2
-variables retain their non-spatial dimensions (for example pressure level,
-cloud layer, or emissivity repetency (wavenumber)). The root L2 pressure vector is attached
-to profile arrays as a coordinate. Spatial arrays are lazy and use ``y`` and
-``x`` for their spatial dimensions.
+``irs_l1b_sss_nc``) if added later. The L1B PC reader dynamically exposes its
+spatial variables and returns PC scores as stored. The L2 SVP discussion in
+this note records design thoughts for a future reader, which is not yet
+implemented. That future reader would retain non-spatial dimensions
+(for example pressure level, cloud layer, or emissivity repetency
+(wavenumber)) and attach the root L2 pressure vector to profile arrays as a
+coordinate. Spatial arrays are lazy and use ``y`` and ``x`` for their spatial
+dimensions.
 
 The L1B PC products store separate LWIR and MWIR groups. Their score arrays
 have dimensions ``dwell_row, dwell_column, global_pc`` or

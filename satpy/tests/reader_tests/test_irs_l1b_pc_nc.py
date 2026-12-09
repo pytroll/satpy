@@ -1,4 +1,4 @@
-"""Tests for the MTG IRS Level 1B and Level 2 readers."""
+"""Tests for the MTG IRS Level 1B PC reader."""
 
 # NOTE:
 # The following fixtures are not defined in this file, but are injected by pytest:
@@ -6,11 +6,9 @@
 
 import netCDF4
 import numpy as np
-import pytest
 
 from satpy.readers.irs_base import _to_python_attribute
 from satpy.readers.irs_l1b_pc_nc import IRSL1BFileHandler
-from satpy.readers.irs_l2 import IRSL2FileHandler
 
 
 def test_irs_pc_score_dataset_is_exposed_with_spatial_dimensions(tmp_path):
@@ -57,72 +55,6 @@ def test_irs_pc_score_dataset_is_exposed_with_spatial_dimensions(tmp_path):
     assert handler.end_time == end_time
     assert handler.sensor_names == {"irs"}
     assert "lwir_compressed_dc_image_radiance" not in available
-
-
-def test_irs_l2_profiles_include_root_pressure_coordinate(tmp_path):
-    """Attach the SVP pressure levels to profiles stored in child groups."""
-    filename = tmp_path / "irs_svp.nc"
-    with netCDF4.Dataset(filename, "w") as nc:
-        nc.createDimension("Nlat", 2)
-        nc.createDimension("Nlon", 3)
-        nc.createDimension("plev", 4)
-        plev = nc.createVariable("plev", "f4", ("plev",))
-        plev.units = "hPa"
-        plev[:] = [1000, 850, 500, 100]
-        nc.createVariable("latitude", "f4", ("Nlat", "Nlon"))[:] = 0
-        nc.createVariable("longitude", "f4", ("Nlat", "Nlon"))[:] = 0
-        pwlr = nc.createGroup("pwlr")
-        pwlr.createVariable("temperature_profile", "f4", ("Nlat", "Nlon", "plev"))[:] = 250
-
-    info = {"sensing_start_time": None, "sensing_end_time": None}
-    filetype = {"file_type": "irs_l2_svp"}
-    handler = IRSL2FileHandler(str(filename), info, filetype)
-    dataset_info = next(item for _, item in handler.available_datasets() if item["name"] == "pwlr_temperature_profile")
-
-    dataset = handler.get_dataset({"name": "pwlr_temperature_profile"}, dataset_info)
-
-    assert dataset.dims == ("y", "x", "plev")
-    assert dataset.plev.dims == ("plev",)
-    assert dataset.plev.attrs["units"] == "hPa"
-
-
-@pytest.mark.parametrize(
-    ("has_profile", "expected_dims"),
-    [(False, ("y", "x")), (True, ("y", "x", "plev"))],
-    ids=["non-profile", "profile-without-root-pressure"],
-)
-def test_irs_l2_without_root_pressure_coordinate(tmp_path, has_profile, expected_dims):
-    """Non-profile and pressure-level data remain readable without root pressure."""
-    filename = tmp_path / "irs_svp.nc"
-    with netCDF4.Dataset(filename, "w") as nc:
-        nc.createDimension("Nlat", 2)
-        nc.createDimension("Nlon", 3)
-        if has_profile:
-            pwlr = nc.createGroup("pwlr")
-            pwlr.createDimension("plev", 4)
-            pwlr.createVariable("temperature_profile", "f4", ("Nlat", "Nlon", "plev"))[:] = 250
-            dataset_name = "pwlr_temperature_profile"
-        else:
-            nc.createVariable("latitude", "f4", ("Nlat", "Nlon"))[:] = 0
-            dataset_name = "latitude"
-
-    handler = IRSL2FileHandler(str(filename), {}, {"file_type": "irs_l2_svp"})
-    dataset_info = next(item for _, item in handler.available_datasets() if item["name"] == dataset_name)
-
-    dataset = handler.get_dataset({"name": dataset_name}, dataset_info)
-
-    assert dataset.dims == expected_dims
-    assert "plev" not in dataset.coords
-
-
-def test_irs_l2_returns_none_for_unknown_dataset(tmp_path):
-    """Unknown dataset requests pass through as None."""
-    filename = tmp_path / "irs_svp_empty.nc"
-    with netCDF4.Dataset(filename, "w"):
-        pass
-
-    handler = IRSL2FileHandler(str(filename), {}, {"file_type": "irs_l2_svp"})
-
     assert handler.get_dataset({"name": "not_present"}) is None
 
 
