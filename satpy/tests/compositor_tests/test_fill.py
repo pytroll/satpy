@@ -81,6 +81,24 @@ class TestDayNightCompositor:
         for i in range(3):
             np.testing.assert_allclose(res.values[i], expected_channel)
 
+    def test_daynight_area_uses_acq_time(self):
+        """Test that the blending follows the acquisition time of the scanlines when SZA data is not provided."""
+        from satpy.composites.fill import DayNightCompositor
+
+        day_time = np.datetime64(self.data_a.attrs["start_time"], "ns")
+        acq_time = np.array([day_time, day_time + np.timedelta64(12, "h")])
+        data_a = self.data_a.assign_coords(acq_time=("y", acq_time))
+
+        with dask.config.set(scheduler=CustomScheduler(max_computes=1)):
+            comp = DayNightCompositor(name="dn_test", day_night="day_night")
+            res = comp((data_a, self.data_b))
+            res = res.compute()
+        # day data in the first row, night data in the second one
+        expected_channel = np.array([[0., 0.33164983], [0.5, 0.75]], dtype=np.float32)
+        assert res.dtype == np.float32
+        for i in range(3):
+            np.testing.assert_allclose(res.values[i], expected_channel)
+
     def test_night_only_sza_with_alpha(self):
         """Test compositor with night portion with alpha band when SZA data is included."""
         from satpy.composites.fill import DayNightCompositor
