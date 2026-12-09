@@ -368,10 +368,15 @@ def get_angles(data_arr: xr.DataArray) -> tuple[xr.DataArray, xr.DataArray, xr.D
     :ref:`cache_sensor_angles <config_cache_sensor_angles_setting>`
     being set to ``True``.
 
+    The sun angles are computed for the time at which each pixel was observed
+    if ``data_arr`` has an ``acq_time`` coordinate, see :func:`get_cos_sza`.
+    The sensor angles do not use the ``acq_time`` coordinate.
+
     Args:
         data_arr: DataArray to get angles for. Information extracted from this
-            object are ``.attrs["area"]``,``.attrs["start_time"]``, and
-            ``.attrs["orbital_parameters"]``. See :func:`satpy.utils.get_satpos`
+            object are ``.attrs["area"]``,``.attrs["start_time"]``,
+            ``.attrs["orbital_parameters"]`` and, if present,
+            ``.coords["acq_time"]``. See :func:`satpy.utils.get_satpos`
             and :ref:`dataset_metadata` for more information.
             Additionally, the dask array chunk size is used when generating
             new arrays. The actual data of the object is not used.
@@ -416,6 +421,25 @@ def get_satellite_zenith_angle(data_arr: xr.DataArray) -> xr.DataArray:
 
 def get_cos_sza(data_arr: xr.DataArray) -> xr.DataArray:
     """Generate the cosine of the solar zenith angle for the provided data.
+
+    The angle is computed for the time at which each pixel was observed if
+    ``data_arr`` has an ``acq_time`` coordinate of ``datetime64`` values that
+    is either 1-D along the ``y`` dimension (one time per scanline) or 2-D
+    along the ``y`` and ``x`` dimensions (one time per pixel). It can be a
+    numpy or a dask array, which is not computed. Where this time is missing
+    (``NaT``), or if there is no such coordinate, ``.attrs["start_time"]`` is
+    used.
+
+    A scene is not observed in an instant: around 10 minutes pass between the
+    first and the last scanline of a geostationary full disc, during which
+    the sun zenith angle changes by up to 2.5 degrees.
+
+    Args:
+        data_arr: DataArray to get the angle for. Information extracted from
+            this object are ``.attrs["area"]``, ``.attrs["start_time"]``, and,
+            if present, ``.coords["acq_time"]``. The dask array chunk size and
+            the data type are used for the new array. The actual data of the
+            object is not used.
 
     Returns:
         DataArray with the same shape as ``data_arr``.

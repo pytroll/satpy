@@ -130,6 +130,27 @@ All auxiliary data can be obtained by prepending the channel name such as
     ``pixel_quality`` and disambiguated by a to-be-decided property in the
     `DataID`.
 
+Acquisition Time
+================
+
+The pixels of a repeat cycle are observed over around 10 minutes. The
+acquisition time of each pixel is available as the ``<chan>_time`` auxiliary
+dataset, in seconds since 2000-01-01 00:00 UTC. The reader can also attach it
+to the channels as a 2-D ``acq_time`` coordinate of ``datetime64`` values,
+``NaT`` where it is missing, by passing ``add_acq_time=True``:
+
+.. code-block:: python
+
+    scene = satpy.Scene(filenames=filenames, reader="fci_l1c_nc", reader_kwargs={"add_acq_time": True})
+
+The sun angles of the modifiers (sun zenith angle and Rayleigh corrections)
+are then computed from the time of each pixel instead of the start time of
+the repeat cycle, see :func:`satpy.modifiers.angles.get_angles`. The
+coordinate is a lazy dask array, which is the reason why it is not added by
+default: xarray has to compute it to compare the coordinates of two channels,
+for example in arithmetic operations between channels that have not gone
+through a Satpy compositor or modifier.
+
 Memory Footprint
 ================
 
