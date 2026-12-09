@@ -249,7 +249,7 @@ def test_radiance_calibration_returns_input(reader):
     variable = _make_variable()
 
     return_variable = reader._perform_calibration(variable, {"calibration": "radiance"})
-
+    assert return_variable.dtype == np.float32
     xr.testing.assert_equal(return_variable, variable)
 
 
@@ -324,7 +324,7 @@ def test_capitalized_solar_irradiance_fallback(tmp_path):
 
     handler = _make_handler(path)
 
-    np.testing.assert_array_equal(handler._integrated_solar_irradiance,
+    np.testing.assert_array_equal(handler.integrated_solar_irradiance,
                                   np.arange(1, 12, dtype=np.float32))
 
 
