@@ -1,6 +1,6 @@
-====================================
+=====================================
 MTG IRS reader: data model and design
-====================================
+=====================================
 
 .. _irs_l1_user_guide: https://user.eumetsat.int/resources/user-guides/mtg-irs-level-1-data-guide
 .. _irs_l0_l1_format_spec: https://user.eumetsat.int/s3/ope-eup-strapi-media/MTG_IRS_Level_0_and_1_Format_Specification_IRSL_1_FS_aaca9b60ca.pdf
@@ -175,7 +175,7 @@ errors, offline mode, checksum mismatch, and that PC-only loads perform no
 download.
 
 Avoid recomputing shared PC inputs
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 The on-disk global and local PC scores are already calculated by the L1
 processor; Satpy should read them once as lazy source DataArrays, not reconstruct
@@ -279,7 +279,7 @@ quality flag values and meanings as metadata; do not silently convert
 categorical flags to floating-point geophysical fields.
 
 Dwells, overlap, and time
-------------------------
+-------------------------
 
 An IRS L1B BODY chunk corresponds to an Earth-view dwell. A dwell is a
 stop-and-stare acquisition of roughly 9.7 seconds and contains 160 x 160
