@@ -231,7 +231,9 @@ def _get_test_image_data_for_channel(data, ch_str, n_rows_cols):
         "long_name": "Effective Radiance",
         "units": "mW.m-2.sr-1.(cm-1)-1",
         "ancillary_variables": "pixel_quality",
-        "_FillValue": np.uint16(65535)
+        "_FillValue": np.uint16(65535),
+        "valid_cold_range": np.array([0, 4095], dtype=np.uint16),
+        "comment": "some useless comment"
     }
     counts = np.full(n_rows_cols, 5, dtype=np.uint16)
     if "38" in ch_path:
