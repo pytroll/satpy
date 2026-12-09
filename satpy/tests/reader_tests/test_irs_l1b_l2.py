@@ -6,6 +6,7 @@
 
 import netCDF4
 import numpy as np
+import pytest
 
 from satpy.readers.irs_l1b_l2 import _to_python_attribute
 from satpy.readers.irs_l1b_pc_nc import IRSL1BFileHandler
@@ -85,41 +86,32 @@ def test_irs_l2_profiles_include_root_pressure_coordinate(tmp_path):
     assert dataset.plev.attrs["units"] == "hPa"
 
 
-def test_irs_l2_returns_non_profile_dataset_without_pressure_coordinate(tmp_path):
-    """Non-profile datasets are returned without adding a pressure coordinate."""
-    filename = tmp_path / "irs_svp_no_profile.nc"
+@pytest.mark.parametrize(
+    ("has_profile", "expected_dims"),
+    [(False, ("y", "x")), (True, ("y", "x", "plev"))],
+    ids=["non-profile", "profile-without-root-pressure"],
+)
+def test_irs_l2_without_root_pressure_coordinate(tmp_path, has_profile, expected_dims):
+    """Non-profile and pressure-level data remain readable without root pressure."""
+    filename = tmp_path / "irs_svp.nc"
     with netCDF4.Dataset(filename, "w") as nc:
         nc.createDimension("Nlat", 2)
         nc.createDimension("Nlon", 3)
-        nc.createVariable("latitude", "f4", ("Nlat", "Nlon"))[:] = 0
-        nc.createVariable("longitude", "f4", ("Nlat", "Nlon"))[:] = 0
+        if has_profile:
+            pwlr = nc.createGroup("pwlr")
+            pwlr.createDimension("plev", 4)
+            pwlr.createVariable("temperature_profile", "f4", ("Nlat", "Nlon", "plev"))[:] = 250
+            dataset_name = "pwlr_temperature_profile"
+        else:
+            nc.createVariable("latitude", "f4", ("Nlat", "Nlon"))[:] = 0
+            dataset_name = "latitude"
 
     handler = IRSL2FileHandler(str(filename), {}, {"file_type": "irs_l2_svp"})
-    dataset_info = next(item for _, item in handler.available_datasets() if item["name"] == "latitude")
+    dataset_info = next(item for _, item in handler.available_datasets() if item["name"] == dataset_name)
 
-    dataset = handler.get_dataset({"name": "latitude"}, dataset_info)
+    dataset = handler.get_dataset({"name": dataset_name}, dataset_info)
 
-    assert dataset.dims == ("y", "x")
-    assert "plev" not in dataset.coords
-
-
-def test_irs_l2_returns_profile_without_root_pressure_coordinate(tmp_path):
-    """A profile is still readable if the product omits the root pressure variable."""
-    filename = tmp_path / "irs_svp_missing_root_plev.nc"
-    with netCDF4.Dataset(filename, "w") as nc:
-        nc.createDimension("Nlat", 2)
-        nc.createDimension("Nlon", 3)
-        pwlr = nc.createGroup("pwlr")
-        pwlr.createDimension("plev", 4)
-        pwlr.createVariable("temperature_profile", "f4", ("Nlat", "Nlon", "plev"))[:] = 250
-
-    handler = IRSL2FileHandler(str(filename), {}, {"file_type": "irs_l2_svp"})
-    dataset_info = next(item for _, item in handler.available_datasets()
-                        if item["name"] == "pwlr_temperature_profile")
-
-    dataset = handler.get_dataset({"name": "pwlr_temperature_profile"}, dataset_info)
-
-    assert dataset.dims == ("y", "x", "plev")
+    assert dataset.dims == expected_dims
     assert "plev" not in dataset.coords
 
 
