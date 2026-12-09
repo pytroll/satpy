@@ -99,10 +99,11 @@ class DayNightCompositor(GenericCompositor):
             **attrs
     ) -> xr.DataArray:
         """Generate the composite."""
+        foreground_with_time = datasets[0]
         datasets = self.match_data_arrays(datasets)
         # At least one composite is requested.
         foreground_data = datasets[0]
-        weights = self._get_coszen_blending_weights(datasets)
+        weights = self._get_coszen_blending_weights(datasets, foreground_with_time)
         # Apply enhancements to the foreground data
         foreground_data = enhance2dataset(foreground_data)
 
@@ -132,6 +133,7 @@ class DayNightCompositor(GenericCompositor):
     def _get_coszen_blending_weights(
             self,
             projectables: Sequence[xr.DataArray],
+            foreground_with_time: xr.DataArray,
     ) -> xr.DataArray:
         lim_low = float(np.cos(np.deg2rad(self.lim_low)))
         lim_high = float(np.cos(np.deg2rad(self.lim_high)))
@@ -139,10 +141,10 @@ class DayNightCompositor(GenericCompositor):
             coszen = np.cos(np.deg2rad(projectables[2 if self.day_night == "day_night" else 1]))
             self._has_sza = True
         except IndexError:
-            from satpy.modifiers.angles import get_cos_sza
+            from satpy.modifiers.angles import copy_acq_time, get_cos_sza
             LOG.debug("Computing sun zenith angles.")
-            # Get chunking that matches the data
-            coszen = get_cos_sza(projectables[0])
+            # Get chunking that matches the data, and the acquisition time dropped when matching the data
+            coszen = get_cos_sza(copy_acq_time(foreground_with_time, projectables[0]))
         # Calculate blending weights
         coszen -= min(lim_high, lim_low)
         coszen /= abs(lim_low - lim_high)

@@ -93,8 +93,8 @@ class TestDayNightCompositor:
             comp = DayNightCompositor(name="dn_test", day_night="day_night")
             res = comp((data_a, self.data_b))
             res = res.compute()
-        # day data in the first row, night data in the second one
-        expected_channel = np.array([[0., 0.33164983], [0.5, 0.75]], dtype=np.float32)
+        # enhanced day data in the first row, enhanced night data in the second one
+        expected_channel = np.array([[0., 0.33164983], [0.5, 1.]], dtype=np.float32)
         assert res.dtype == np.float32
         for i in range(3):
             np.testing.assert_allclose(res.values[i], expected_channel)
