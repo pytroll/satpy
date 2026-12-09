@@ -413,8 +413,23 @@ def get_cos_sza(data_arr: xr.DataArray) -> xr.DataArray:
     if lons.dtype != data_arr.dtype and np.issubdtype(data_arr.dtype, np.floating):
         lons = lons.astype(data_arr.dtype)
         lats = lats.astype(data_arr.dtype)
-    cos_sza = _get_cos_sza(data_arr.attrs["start_time"], lons, lats)
+    cos_sza = _get_cos_sza(_get_observation_time(data_arr, lons.chunks), lons, lats)
     return _geo_dask_to_data_array(cos_sza)
+
+
+def _get_observation_time(data_arr: xr.DataArray, chunks: tuple) -> dt.datetime | da.Array:
+    """Get the time at which the pixels of ``data_arr`` were observed.
+
+    Returns:
+        The ``acq_time`` coordinate as a dask array with the given chunks if
+        there is one, ``.attrs["start_time"]`` otherwise.
+
+    """
+    if "acq_time" not in data_arr.coords:
+        return data_arr.attrs["start_time"]
+    line_times = da.asarray(data_arr.coords["acq_time"].data)[:, np.newaxis].rechunk((chunks[0], 1))
+    shape = tuple(sum(dim_chunks) for dim_chunks in chunks)
+    return da.broadcast_to(line_times, shape, chunks=chunks)
 
 
 @cache_to_zarr_if("cache_lonlats", sanitize_args_func=_sanitize_args_with_chunks)

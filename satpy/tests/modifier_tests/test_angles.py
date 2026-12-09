@@ -433,5 +433,5 @@ class TestSunAnglesFromObservationTime:
         at_start_time = cos_zen(data.attrs["start_time"], lons, lats)
         np.testing.assert_allclose(cos_sza[0], at_start_time[0], rtol=0, atol=1e-12)
         sunz_diff = np.rad2deg(np.arccos(cos_sza.values) - np.arccos(at_start_time))
-        # the sun moves 0.25 degrees per minute, the last row is observed 10 minutes after the first one
-        np.testing.assert_allclose(abs(sunz_diff[-1]), 2.5, atol=0.1)
+        # the sun moves at most 0.25 degrees per minute, the last row is observed 10 minutes after the first one
+        assert np.all((abs(sunz_diff[-1]) > 2.0) & (abs(sunz_diff[-1]) <= 2.5))
