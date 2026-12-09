@@ -464,3 +464,26 @@ class TestSunAnglesFromObservationTime:
         expected = np.array([cos_zen(pixel_time, lon, lat)
                              for pixel_time, lon, lat in zip(acq_time.ravel(), lons.ravel(), lats.ravel())])
         np.testing.assert_allclose(cos_sza.compute(), expected.reshape(lons.shape), rtol=0, atol=1e-12)
+
+    @pytest.mark.parametrize("acq_time_func", [_scanline_acq_times, _pixel_acq_times])
+    def test_cos_sza_missing_acq_time_falls_back_to_start_time(self, acq_time_func):
+        """Test that pixels without acquisition time (NaT) get the angles of the start time."""
+        from pyorbital.astronomy import cos_zen
+
+        from satpy.modifiers.angles import get_cos_sza
+
+        acq_time = acq_time_func()
+        acq_time[3:5] = np.datetime64("NaT")
+        acq_time[-1] = np.datetime64("NaT")
+        data = _get_terminator_test_data()
+        data = data.assign_coords(acq_time=(data.dims[:acq_time.ndim], acq_time))
+        lons, lats = _get_terminator_lonlats()
+
+        cos_sza = get_cos_sza(data).compute()
+
+        at_start_time = cos_zen(data.attrs["start_time"], lons, lats)
+        for row in [3, 4, 9]:
+            np.testing.assert_array_equal(cos_sza[row], at_start_time[row])
+        assert not np.isnan(cos_sza).any()
+        valid_time = np.broadcast_to(acq_time.reshape((10, -1)), lons.shape)[8]
+        np.testing.assert_allclose(cos_sza[8], cos_zen(valid_time, lons[8], lats[8]), rtol=0, atol=1e-12)
