@@ -11,6 +11,8 @@ The file handler:
 * assigns deterministic, unique Satpy dataset names;
 * translates explicit NetCDF ``coordinates`` attributes into Satpy coordinate
   dataset references;
+* translates NetCDF ``ancillary_variables`` references into Satpy dataset
+  names so ancillary datasets load with their parent dataset;
 * normalises known byte-string attribute representations;
 * performs no shape-based coordinate guessing.
 
@@ -38,6 +40,7 @@ from satpy.readers._uvns_metadata import (
     CoordinateResolver,
     DatasetNameRegistry,
     VariableRecord,
+    resolve_variable_reference,
 )
 from satpy.readers._uvns_wavelength import (  # noqa: F401 - re-exported for compat
     DatasetDerivations,
@@ -132,6 +135,17 @@ class UVNSFileHandler(NetCDF4FileHandler):
         )
 
     @staticmethod
+    def _parse_dtype(dtype):
+        """Return *dtype* as a numpy dtype, or None when unparsable."""
+        if dtype is None:
+            return None
+
+        try:
+            return np.dtype(dtype)
+        except (TypeError, ValueError):
+            return None
+
+    @staticmethod
     def _dtype_is_vlen(dtype) -> bool:
         """Return True when an indexed dtype represents VLEN storage.
 
@@ -140,15 +154,24 @@ class UVNSFileHandler(NetCDF4FileHandler):
         and are excluded. A false positive only forces an eager open; a
         false negative can crash the backend.
         """
-        if dtype is None:
-            return False
+        dt = UVNSFileHandler._parse_dtype(dtype)
 
-        try:
-            dt = np.dtype(dtype)
-        except (TypeError, ValueError):
-            return False
+        return dt is not None and dt.kind == "O" and dt.names is None
 
-        return dt.kind == "O" and dt.names is None
+    @staticmethod
+    def _dtype_is_compound(dtype) -> bool:
+        """Return True when an indexed dtype represents compound storage.
+
+        Compound (structured) dtypes report kind ``"V"`` with named
+        fields. The h5netcdf stack reads them lazily through a
+        flat-dtype view whose size must divide the compound item size,
+        which raises ``ValueError`` at compute time — too late for the
+        standard fallback in :meth:`_get_item` to catch. Such variables
+        are therefore read eagerly through the netCDF4 fallback.
+        """
+        dt = UVNSFileHandler._parse_dtype(dtype)
+
+        return dt is not None and dt.kind == "V" and dt.names is not None
 
     def _build_variable_records(self) -> dict[str, VariableRecord]:
         """Build structural records from Satpy's indexed file content."""
@@ -161,7 +184,8 @@ class UVNSFileHandler(NetCDF4FileHandler):
 
             dimensions = tuple(self.file_content[raw_path + "/dimensions"])
             shape = tuple(self.file_content[raw_path + "/shape"])
-            dtype = str(self.file_content[raw_path + "/dtype"])
+            raw_dtype = self.file_content[raw_path + "/dtype"]
+            dtype = str(raw_dtype)
 
             self._warn_for_synthetic_dimensions(
                 path,
@@ -189,6 +213,7 @@ class UVNSFileHandler(NetCDF4FileHandler):
                 shape=shape,
                 dtype=dtype,
                 is_vlen_string=is_vlen_string,
+                is_compound=self._dtype_is_compound(raw_dtype),
                 attrs=attrs,
             )
 
@@ -208,6 +233,7 @@ class UVNSFileHandler(NetCDF4FileHandler):
                 shape=record.shape,
                 dtype=record.dtype,
                 is_vlen_string=record.is_vlen_string,
+                is_compound=record.is_compound,
                 attrs=record.attrs,
             )
             for path, record in records.items()
@@ -248,6 +274,10 @@ class UVNSFileHandler(NetCDF4FileHandler):
         # internal NetCDF paths directly to Satpy.
         raw_coordinates = ds_info.pop("coordinates", None)
 
+        # Ancillary references are internal NetCDF paths; translate them to
+        # Satpy dataset names so yaml_reader can resolve them at load time.
+        raw_ancillary = ds_info.pop("ancillary_variables", None)
+
         ds_info.update(
             {
                 "name": record.dataset_name,
@@ -272,6 +302,13 @@ class UVNSFileHandler(NetCDF4FileHandler):
         else:
             self._apply_coordinate_references(ds_info, record)
 
+        if raw_ancillary is not None:
+            self._apply_ancillary_references(
+                ds_info,
+                record,
+                raw_ancillary,
+            )
+
         return ds_info
 
     def _apply_coordinate_references(self, ds_info, record):
@@ -280,18 +317,77 @@ class UVNSFileHandler(NetCDF4FileHandler):
         if coordinates:
             ds_info["coordinates"] = coordinates
 
+    def _apply_ancillary_references(self, ds_info, record, raw_ancillary):
+        """Translate NetCDF ancillary paths to Satpy dataset names.
+
+        The NetCDF ``ancillary_variables`` attribute stores internal
+        variable paths, but Satpy resolves ancillary datasets by dataset
+        name when a dataset is loaded. References are resolved through
+        the record index at discovery time, so unresolvable references
+        are reported once per file instead of failing on every dataset
+        load.
+        """
+        if isinstance(raw_ancillary, str):
+            references = raw_ancillary.split()
+        elif isinstance(raw_ancillary, (list, tuple, np.ndarray)):
+            references = [str(ref) for ref in raw_ancillary]
+        else:
+            logger.warning(
+                "Ignoring unsupported ancillary_variables type %s on %r",
+                type(raw_ancillary).__name__,
+                record.path,
+            )
+            return
+
+        names = []
+        for reference in references:
+            ancillary_record, status = resolve_variable_reference(
+                self._records,
+                reference,
+                record.path,
+            )
+            if ancillary_record is None:
+                logger.warning(
+                    "Dataset %r references unresolvable ancillary variable "
+                    "%r (%s)",
+                    record.path,
+                    reference,
+                    status,
+                )
+                continue
+            names.append(ancillary_record.dataset_name)
+
+        if names:
+            ds_info["ancillary_variables"] = names
+
     def _get_item(self, key, always_cache):
         """Read an item, applying UVNS-specific fallbacks.
 
-        The standard opener handles normal variables. Two UVNS-specific
+        The standard opener handles normal variables. Three UVNS-specific
         cases are handled here, in one place:
 
-        1. Variables the xarray/h5netcdf stack cannot read (compound
-           dtype_view mismatches, malformed time/dimension metadata)
-           fall back to a direct netCDF4 read.
-        2. VLEN string variables are loaded eagerly — lazy dask access
+        1. Compound-dtype variables are read eagerly through the
+           netCDF4 fallback. The h5netcdf stack applies a flat-dtype
+           view at compute time that raises ``ValueError`` for
+           structured dtypes, so the failure never surfaces during the
+           lazy read where the standard fallback could catch it.
+        2. Variables the xarray/h5netcdf stack cannot read during the
+           standard open (malformed time/dimension metadata) fall back
+           to a direct netCDF4 read.
+        3. VLEN string variables are loaded eagerly — lazy dask access
            to HDF5 VLEN datasets can crash the h5py/h5netcdf stack.
         """
+        record = self._uvns_record(key)
+
+        if record is not None and record.is_compound:
+            if key in self.cached_variables:
+                return self.cached_variables[key]
+            logger.warning(
+                "Reading compound-dtype variable via netCDF4 fallback: %s",
+                key,
+            )
+            return self._netcdf4_fallback(key)
+
         try:
             val = super()._get_item(key, always_cache)
         except Exception:
@@ -300,16 +396,19 @@ class UVNSFileHandler(NetCDF4FileHandler):
                 key,
                 exc_info=True,
             )
-            val = self._read_via_netcdf4(key)
-            self.cached_variables[key] = val
-            return val
+            return self._netcdf4_fallback(key)
 
-        record = self._uvns_record(key)
         if self._requires_eager_load(record, val):
             logger.warning("Opening VLEN string variable eagerly: %s", key)
             val = val.load()
             self.cached_variables[key] = val
 
+        return val
+
+    def _netcdf4_fallback(self, key):
+        """Read *key* eagerly with netCDF4 and cache the result."""
+        val = self._read_via_netcdf4(key)
+        self.cached_variables[key] = val
         return val
 
     @staticmethod

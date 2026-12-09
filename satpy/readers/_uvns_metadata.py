@@ -6,6 +6,7 @@ UVNS reader to describe the contents of a product file:
 * :class:`VariableRecord` - immutable description of a discovered variable
 * :class:`AttributeNormalizer` - backend-independent attribute normalisation
 * :class:`DatasetNameRegistry` - deterministic unique Satpy dataset names
+* :func:`resolve_variable_reference` - NetCDF variable reference resolution
 * :class:`CoordinateResolver` - explicit ``coordinates`` attribute resolution
 
 Nothing in this module performs file I/O or depends on the file handler;
@@ -64,6 +65,7 @@ class VariableRecord:
     * dtype
     * normalised attributes
     * VLEN metadata
+    * compound-dtype metadata
 
     Records contain metadata only and never hold variable data.
     """
@@ -76,6 +78,7 @@ class VariableRecord:
     dtype: str
     attrs: Mapping[str, Any]
     is_vlen_string: bool = False
+    is_compound: bool = False
 
 
 class AttributeNormalizer:
@@ -232,6 +235,61 @@ class DatasetNameRegistry:
     def contains_path(self, path: str) -> bool:
         """Return whether an internal path exists in the registry."""
         return self.normalise_path(path) in self._path_to_name
+
+
+def resolve_variable_reference(
+    records: Mapping[str, VariableRecord],
+    reference: str,
+    source_path: str = "",
+) -> tuple[VariableRecord | None, str]:
+    """Resolve a NetCDF variable reference against a record index.
+
+    Used for both ``coordinates`` and ``ancillary_variables`` attributes,
+    which store internal NetCDF variable references.
+
+    Resolution order:
+
+        1. Full path match.
+        2. Same-group lookup relative to ``source_path``.
+        3. Unique basename lookup.
+        4. Ambiguity failure.
+
+    Returns:
+        Tuple of the resolved record (or ``None``) and a status of
+        ``"resolved"``, ``"missing"`` or ``"ambiguous"``.
+    """
+    reference = DatasetNameRegistry.normalise_path(reference)
+
+    record = records.get(reference)
+    if record is not None:
+        return record, "resolved"
+
+    parent_group = source_path.rsplit("/", 1)[0]
+    local_candidate = f"{parent_group}/{reference}"
+    record = records.get(local_candidate)
+    if record is not None:
+        logger.debug(
+            "Resolved reference %r via namespace-local lookup: %r",
+            reference,
+            local_candidate,
+        )
+        return record, "resolved"
+
+    matches = [
+        candidate
+        for candidate in records.values()
+        if candidate.name == reference
+    ]
+    if len(matches) == 1:
+        return matches[0], "resolved"
+    if len(matches) > 1:
+        logger.warning(
+            "Variable reference %r is ambiguous: %r",
+            reference,
+            [match.path for match in matches],
+        )
+        return None, "ambiguous"
+    return None, "missing"
 
 
 class CoordinateResolver:
@@ -482,82 +540,12 @@ class CoordinateResolver:
     ) -> VariableRecord | None:
         """Resolve a coordinate reference.
 
-        Resolution order:
-
-            1. Full path match.
-
-            2. Same-group lookup relative to
-               the requesting dataset.
-
-            3. Unique basename lookup.
-
-            4. Ambiguity failure.
+        Delegates to :func:`resolve_variable_reference`, shared with
+        ancillary reference resolution.
         """
-        reference = DatasetNameRegistry.normalise_path(reference)
-
-        #
-        # 1. Full-path lookup.
-        #
-
-        record = self._records.get(reference)
-
-        if record is not None:
-            return record
-
-        #
-        # 2. Namespace-local lookup.
-        #
-        # Example:
-        #
-        # source:
-        #   data/band1a/geolocation_data/solar_zenith_angle
-        #
-        # coordinate:
-        #   longitude
-        #
-        # candidate:
-        #   data/band1a/geolocation_data/longitude
-        #
-
-        parent_group = source_record.path.rsplit(
-            "/",
-            1,
-        )[0]
-
-        local_candidate = f"{parent_group}/{reference}"
-
-        record = self._records.get(local_candidate)
-
-        if record is not None:
-
-            logger.debug(
-                "Resolved coordinate %r for %r " "via namespace-local lookup: %r",
-                reference,
-                source_record.path,
-                local_candidate,
-            )
-
-            return record
-
-        #
-        # 3. Global unique-basename lookup.
-        #
-
-        matches = [
-            candidate
-            for candidate in self._records.values()
-            if candidate.name == reference
-        ]
-
-        if len(matches) == 1:
-            return matches[0]
-
-        if len(matches) > 1:
-
-            logger.warning(
-                "Coordinate reference %r is ambiguous: %r",
-                reference,
-                [match.path for match in matches],
-            )
-
-        return None
+        record, _status = resolve_variable_reference(
+            self._records,
+            reference,
+            source_record.path,
+        )
+        return record

@@ -17,6 +17,7 @@ import logging
 import numpy as np
 import pytest
 
+from satpy.readers._uvns_metadata import resolve_variable_reference
 from satpy.readers.uvns import (
     AttributeNormalizer,
     CoordinateResolver,
@@ -464,3 +465,72 @@ def test_resolve_coordinate_references(records, expected_names, expected_paths):
 
     assert result == expected_names
     assert resolver.referenced_coordinate_paths == expected_paths
+
+
+# -----------------------------------------------------------------------------
+# resolve_variable_reference
+# -----------------------------------------------------------------------------
+
+def test_resolve_variable_reference_full_path():
+    """Full internal paths resolve directly."""
+    records = {"group/quality": make_record("group/quality")}
+
+    record, status = resolve_variable_reference(
+        records, "/group/quality", "other/radiance",
+    )
+
+    assert status == "resolved"
+    assert record.path == "group/quality"
+
+
+def test_resolve_variable_reference_same_group():
+    """Bare names resolve within the source variable's group."""
+    records = {"group/quality": make_record("group/quality")}
+
+    record, status = resolve_variable_reference(
+        records, "quality", "group/radiance",
+    )
+
+    assert status == "resolved"
+    assert record.path == "group/quality"
+
+
+def test_resolve_variable_reference_unique_basename():
+    """Basename lookup resolves when exactly one candidate exists."""
+    records = {"geo/quality": make_record("geo/quality")}
+
+    record, status = resolve_variable_reference(
+        records, "quality", "radiance",
+    )
+
+    assert status == "resolved"
+    assert record.path == "geo/quality"
+
+
+def test_resolve_variable_reference_missing():
+    """References absent from the index report missing."""
+    records = {"group/quality": make_record("group/quality")}
+
+    record, status = resolve_variable_reference(
+        records, "absent", "group/radiance",
+    )
+
+    assert record is None
+    assert status == "missing"
+
+
+def test_resolve_variable_reference_ambiguous(caplog):
+    """Basename collisions report ambiguous and log a warning."""
+    records = {
+        "a/quality": make_record("a/quality"),
+        "b/quality": make_record("b/quality"),
+    }
+
+    with caplog.at_level(logging.WARNING):
+        record, status = resolve_variable_reference(
+            records, "quality", "radiance",
+        )
+
+    assert record is None
+    assert status == "ambiguous"
+    assert "is ambiguous" in caplog.text

@@ -12,7 +12,9 @@ import logging
 import numpy as np
 import pytest
 
+from satpy.readers.core.netcdf import NetCDF4FileHandler
 from satpy.readers.uvns import (
+    CoordinateResolver,
     DatasetNameRegistry,
     UVNSFileHandler,
 )
@@ -393,3 +395,201 @@ def test_read_via_netcdf4_skips_unreadable_attributes(monkeypatch, caplog):
     assert "Skipping unreadable attribute" in caplog.text
 
 # --- dispatch dedup (auto) ---
+
+# --- compound-dtype eager fallback ---
+
+
+def test_dtype_is_compound_edge_cases():
+    """Missing, invalid and non-structured dtypes are not compound."""
+    compound = np.dtype({"names": ["icid"], "formats": ["<f4"]})
+
+    assert UVNSFileHandler._dtype_is_compound(None) is False
+    assert UVNSFileHandler._dtype_is_compound("not_a_dtype") is False
+    assert UVNSFileHandler._dtype_is_compound(np.dtype("int32")) is False
+    assert UVNSFileHandler._dtype_is_compound(np.dtype(object)) is False
+    assert UVNSFileHandler._dtype_is_compound(compound) is True
+
+
+def test_build_variable_records_flags_compound_dtype(monkeypatch):
+    """Indexed compound dtypes are flagged for the eager fallback."""
+
+    class _Accessor:
+        @staticmethod
+        def is_variable(value):
+            """Report only the variable object itself as a variable."""
+            return value == "variable"
+
+    monkeypatch.setattr(UVNSFileHandler, "accessor", _Accessor())
+
+    fh = object.__new__(UVNSFileHandler)
+    fh.file_content = {
+        "instrument_settings": "variable",
+        "instrument_settings/dimensions": ("settings",),
+        "instrument_settings/shape": (1,),
+        "instrument_settings/dtype": np.dtype(
+            {"names": ["icid"], "formats": ["<f4"]},
+        ),
+    }
+
+    records = fh._build_variable_records()
+
+    assert records["instrument_settings"].is_compound is True
+    assert records["instrument_settings"].is_vlen_string is False
+
+
+def test_get_item_compound_variable_uses_netcdf4_fallback(monkeypatch):
+    """Compound variables bypass the lazy opener, which cannot read them."""
+    fh = object.__new__(UVNSFileHandler)
+    fh.cached_variables = {}
+
+    record = make_record(
+        "instrument_data/instrument_settings",
+        dimensions=("settings",),
+        shape=(1,),
+        is_compound=True,
+    )
+    fh._records = {record.path: record}
+
+    standard_reads = []
+
+    def _record_standard_read(self, key, always_cache):
+        """Track calls; the lazy opener must not be reached."""
+        standard_reads.append(key)
+        return "standard-read"
+
+    monkeypatch.setattr(NetCDF4FileHandler, "_get_item", _record_standard_read)
+    monkeypatch.setattr(
+        UVNSFileHandler,
+        "_read_via_netcdf4",
+        lambda self, key: "eager-fallback",
+    )
+
+    result = fh._get_item("instrument_data/instrument_settings", False)
+
+    assert result == "eager-fallback"
+    assert standard_reads == []
+    assert (
+        fh.cached_variables["instrument_data/instrument_settings"]
+        == "eager-fallback"
+    )
+
+
+def test_get_item_compound_variable_returns_cached_value(monkeypatch):
+    """A cached compound variable is not re-read from disk."""
+    path = "instrument_data/instrument_settings"
+    sentinel = object()
+
+    fh = object.__new__(UVNSFileHandler)
+    fh.cached_variables = {path: sentinel}
+
+    record = make_record(path, dimensions=("settings",), shape=(1,), is_compound=True)
+    fh._records = {record.path: record}
+
+    def _unexpected_read(self, key):
+        """The netCDF4 fallback must not run for a cached variable."""
+        raise AssertionError(f"netCDF4 fallback re-read cached {key!r}")
+
+    monkeypatch.setattr(UVNSFileHandler, "_read_via_netcdf4", _unexpected_read)
+
+    assert fh._get_item(path, False) is sentinel
+
+
+def test_get_item_non_compound_uses_standard_read(monkeypatch):
+    """Non-compound variables keep going through the standard opener."""
+    fh = object.__new__(UVNSFileHandler)
+    fh.cached_variables = {}
+
+    record = make_record("instrument_data/quality")
+    fh._records = {record.path: record}
+
+    expected = object()
+    monkeypatch.setattr(
+        NetCDF4FileHandler,
+        "_get_item",
+        lambda self, key, always_cache: expected,
+    )
+
+    assert fh._get_item("instrument_data/quality", False) is expected
+
+
+def test_get_item_standard_read_failure_uses_netcdf4_fallback(monkeypatch):
+    """A failing standard open falls back to the netCDF4 reader."""
+    fh = object.__new__(UVNSFileHandler)
+    fh.cached_variables = {}
+    fh._records = {}
+
+    def _raise_standard_read(self, key, always_cache):
+        """Simulate the backend failing during the lazy read."""
+        raise ValueError("dtype view mismatch")
+
+    monkeypatch.setattr(NetCDF4FileHandler, "_get_item", _raise_standard_read)
+    monkeypatch.setattr(
+        UVNSFileHandler,
+        "_read_via_netcdf4",
+        lambda self, key: "fallback",
+    )
+
+    result = fh._get_item("group/variable", False)
+
+    assert result == "fallback"
+    assert fh.cached_variables["group/variable"] == "fallback"
+
+
+# --- ancillary reference mapping ---
+
+
+def _ancillary_fh(ancillary_value):
+    """Build a handler whose radiance record carries ancillary metadata."""
+    fh = object.__new__(UVNSFileHandler)
+    fh.filetype_info = {"file_type": "uvns"}
+    records = {
+        "group/radiance": make_record(
+            "group/radiance",
+            attrs={"ancillary_variables": ancillary_value},
+        ),
+        "group/quality": make_record("group/quality"),
+    }
+    fh._records = records
+    fh._name_registry = DatasetNameRegistry(records)
+    fh._coordinate_resolver = CoordinateResolver(records, fh._name_registry)
+    return fh, records["group/radiance"]
+
+
+def test_build_dataset_info_maps_ancillary_paths_to_dataset_names():
+    """Raw NetCDF ancillary paths are translated to Satpy dataset names."""
+    fh, record = _ancillary_fh("quality")
+
+    ds_info = fh._build_dataset_info(record)
+
+    assert ds_info["ancillary_variables"] == ["group__quality"]
+
+
+def test_build_dataset_info_maps_ancillary_path_list():
+    """List-valued ancillary references resolve like string values."""
+    fh, record = _ancillary_fh(["/group/quality"])
+
+    ds_info = fh._build_dataset_info(record)
+
+    assert ds_info["ancillary_variables"] == ["group__quality"]
+
+
+def test_build_dataset_info_drops_unresolvable_ancillary_reference(caplog):
+    """References missing from the file are dropped with one warning."""
+    fh, record = _ancillary_fh("/group/not_in_file")
+
+    with caplog.at_level(logging.WARNING):
+        ds_info = fh._build_dataset_info(record)
+
+    assert "ancillary_variables" not in ds_info
+    assert "unresolvable ancillary variable" in caplog.text
+
+
+def test_build_dataset_info_ignores_unsupported_ancillary_type(caplog):
+    """Unsupported ancillary metadata types are ignored with a warning."""
+    fh, record = _ancillary_fh(42)
+
+    with caplog.at_level(logging.WARNING):
+        ds_info = fh._build_dataset_info(record)
+
+    assert "ancillary_variables" not in ds_info
+    assert "unsupported ancillary_variables type" in caplog.text
