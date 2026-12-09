@@ -8,6 +8,7 @@ read path of :class:`~satpy.readers.uvns.UVNSFileHandler`.
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 
 import numpy as np
 import pytest
@@ -593,3 +594,72 @@ def test_build_dataset_info_ignores_unsupported_ancillary_type(caplog):
 
     assert "ancillary_variables" not in ds_info
     assert "unsupported ancillary_variables type" in caplog.text
+
+
+# --- start/end time resolution ---
+
+
+def test_start_time_prefers_filename_metadata():
+    """Pattern-derived datetimes are returned unchanged."""
+    fh = object.__new__(UVNSFileHandler)
+    fh.filename_info = {"start_time": datetime(2026, 9, 10, 8, 31, 16)}
+    fh.file_content = {}
+
+    assert fh.start_time == datetime(2026, 9, 10, 8, 31, 16)
+
+
+def test_end_time_falls_back_to_start_time():
+    """A missing end time falls back to the resolved start time."""
+    fh = object.__new__(UVNSFileHandler)
+    fh.filename_info = {"start_time": datetime(2026, 9, 10, 8, 31, 16)}
+    fh.file_content = {}
+    fh.filename = "S4UVN_test.nc"
+
+    assert fh.end_time == datetime(2026, 9, 10, 8, 31, 16)
+
+
+def test_start_time_from_global_attribute():
+    """Global time attributes are parsed, including a trailing Z."""
+    fh = object.__new__(UVNSFileHandler)
+    fh.filename_info = {}
+    fh.file_content = {"/attr/time_coverage_start": "2026-09-10T08:31:16.000000Z"}
+
+    assert fh.start_time == datetime(2026, 9, 10, 8, 31, 16)
+
+
+def test_global_attribute_time_normalised_to_naive_utc():
+    """Offset-bearing attribute times are converted to naive UTC."""
+    fh = object.__new__(UVNSFileHandler)
+    fh.filename_info = {}
+    fh.file_content = {"/attr/time_coverage_start": "2026-09-10T10:31:16+02:00"}
+
+    assert fh.start_time == datetime(2026, 9, 10, 8, 31, 16)
+
+
+def test_start_and_end_time_from_filename_text():
+    """Compact filename timestamps give start and product end.
+
+    The third stamp (090632) is the processing time; the product
+    range is 083116-083616.
+    """
+    fh = object.__new__(UVNSFileHandler)
+    fh.filename_info = {}
+    fh.file_content = {}
+    fh.filename = ("S5P_NRTI_L2__NO2____20260910T083116_"
+                   "20260910T083616_46165_03_020901_20260910T090632.nc")
+
+    assert fh.start_time == datetime(2026, 9, 10, 8, 31, 16)
+    assert fh.end_time == datetime(2026, 9, 10, 8, 36, 16)
+
+
+def test_filename_time_never_ends_before_it_starts():
+    """EUMETSAT nominal/start/end filenames resolve a monotonic range."""
+    fh = object.__new__(UVNSFileHandler)
+    fh.filename_info = {}
+    fh.file_content = {}
+    fh.filename = ("W_XX-EUMETSAT-Darmstadt,IMG+SAT,MTI1+FCI-1C-RRAD-FDHSI-FD--"
+                   "CHK-BODY---NC4E_C_EUMT_20260826000000_IDPFI_OPE_"
+                   "20260825235658_20260825235752_N__O_0144_0030.nc")
+
+    assert fh.start_time == datetime(2026, 8, 25, 23, 56, 58)
+    assert fh.end_time == datetime(2026, 8, 25, 23, 57, 52)

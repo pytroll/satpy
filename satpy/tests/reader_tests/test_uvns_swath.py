@@ -203,7 +203,7 @@ def test_start_time_end_time_and_sensor_names(file_handler):
     """File handler accessors expose filename and filetype metadata."""
     # UVNSFileHandler exposes start_time as a method rather than the
     # BaseFileHandler property; call it accordingly.
-    assert file_handler.start_time() == datetime(2026, 1, 1, 12, 0)
+    assert file_handler.start_time == datetime(2026, 1, 1, 12, 0)
     assert file_handler.end_time == datetime(2026, 1, 1, 12, 15)
     assert file_handler.sensor_names == {"uvns"}
 
