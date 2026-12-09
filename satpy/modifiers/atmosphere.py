@@ -8,12 +8,7 @@ import xarray as xr
 
 from satpy.modifiers import ModifierBase
 from satpy.modifiers._crefl import ReflectanceCorrector  # noqa
-from satpy.modifiers.angles import (
-    compute_relative_azimuth,
-    copy_acq_time,
-    get_angles,
-    get_satellite_zenith_angle,
-)
+from satpy.modifiers.angles import compute_relative_azimuth, get_angles, get_satellite_zenith_angle
 
 logger = logging.getLogger(__name__)
 
@@ -65,7 +60,6 @@ class PSPRayleighReflectance(ModifierBase):
         projectables = projectables + (optional_datasets or [])
         if len(projectables) != 6:
             vis, red = self.match_data_arrays(projectables)
-            vis = copy_acq_time(projectables[0], vis)
             # Adjust the angle data precision to match the data
             # This does not affect the accuracy visibly
             sata, satz, suna, sunz = [d.astype(vis.dtype) for d in get_angles(vis)]

@@ -352,9 +352,12 @@ are automatically added. Other possible coordinates you may see:
   :class:`~satpy.composites.fill.DayNightCompositor` are computed from it
   instead of from the single ``start_time`` of the data, which is still used
   where the acquisition time is missing. See
-  :func:`~satpy.modifiers.angles.get_angles` for details. Note that the
-  coordinate does not survive resampling or the generation of a composite,
-  after which ``start_time`` is used again.
+  :func:`~satpy.modifiers.angles.get_angles` for details. Modifiers keep the
+  coordinate of the data they modify, and a composite gets the coordinate of
+  the first of its inputs that has one (see
+  :meth:`~satpy.composites.core.CompositeBase.share_acq_time`). The
+  coordinate does not survive resampling to another area, after which
+  ``start_time`` is used again.
 
 Adding a Reader to Satpy
 ========================

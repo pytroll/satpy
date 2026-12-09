@@ -7,7 +7,7 @@ import numpy as np
 
 from satpy.aux_download import DataDownloadMixin, retrieve
 from satpy.modifiers import ModifierBase
-from satpy.modifiers.angles import copy_acq_time, get_angles
+from satpy.modifiers.angles import get_angles
 
 LOG = logging.getLogger(__name__)
 
@@ -125,7 +125,7 @@ class ReflectanceCorrector(ModifierBase, DataDownloadMixin):
     def _extract_angle_data_arrays(self, datasets, optional_datasets):
         all_datasets = datasets + optional_datasets
         if len(all_datasets) == 1:
-            vis = copy_acq_time(datasets[0], self.match_data_arrays(datasets)[0])
+            vis = self.match_data_arrays(datasets)[0]
             return vis, get_angles(vis)
         if len(all_datasets) == 5:
             vis, *angles = self.match_data_arrays(
