@@ -1373,4 +1373,3 @@ class TestLandsat:
     def _check_no_file_attrs(data_arr, names):
         # rioxarray adds these attributes from the GeoTIFF, they don't apply to the loaded data
         assert not set(names) & set(data_arr.attrs)
-
