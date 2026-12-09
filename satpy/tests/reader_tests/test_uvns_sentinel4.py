@@ -75,7 +75,11 @@ def test_discover_assigned_products():
 
 
 def test_discover_assigned_and_calibrated_products():
-    """Verify assigned and calibrated spectral maps are both discovered."""
+    """Verify assigned and calibrated spectral maps are both discovered.
+
+    Non-coefficient detector metadata (for example spectral column
+    limits) must not contribute additional derived datasets.
+    """
     records = {
         "data/detector/uvvis/assigned_spectral_map":
             make_record(
@@ -84,6 +88,10 @@ def test_discover_assigned_and_calibrated_products():
         "data/detector/uvvis/calibrated_spectral_map":
             make_record(
                 "data/detector/uvvis/calibrated_spectral_map"
+            ),
+        "data/detector/uvvis/column_min_spectral":
+            make_record(
+                "data/detector/uvvis/column_min_spectral"
             ),
     }
 
@@ -108,20 +116,11 @@ def test_discover_assigned_and_calibrated_products():
 
     result = handler.discover()
 
-    assert (
-        "data__detector__uvvis__assigned_wavelength"
-        in result
-    )
-
-    assert (
-        "data__detector__uvvis__calibrated_wavelength"
-        in result
-    )
-
-    assert (
-        "data__detector__uvvis__wavelength"
-        in result
-    )
+    assert set(result) == {
+        "data__detector__uvvis__assigned_wavelength",
+        "data__detector__uvvis__calibrated_wavelength",
+        "data__detector__uvvis__wavelength",
+    }
 
 
 def test_chebyshev_axis_handles_reversed_indices():
@@ -157,57 +156,37 @@ def test_chebyshev_axis_handles_reversed_indices():
     )
 
 
-def test_expand_wavelengths_constant_polynomial():
-    """Verify constant Chebyshev coefficients expand to a constant wavelength."""
-    detector = "data/detector/uvvis"
-
-    coeffs = np.ones(
-        (49, 551, 1),
-        dtype=np.float64,
-    ) * 500.0
-
-    fh = FakeFileHandler(
-        {},
-        {
-            f"{detector}/column_min_spectral": 4,
-            f"{detector}/column_max_spectral": 0,
-        },
-    )
-
-    handler = Sentinel4WavelengthHandler(
-        fh
-    )
-
-    wavelengths = (
-        handler._expand_wavelengths(
-            coeffs,
-            detector,
-        )
-    )
-
-    assert wavelengths.shape == (
-        5,
-        49,
-        551,
-    )
-
-    np.testing.assert_allclose(
-        wavelengths,
-        500.0,
-    )
+def _constant_chebyshev_coeffs():
+    """Build constant Chebyshev coefficients."""
+    return np.ones((49, 551, 1), dtype=np.float64) * 500.0
 
 
-def test_expand_wavelengths_linear_polynomial():
-    """Verify linear Chebyshev coefficients expand correctly."""
-    detector = "data/detector/uvvis"
-
-    coeffs = np.zeros(
-        (1, 1, 2),
-        dtype=np.float64,
-    )
-
+def _linear_chebyshev_coeffs():
+    """Build first-order Chebyshev coefficients."""
+    coeffs = np.zeros((1, 1, 2), dtype=np.float64)
     coeffs[..., 0] = 500.0
     coeffs[..., 1] = 10.0
+    return coeffs
+
+
+@pytest.mark.parametrize(
+    ("coeffs", "expected"),
+    [
+        pytest.param(
+            _constant_chebyshev_coeffs(),
+            np.full((5, 49, 551), 500.0),
+            id="constant",
+        ),
+        pytest.param(
+            _linear_chebyshev_coeffs(),
+            (500.0 + 10.0 * np.linspace(1.0, -1.0, 5)).reshape(5, 1, 1),
+            id="linear",
+        ),
+    ],
+)
+def test_expand_wavelengths_from_chebyshev_axis(coeffs, expected):
+    """Verify Chebyshev coefficients expand on the detector axis."""
+    detector = "data/detector/uvvis"
 
     fh = FakeFileHandler(
         {},
@@ -217,28 +196,11 @@ def test_expand_wavelengths_linear_polynomial():
         },
     )
 
-    handler = Sentinel4WavelengthHandler(
-        fh
-    )
+    handler = Sentinel4WavelengthHandler(fh)
 
-    wavelengths = (
-        handler._expand_wavelengths(
-            coeffs,
-            detector,
-        )
-    )
+    wavelengths = handler._expand_wavelengths(coeffs, detector)
 
-    expected = (
-        500.0
-        + 10.0 * np.array(
-            [1.0, 0.5, 0.0, -0.5, -1.0]
-        )
-    )
-
-    np.testing.assert_allclose(
-        wavelengths[:, 0, 0],
-        expected,
-    )
+    np.testing.assert_allclose(wavelengths, expected)
 
 
 def test_best_wavelength_prefers_calibrated():
@@ -365,7 +327,14 @@ def test_best_wavelength_falls_back_to_assigned(
     }
 
 
-def test_discover_ignores_empty_assigned_spectral_map():
+@pytest.mark.parametrize(
+    "coefficient_name",
+    [
+        pytest.param("assigned_spectral_map", id="assigned"),
+        pytest.param("calibrated_spectral_map", id="calibrated"),
+    ],
+)
+def test_discover_ignores_empty_spectral_map(coefficient_name):
     """Verify spectral maps with no coefficients are not advertised.
 
     Some products may contain spectral-map datasets whose coefficient
@@ -373,85 +342,28 @@ def test_discover_ignores_empty_assigned_spectral_map():
     wavelength solution and must not generate derived wavelength
     products.
     """
-    records = {
-        "data/detector/uvvis/assigned_spectral_map":
-            make_record(
-                "data/detector/uvvis/assigned_spectral_map"
-            ),
-    }
+    path = f"data/detector/uvvis/{coefficient_name}"
+    source = coefficient_name.removesuffix("_spectral_map")
+    prefix = "data__detector__uvvis"
 
     fh = FakeFileHandler(
-        records,
+        {path: make_record(path)},
         {
-            "data/detector/uvvis/assigned_spectral_map":
-                xr.DataArray(
-                    np.empty(
-                        (1, 551, 0),
-                        dtype=np.float64,
-                    )
+            path: xr.DataArray(
+                np.empty(
+                    (1, 551, 0),
+                    dtype=np.float64,
                 )
+            )
         },
     )
 
-    handler = Sentinel4WavelengthHandler(
-        fh
-    )
+    handler = Sentinel4WavelengthHandler(fh)
 
     result = handler.discover()
 
-    assert (
-        "data__detector__uvvis__assigned_wavelength"
-        not in result
-    )
-
-    assert (
-        "data__detector__uvvis__wavelength"
-        not in result
-    )
-
-
-def test_discover_ignores_empty_calibrated_spectral_map():
-    """Verify calibrated spectral maps with no coefficients are ignored.
-
-    Spectral maps whose coefficient dimension has length zero do not
-    provide a valid wavelength solution and must not generate derived
-    wavelength products.
-    """
-    records = {
-        "data/detector/uvvis/calibrated_spectral_map":
-            make_record(
-                "data/detector/uvvis/calibrated_spectral_map"
-            ),
-    }
-
-    fh = FakeFileHandler(
-        records,
-        {
-            "data/detector/uvvis/calibrated_spectral_map":
-                xr.DataArray(
-                    np.empty(
-                        (1, 551, 0),
-                        dtype=np.float64,
-                    )
-                )
-        },
-    )
-
-    handler = Sentinel4WavelengthHandler(
-        fh
-    )
-
-    result = handler.discover()
-
-    assert (
-        "data__detector__uvvis__calibrated_wavelength"
-        not in result
-    )
-
-    assert (
-        "data__detector__uvvis__wavelength"
-        not in result
-    )
+    assert f"{prefix}__{source}_wavelength" not in result
+    assert f"{prefix}__wavelength" not in result
 
 
 def test_coefficients_have_data_rejects_empty_coefficients():
@@ -485,38 +397,45 @@ def test_coefficients_have_data_rejects_empty_coefficients():
         "assigned_spectral_map",
     )
 
-def test_get_coefficients_rejects_empty_coefficients():
-    """Verify empty coefficient datasets raise KeyError.
+@pytest.mark.parametrize(
+    ("data", "raises"),
+    [
+        pytest.param(
+            np.empty((1, 551, 0), dtype=np.float64),
+            True,
+            id="empty",
+        ),
+        pytest.param(
+            np.ones((2, 3, 4), dtype=np.float64),
+            False,
+            id="valid",
+        ),
+    ],
+)
+def test_get_coefficients(data, raises):
+    """Verify coefficient retrieval for empty and populated maps.
 
-    Some Sentinel-4 products expose spectral maps whose Chebyshev
-    coefficient dimension has length zero, indicating that no
-    wavelength solution is available. Attempting to retrieve
-    coefficients should therefore fail.
+    Empty coefficient dimensions indicate that no wavelength solution
+    is available and must raise. Populated maps return their raw
+    coefficient array unchanged.
     """
     detector = "data/detector/uvvis"
 
     fh = FakeFileHandler(
         {},
-        {
-            f"{detector}/assigned_spectral_map":
-                xr.DataArray(
-                    np.empty(
-                        (1, 551, 0),
-                        dtype=np.float64,
-                    )
-                ),
-        },
+        {f"{detector}/assigned_spectral_map": xr.DataArray(data)},
     )
 
-    handler = Sentinel4WavelengthHandler(
-        fh
-    )
+    handler = Sentinel4WavelengthHandler(fh)
 
-    with pytest.raises(
-        KeyError,
-        match="contains no Chebyshev coefficients",
-    ):
-        handler._get_coefficients(
-            detector,
-            "assigned_spectral_map",
-        )
+    if raises:
+        with pytest.raises(
+            KeyError,
+            match="contains no Chebyshev coefficients",
+        ):
+            handler._get_coefficients(detector, "assigned_spectral_map")
+        return
+
+    coeffs = handler._get_coefficients(detector, "assigned_spectral_map")
+
+    assert isinstance(coeffs, np.ndarray)

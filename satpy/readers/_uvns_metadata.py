@@ -104,13 +104,8 @@ class AttributeNormalizer:
                 .rstrip("\x00")
             )
 
-        if isinstance(value, np.ndarray) and value.dtype.kind == "S":
-            decoded = np.char.decode(
-                value,
-                "utf-8",
-                errors="strict",
-            )
-            return np.char.rstrip(decoded, "\x00")
+        if isinstance(value, np.ndarray):
+            return cls._normalise_array(value)
 
         if isinstance(value, tuple):
             return tuple(cls.normalise_value(item) for item in value)
@@ -119,6 +114,19 @@ class AttributeNormalizer:
             return [cls.normalise_value(item) for item in value]
 
         return value
+
+    @classmethod
+    def _normalise_array(cls, value: np.ndarray) -> Any:
+        """Decode NumPy byte-string arrays and strip NUL padding."""
+        if value.dtype.kind != "S":
+            return value
+
+        decoded = np.char.decode(
+            value,
+            "utf-8",
+            errors="strict",
+        )
+        return np.char.rstrip(decoded, "\x00")
 
     @classmethod
     def normalise_attrs(
@@ -351,14 +359,56 @@ class CoordinateResolver:
         """Return Satpy dataset names for explicit geographic coordinates.
 
         Only variables referenced by the source variable's ``coordinates``
-        attribute are considered. No whole-file latitude or longitude search is
-        performed.
+        attribute are considered. No whole-file latitude or longitude search
+        is performed.
         """
-        coordinate_paths = self._parse_coordinate_paths(record.attrs.get("coordinates"))
+        coordinate_paths = self._parse_coordinate_paths(
+            record.attrs.get("coordinates"),
+        )
 
         if not coordinate_paths:
             return ()
 
+        geographic_records = self._collect_geographic_records(
+            record,
+            coordinate_paths,
+        )
+
+        if geographic_records is None:
+            return ()
+
+        longitude_record = geographic_records["longitude"]
+        latitude_record = geographic_records["latitude"]
+
+        if not self._coordinates_are_compatible(
+            record,
+            longitude_record,
+            latitude_record,
+        ):
+            return ()
+
+        self._referenced_coordinate_paths.update(
+            (
+                longitude_record.path,
+                latitude_record.path,
+            )
+        )
+
+        return (
+            self._names.dataset_name(longitude_record.path),
+            self._names.dataset_name(latitude_record.path),
+        )
+
+    def _collect_geographic_records(
+        self,
+        record: VariableRecord,
+        coordinate_paths: tuple[str, ...],
+    ) -> dict[str, VariableRecord] | None:
+        """Group referenced coordinates by geographic role.
+
+        Returns ``None`` when the references are unusable: a reference is
+        missing, not geographic, or two references claim the same role.
+        """
         geographic_records: dict[str, VariableRecord] = {}
 
         for coordinate_reference in coordinate_paths:
@@ -392,46 +442,28 @@ class CoordinateResolver:
                 and previous_record.path != coordinate_record.path
             ):
                 logger.warning(
-                    "Dataset %r references more than one %s coordinate: " "%r and %r",
+                    "Dataset %r references more than one %s coordinate: "
+                    "%r and %r",
                     record.path,
                     role,
                     previous_record.path,
                     coordinate_record.path,
                 )
-                return ()
+                return None
 
             geographic_records[role] = coordinate_record
 
         if set(geographic_records) != {"longitude", "latitude"}:
             if geographic_records:
                 logger.warning(
-                    "Dataset %r has an incomplete geographic coordinate pair: %r",
+                    "Dataset %r has an incomplete geographic coordinate pair: "
+                    "%r",
                     record.path,
                     {role: rec.path for role, rec in geographic_records.items()},
                 )
-            return ()
+            return None
 
-        longitude_record = geographic_records["longitude"]
-        latitude_record = geographic_records["latitude"]
-
-        if not self._coordinates_are_compatible(
-            record,
-            longitude_record,
-            latitude_record,
-        ):
-            return ()
-
-        self._referenced_coordinate_paths.update(
-            (
-                longitude_record.path,
-                latitude_record.path,
-            )
-        )
-
-        return (
-            self._names.dataset_name(longitude_record.path),
-            self._names.dataset_name(latitude_record.path),
-        )
+        return geographic_records
 
     def _resolve_coordinate_reference(
         self,

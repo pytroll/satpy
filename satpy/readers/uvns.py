@@ -39,66 +39,15 @@ from satpy.readers._uvns_metadata import (
     DatasetNameRegistry,
     VariableRecord,
 )
+from satpy.readers._uvns_wavelength import (  # noqa: F401 - re-exported for compat
+    DatasetDerivations,
+    Sentinel4WavelengthHandler,
+    Sentinel5WavelengthHandler,
+    WavelengthHandler,
+)
 from satpy.readers.core.netcdf import NetCDF4FileHandler
 
 logger = logging.getLogger(__name__)
-
-class DatasetDerivations:
-    """Utilities for generating derived datasets."""
-
-    @staticmethod
-    def expand_wavelengths(
-        coefficients,
-        num_channels,
-    ):
-        """Expand Chebyshev wavelength coefficients.
-
-        Input shape::
-
-            (
-                scanline,
-                ground_pixel,
-                wavelength_coefficients,
-            )
-
-        Output shape::
-
-            (
-                spectral_channel,
-                scanline,
-                ground_pixel,
-            )
-        """
-        if coefficients.ndim != 3:
-            raise ValueError(
-                "Expected wavelength coefficients with shape "
-                "(scanline, ground_pixel, wavelength_coefficients), "
-                f"got {coefficients.shape!r}"
-            )
-
-        coeffs = np.moveaxis(
-            coefficients,
-            -1,
-            0,
-        )
-
-        x = np.linspace(
-            -1.0,
-            1.0,
-            num_channels,
-        )
-
-        wavelengths = np.polynomial.chebyshev.chebval(
-            x,
-            coeffs,
-        )
-
-        return np.moveaxis(
-            wavelengths,
-            -1,
-            0,
-        )
-
 
 class UVNSFileHandler(NetCDF4FileHandler):
     """Dynamically discover and load UVNS-family file variables."""
@@ -286,44 +235,50 @@ class UVNSFileHandler(NetCDF4FileHandler):
 
     def _build_dataset_infos(self) -> dict[str, dict[str, Any]]:
         """Build and cache Satpy dataset descriptions."""
-        dataset_infos: dict[str, dict[str, Any]] = {}
+        return {
+            record.dataset_name: self._build_dataset_info(record)
+            for record in self._records.values()
+        }
 
-        for path, record in self._records.items():
-            ds_info = dict(record.attrs)
+    def _build_dataset_info(self, record) -> dict[str, Any]:
+        """Build the Satpy dataset description for one variable record."""
+        ds_info = dict(record.attrs)
 
-            # Preserve the source attribute for diagnostics, but don't pass its
-            # internal NetCDF paths directly to Satpy.
-            raw_coordinates = ds_info.pop("coordinates", None)
+        # Preserve the source attribute for diagnostics, but don't pass its
+        # internal NetCDF paths directly to Satpy.
+        raw_coordinates = ds_info.pop("coordinates", None)
 
-            ds_info.update(
-                {
-                    "name": record.dataset_name,
-                    "file_key": path,
-                    "file_type": self.filetype_info["file_type"],
-                    "source_dimensions": record.dimensions,
-                    "source_shape": record.shape,
-                }
-            )
+        ds_info.update(
+            {
+                "name": record.dataset_name,
+                "file_key": record.path,
+                "file_type": self.filetype_info["file_type"],
+                "source_dimensions": record.dimensions,
+                "source_shape": record.shape,
+            }
+        )
 
-            if raw_coordinates is not None:
-                ds_info["source_coordinates"] = raw_coordinates
+        if raw_coordinates is not None:
+            ds_info["source_coordinates"] = raw_coordinates
 
-            geographic_role = self._coordinate_resolver.geographic_role(record.attrs)
+        geographic_role = self._coordinate_resolver.geographic_role(
+            record.attrs,
+        )
 
-            if geographic_role is not None:
-                # yaml_reader's coordinate fallback identifies lon/lat
-                # exclusively via standard_name.
-                ds_info.setdefault("standard_name", geographic_role)
-            else:
-                # Latitude and longitude datasets must not depend on themselves.
-                coordinates = self._coordinate_resolver.resolve(record)
+        if geographic_role is not None:
+            # yaml_reader's coordinate fallback identifies lon/lat
+            # exclusively via standard_name.
+            ds_info.setdefault("standard_name", geographic_role)
+        else:
+            self._apply_coordinate_references(ds_info, record)
 
-                if coordinates:
-                    ds_info["coordinates"] = coordinates
+        return ds_info
 
-            dataset_infos[record.dataset_name] = ds_info
-
-        return dataset_infos
+    def _apply_coordinate_references(self, ds_info, record):
+        """Attach resolved coordinate dataset names to a dataset info."""
+        coordinates = self._coordinate_resolver.resolve(record)
+        if coordinates:
+            ds_info["coordinates"] = coordinates
 
     def _get_item(self, key, always_cache):
         """Read an item, applying UVNS-specific fallbacks.
@@ -350,17 +305,27 @@ class UVNSFileHandler(NetCDF4FileHandler):
             return val
 
         record = self._uvns_record(key)
-        if (
-            record is not None
-            and record.is_vlen_string
-            and isinstance(val, xr.DataArray)
-            and val.chunks is not None
-        ):
+        if self._requires_eager_load(record, val):
             logger.warning("Opening VLEN string variable eagerly: %s", key)
             val = val.load()
             self.cached_variables[key] = val
 
         return val
+
+    @staticmethod
+    def _requires_eager_load(record, val):
+        """Return whether a VLEN-backed value must be loaded eagerly.
+
+        Lazy dask access to HDF5 VLEN datasets can crash the
+        h5py/h5netcdf stack, so such values are read eagerly.
+        """
+        if record is None or not record.is_vlen_string:
+            return False
+
+        if not isinstance(val, xr.DataArray):
+            return False
+
+        return val.chunks is not None
 
     def _uvns_record(self, key):
         """Return the variable record for *key*, if discovery has run."""
@@ -416,45 +381,48 @@ class UVNSFileHandler(NetCDF4FileHandler):
         """Report configured and dynamically discovered datasets."""
         handled_paths: set[str] = set()
 
-        for is_available, configured_info in configured_datasets or []:
-            ds_info = configured_info.copy()
-            file_key = ds_info.get(
-                "file_key",
-                ds_info.get("name"),
-            )
-
-            normalised_file_key = (
-                DatasetNameRegistry.normalise_path(file_key)
-                if file_key is not None
-                else None
-            )
-
-            if (
-                self.file_type_matches(ds_info["file_type"])
-                and normalised_file_key in self._records
-            ):
-                handled_paths.add(normalised_file_key)
-
-                dynamic_name = self._name_registry.dataset_name(normalised_file_key)
-                dynamic_info = self._dataset_infos[dynamic_name]
-
-                merged_info = dynamic_info.copy()
-                merged_info.update(ds_info)
-                merged_info["file_key"] = normalised_file_key
-
-                yield True, merged_info
-                continue
-
-            yield is_available, ds_info
+        yield from self._configured_datasets(configured_datasets, handled_paths)
 
         for path, record in self._records.items():
             if path in handled_paths:
                 continue
-
             yield True, self._dataset_infos[record.dataset_name].copy()
 
         for ds_info in self._derived_dataset_infos.values():
             yield True, ds_info.copy()
+
+    def _configured_datasets(self, configured_datasets, handled_paths):
+        """Merge configured datasets with the dynamic record index."""
+        for is_available, configured_info in configured_datasets or []:
+            ds_info = configured_info.copy()
+            normalised_file_key = self._configured_file_key(ds_info)
+
+            if not self._handles_configured_dataset(
+                ds_info,
+                normalised_file_key,
+            ):
+                yield is_available, ds_info
+                continue
+
+            handled_paths.add(normalised_file_key)
+            dynamic_name = self._name_registry.dataset_name(normalised_file_key)
+            merged_info = self._dataset_infos[dynamic_name].copy()
+            merged_info.update(ds_info)
+            merged_info["file_key"] = normalised_file_key
+            yield True, merged_info
+
+    def _configured_file_key(self, ds_info):
+        """Return the normalised variable path a configured dataset targets."""
+        file_key = ds_info.get("file_key", ds_info.get("name"))
+        if file_key is None:
+            return None
+        return DatasetNameRegistry.normalise_path(file_key)
+
+    def _handles_configured_dataset(self, ds_info, normalised_file_key):
+        """Return whether this handler serves the configured dataset."""
+        if normalised_file_key not in self._records:
+            return False
+        return bool(self.file_type_matches(ds_info["file_type"]))
 
     def get_dataset(self, ds_id, ds_info):
         """Load and normalise a dataset by its identifier and metadata configuration.
@@ -483,11 +451,7 @@ class UVNSFileHandler(NetCDF4FileHandler):
 
         data = self._normalise_dimensions(data)
 
-        # yaml_reader builds SwathDefinitions from (lons, lats) pairs and
-        # cannot handle a leading size-1 time dimension (TROPOMI-style
-        # (time, y, x) coordinates).
-        if data.dims and data.dims[0] == "time" and data.shape[0] == 1:
-            data = data.isel(time=0)
+        data = self._squeeze_leading_time_dimension(data)
 
         attrs = AttributeNormalizer.normalise_attrs(data.attrs)
 
@@ -500,6 +464,22 @@ class UVNSFileHandler(NetCDF4FileHandler):
             data = data.rename(ds_id["name"])
 
         return data
+
+    @staticmethod
+    def _squeeze_leading_time_dimension(data):
+        """Drop a leading size-1 time dimension if present.
+
+        yaml_reader builds SwathDefinitions from (lons, lats) pairs and
+        cannot handle a leading size-1 time dimension (TROPOMI-style
+        (time, y, x) coordinates).
+        """
+        if not data.dims:
+            return data
+
+        if data.dims[0] != "time" or data.shape[0] != 1:
+            return data
+
+        return data.isel(time=0)
 
     def _get_indexed_variable_attrs(
         self,
@@ -570,58 +550,61 @@ class UVNSFileHandler(NetCDF4FileHandler):
     @staticmethod
     def _normalise_dimensions(data):
         """Rename dimensions to Satpy/xarray conventions."""
+        data = UVNSFileHandler._rename_known_dimensions(data)
+
+        new_dims = UVNSFileHandler._deduplicate_dimension_names(data.dims)
+        if new_dims == tuple(data.dims):
+            return data
+
+        logger.warning(
+            "Normalising duplicate dimensions %r -> %r",
+            data.dims,
+            new_dims,
+        )
+        return xr.DataArray(
+            data=data.data,
+            dims=new_dims,
+            attrs=data.attrs,
+            name=data.name,
+        )
+
+    @staticmethod
+    def _rename_known_dimensions(data):
+        """Apply the known mission-to-Satpy dimension renames."""
         rename_mapping = {
             old_name: new_name
             for old_name, new_name in DIMENSION_RENAMES.items()
             if old_name in data.dims
         }
-
-        if rename_mapping:
-            data = data.rename(rename_mapping)
-
-        counts = Counter(data.dims)
-
-        duplicates = {dim for dim, count in counts.items() if count > 1}
-
-        if not duplicates:
+        if not rename_mapping:
             return data
+        return data.rename(rename_mapping)
+
+    @staticmethod
+    def _deduplicate_dimension_names(dims):
+        """Return dimension names with deterministic suffixes for repeats."""
+        counts = Counter(dims)
+        duplicates = {
+            dim for dim, count in counts.items() if count > 1
+        }
 
         seen = Counter()
         new_dims = []
-
-        for dim in data.dims:
-
+        for dim in dims:
             if dim not in duplicates:
                 new_dims.append(dim)
                 continue
-
-            idx = seen[dim]
-
-            if idx == 0:
-                suffix = "x"
-            elif idx == 1:
-                suffix = "y"
-            elif idx == 2:
-                suffix = "z"
-            else:
-                suffix = str(idx)
-
+            suffix = UVNSFileHandler._duplicate_dimension_suffix(seen[dim])
             new_dims.append(f"{dim}_{suffix}")
-
             seen[dim] += 1
+        return tuple(new_dims)
 
-        logger.warning(
-            "Normalising duplicate dimensions %r -> %r",
-            data.dims,
-            tuple(new_dims),
-        )
-
-        return xr.DataArray(
-            data=data.data,
-            dims=tuple(new_dims),
-            attrs=data.attrs,
-            name=data.name,
-        )
+    @staticmethod
+    def _duplicate_dimension_suffix(index):
+        """Return the suffix used for the index-th repeated dimension."""
+        if index < 3:
+            return ("x", "y", "z")[index]
+        return str(index)
 
     @staticmethod
     def _public_dataset_metadata(
@@ -654,612 +637,3 @@ class UVNSFileHandler(NetCDF4FileHandler):
     # * VLEN handling
     # * Compound dtype repair
     #
-class WavelengthHandler:
-    """Base class for UVNS wavelength support.
-
-    Subclasses implement product-specific wavelength discovery and
-    reconstruction logic while exposing a common interface to the file
-    handler.
-
-    The default implementation represents products that do not provide
-    wavelength metadata suitable for generation of derived wavelength
-    datasets.
-    """
-
-    def __init__(self, file_handler):
-        """Initialise the wavelength handler."""
-        self.fh = file_handler
-
-    def discover(self):
-        """No derived wavelength datasets available."""
-        return {}
-
-    def get_dataset(self, ds_info):
-        """Return the requested wavelength dataset."""
-        raise KeyError("No wavelength datasets are available for this product.")
-
-
-class Sentinel5WavelengthHandler(WavelengthHandler):
-    """Generate wavelength datasets from Sentinel-5 coefficient products.
-
-    Sentinel-5 wavelength information is stored as Chebyshev polynomial
-    coefficients. Derived datasets are generated lazily by expanding the
-    coefficients across the instrument spectral dimension.
-
-    Three dataset variants may be exposed:
-
-        * wavelength
-        * nominal_wavelength
-        * calibrated_wavelength
-
-    The generic wavelength dataset automatically selects the calibrated
-    solution when available and otherwise falls back to the nominal
-    solution.
-    """
-
-    def discover(self):
-        """Discover derived Sentinel-5 wavelength datasets.
-
-        Wavelength datasets are advertised only when the source coefficient
-        datasets contain usable wavelength information. Coefficient datasets
-        that contain only fill values, NaNs, or values outside the declared
-        valid range are treated as unavailable.
-
-        Returns:
-        --------
-        Mapping of derived dataset name to Satpy dataset metadata.
-        """
-        derived = {}
-        processed_bands = set()
-
-        file_type = self.fh.filetype_info["file_type"]
-
-        for path, record in self.fh._records.items():
-
-            if record.name not in (
-                "nominal_wavelength_coefficients",
-                "calibrated_wavelength_coefficients",
-            ):
-                continue
-
-            band_path = path.rsplit(
-                "/instrument_data/",
-                1,
-            )[0]
-
-            if band_path in processed_bands:
-                continue
-            processed_bands.add(band_path)
-
-            prefix = band_path.replace("/", "__")
-
-            nominal_path = (
-                f"{band_path}/instrument_data/" "nominal_wavelength_coefficients"
-            )
-
-            calibrated_path = (
-                f"{band_path}/instrument_data/" "calibrated_wavelength_coefficients"
-            )
-
-            nominal_valid = False
-            calibrated_valid = False
-
-            if nominal_path in self.fh._records:
-                nominal_valid = self._coefficients_have_data(
-                    band_path,
-                    "nominal_wavelength_coefficients",
-                )
-
-            if calibrated_path in self.fh._records:
-                calibrated_valid = self._coefficients_have_data(
-                    band_path,
-                    "calibrated_wavelength_coefficients",
-                )
-
-            if nominal_valid or calibrated_valid:
-                derived[f"{prefix}__wavelength"] = {
-                    "name": f"{prefix}__wavelength",
-                    "file_type": file_type,
-                    "derived_type": "best",
-                    "band_path": band_path,
-                }
-
-            if nominal_valid:
-                derived[f"{prefix}__nominal_wavelength"] = {
-                    "name": f"{prefix}__nominal_wavelength",
-                    "file_type": file_type,
-                    "derived_type": "nominal",
-                    "band_path": band_path,
-                }
-
-            if calibrated_valid:
-                derived[f"{prefix}__calibrated_wavelength"] = {
-                    "name": f"{prefix}__calibrated_wavelength",
-                    "file_type": file_type,
-                    "derived_type": "calibrated",
-                    "band_path": band_path,
-                }
-
-        return derived
-
-    def _spectral_channel_count(
-        self,
-        band_path,
-    ):
-        """Return spectral channel count for a band."""
-        return self.fh[f"{band_path}/spectral_channel"].size
-
-    def _coefficients_have_data(
-        self,
-        band_path,
-        coefficient_name,
-    ):
-        """Determine whether a coefficient dataset contains usable data.
-
-        Values identified as fill values, NaNs, or values outside the
-        declared valid range are ignored.
-
-        A wavelength dataset is advertised only when at least one
-        coefficient value remains after validity filtering.
-        """
-        da = self.fh[f"{band_path}/instrument_data/" f"{coefficient_name}"]
-
-        fill_value = da.attrs.get("_FillValue")
-        valid_min = da.attrs.get("valid_min")
-        valid_max = da.attrs.get("valid_max")
-
-        data = da.data
-
-        valid = np.isfinite(data)
-
-        if fill_value is not None:
-            valid &= data != fill_value
-
-        if valid_min is not None:
-            valid &= data >= valid_min
-
-        if valid_max is not None:
-            valid &= data <= valid_max
-
-        return bool(valid.any().compute())
-
-    def _get_coefficients(
-        self,
-        band_path,
-        coefficient_name,
-    ):
-        """Load a coefficient variable."""
-        data = self.fh[f"{band_path}/instrument_data/" f"{coefficient_name}"]
-
-        if isinstance(data, xr.DataArray):
-            return data.data
-
-        return data
-
-    def _select_wavelength_coefficients(
-        self,
-        band_path,
-    ):
-        """Select best available wavelength coefficients."""
-        if self._coefficients_have_data(
-            band_path,
-            "calibrated_wavelength_coefficients",
-        ):
-            logger.info("Using calibrated wavelength coefficients.")
-
-            return (
-                "calibrated_wavelength_coefficients",
-                "calibrated",
-            )
-
-        logger.info(
-            "Calibrated wavelength coefficients unavailable; "
-            "using nominal wavelength coefficients."
-        )
-
-        return (
-            "nominal_wavelength_coefficients",
-            "nominal",
-        )
-
-    def _create_wavelength_dataset(
-        self,
-        *,
-        band_path,
-        coefficient_name,
-        dataset_name,
-        long_name,
-        source,
-    ):
-        """Create a wavelength DataArray."""
-        coeffs = self._get_coefficients(
-            band_path,
-            coefficient_name,
-        )
-
-        wavelengths = DatasetDerivations.expand_wavelengths(
-            coeffs,
-            self._spectral_channel_count(band_path),
-        )
-
-        return xr.DataArray(
-            wavelengths,
-            dims=(
-                "spectral_channel",
-                "y",
-                "x",
-            ),
-            name=dataset_name,
-            attrs={
-                "long_name": long_name,
-                "wavelength_source": source,
-                "derived_from": coefficient_name,
-            },
-        )
-
-    def _get_nominal_wavelength(
-        self,
-        band_path,
-        dataset_name,
-    ):
-        """Generate wavelengths from nominal coefficients."""
-        return self._create_wavelength_dataset(
-            band_path=band_path,
-            coefficient_name="nominal_wavelength_coefficients",
-            dataset_name=dataset_name,
-            long_name="Nominal wavelength",
-            source="nominal",
-        )
-
-    def _get_calibrated_wavelength(
-        self,
-        band_path,
-        dataset_name,
-    ):
-        """Generate wavelengths from calibrated coefficients."""
-        if not self._coefficients_have_data(
-            band_path,
-            "calibrated_wavelength_coefficients",
-        ):
-
-            raise KeyError("No calibrated wavelength coefficients available.")
-
-        return self._create_wavelength_dataset(
-            band_path=band_path,
-            coefficient_name="calibrated_wavelength_coefficients",
-            dataset_name=dataset_name,
-            long_name="Calibrated wavelength",
-            source="calibrated",
-        )
-
-    def _get_best_wavelength(
-        self,
-        band_path,
-        dataset_name,
-    ):
-        """Generate wavelengths using the preferred solution.
-
-        Calibrated wavelength coefficients are preferred when they contain
-        usable data. Otherwise the nominal wavelength solution is used.
-        """
-        coefficient_name, source = self._select_wavelength_coefficients(band_path)
-
-        return self._create_wavelength_dataset(
-            band_path=band_path,
-            coefficient_name=coefficient_name,
-            dataset_name=dataset_name,
-            long_name="Wavelength",
-            source=source,
-        )
-
-    def get_dataset(
-        self,
-        ds_info,
-    ):
-        """Load a derived dataset."""
-        band_path = ds_info["band_path"]
-        dataset_name = ds_info["name"]
-
-        match ds_info["derived_type"]:
-
-            case "best":
-                return self._get_best_wavelength(
-                    band_path,
-                    dataset_name,
-                )
-
-            case "nominal":
-                return self._get_nominal_wavelength(
-                    band_path,
-                    dataset_name,
-                )
-
-            case "calibrated":
-                return self._get_calibrated_wavelength(
-                    band_path,
-                    dataset_name,
-                )
-
-        raise KeyError(ds_info["derived_type"])
-
-
-class Sentinel4WavelengthHandler(WavelengthHandler):
-    """Generate wavelength datasets from Sentinel-4 spectral maps.
-
-    Sentinel-4 products provide wavelength solutions as assigned and
-    calibrated spectral-map coefficient datasets. These coefficients are
-    evaluated using detector column metadata to reconstruct wavelength
-    coordinates across the spectral axis.
-
-    Three dataset variants may be exposed:
-
-        * wavelength
-        * assigned_wavelength
-        * calibrated_wavelength
-
-    The generic wavelength dataset automatically prefers the calibrated
-    solution when available.
-    """
-
-    def discover(self):
-        """Discover derived Sentinel-4 wavelength datasets.
-
-        Assigned and calibrated wavelength datasets are advertised only when
-        the corresponding spectral-map variables contain at least one
-        Chebyshev coefficient.
-
-        Products containing zero-length coefficient dimensions are treated
-        as having no wavelength solution.
-
-        Returns:
-        --------
-        Mapping of derived dataset name to Satpy dataset metadata.
-        """
-        derived = {}
-
-        file_type = self.fh.filetype_info["file_type"]
-
-        assigned_exists = set()
-        calibrated_exists = set()
-
-        for path, record in self.fh._records.items():
-
-            if record.name not in (
-                "assigned_spectral_map",
-                "calibrated_spectral_map",
-            ):
-                continue
-
-            detector_path = path.rsplit("/", 1)[0]
-
-            prefix = detector_path.replace("/", "__")
-
-            if record.name == "assigned_spectral_map" and self._has_coefficients(
-                detector_path,
-                "assigned_spectral_map",
-            ):
-
-                assigned_exists.add(detector_path)
-
-                derived[f"{prefix}__assigned_wavelength"] = {
-                    "name": f"{prefix}__assigned_wavelength",
-                    "file_type": file_type,
-                    "derived_type": "assigned",
-                    "detector_path": detector_path,
-                }
-
-            elif record.name == "calibrated_spectral_map" and self._has_coefficients(
-                detector_path,
-                "calibrated_spectral_map",
-            ):
-
-                calibrated_exists.add(detector_path)
-
-                derived[f"{prefix}__calibrated_wavelength"] = {
-                    "name": f"{prefix}__calibrated_wavelength",
-                    "file_type": file_type,
-                    "derived_type": "calibrated",
-                    "detector_path": detector_path,
-                }
-
-        for detector_path in assigned_exists | calibrated_exists:
-            prefix = detector_path.replace("/", "__")
-
-            derived[f"{prefix}__wavelength"] = {
-                "name": f"{prefix}__wavelength",
-                "file_type": file_type,
-                "derived_type": "best",
-                "detector_path": detector_path,
-            }
-
-        return derived
-
-    def _has_calibrated(
-        self,
-        detector_path,
-    ):
-        """Return whether a calibrated spectral map is available."""
-        return f"{detector_path}/calibrated_spectral_map" in self.fh._records
-
-    def _get_best_wavelength(
-        self,
-        detector_path,
-        dataset_name,
-    ):
-        """Generate wavelengths using the preferred Sentinel-4 solution.
-
-        The calibrated spectral map is preferred when available. Otherwise
-        the assigned spectral map is used.
-        """
-        if self._has_calibrated(detector_path):
-            return self._create_dataset(
-                detector_path=detector_path,
-                coefficient_name=("calibrated_spectral_map"),
-                dataset_name=dataset_name,
-            )
-
-        return self._create_dataset(
-            detector_path=detector_path,
-            coefficient_name=("assigned_spectral_map"),
-            dataset_name=dataset_name,
-        )
-
-    def _chebyshev_axis(self, detector_path):
-        """Construct the normalised Chebyshev evaluation axis.
-
-        The axis is reconstructed from the detector column limits stored in
-        the product metadata and spans the interval [-1, 1] required for
-        Chebyshev polynomial evaluation.
-        """
-        i_min = int(self.fh[f"{detector_path}/column_min_spectral"])
-
-        i_max = int(self.fh[f"{detector_path}/column_max_spectral"])
-
-        ncols = abs(i_max - i_min) + 1
-
-        i = np.arange(ncols)
-
-        x = 2.0 * (i - i_min) / (i_max - i_min) - 1.0
-
-        return x
-
-    def _has_coefficients(
-        self,
-        detector_path,
-        coefficient_name,
-    ):
-        """Return whether a Sentinel-4 spectral map contains any coefficients.
-
-        Some Sentinel-4 calibration products contain spectral-map variables
-        whose coefficient dimension has length zero, for example::
-
-            (time_index, n_spatial, 0)
-
-        These products do not provide a wavelength solution and derived
-        wavelength datasets should not be advertised.
-        """
-        da = self.fh[f"{detector_path}/{coefficient_name}"]
-
-        #
-        # Empty coefficient dimension:
-        #
-        #     (time, spatial, 0)
-        #
-        # is used in some calibration products to indicate
-        # that no wavelength solution is available.
-        #
-        if da.shape[-1] == 0:
-            return False
-
-        return True
-
-    def _get_coefficients(
-        self,
-        detector_path,
-        coefficient_name,
-    ):
-        """Load a Sentinel-4 spectral-map coefficient dataset.
-
-        Raises:
-        -------
-        KeyError
-            If the spectral map contains no Chebyshev coefficients.
-        """
-        da = self.fh[f"{detector_path}/{coefficient_name}"]
-
-        if da.shape[-1] == 0:
-            raise KeyError(f"{coefficient_name} contains no " f"Chebyshev coefficients")
-
-        if isinstance(
-            da,
-            xr.DataArray,
-        ):
-            return da.data
-
-        return da
-
-    def _expand_wavelengths(
-        self,
-        coeffs,
-        detector_path,
-    ):
-        """Evaluate Sentinel-4 spectral-map coefficients.
-
-        Chebyshev coefficients are evaluated on the detector-specific
-        spectral axis reconstructed from the detector column metadata.
-        """
-        x = self._chebyshev_axis(detector_path)
-
-        wavelengths = np.polynomial.chebyshev.chebval(
-            x,
-            np.moveaxis(coeffs, -1, 0),
-        )
-
-        return np.moveaxis(
-            wavelengths,
-            -1,
-            0,
-        )
-
-    def _create_dataset(
-        self,
-        *,
-        detector_path,
-        coefficient_name,
-        dataset_name,
-    ):
-
-        coeffs = self._get_coefficients(
-            detector_path,
-            coefficient_name,
-        )
-
-        wavelengths = self._expand_wavelengths(
-            coeffs,
-            detector_path,
-        )
-
-        return xr.DataArray(
-            wavelengths,
-            dims=(
-                "spectral_channel",
-                "y",
-                "x",
-            ),
-            name=dataset_name,
-            attrs={
-                "derived_from": coefficient_name,
-            },
-        )
-
-    def get_dataset(
-        self,
-        ds_info,
-    ):
-        """Load a derived dataset."""
-        detector_path = ds_info["detector_path"]
-
-        dataset_name = ds_info["name"]
-        match ds_info["derived_type"]:
-
-            case "best":
-                return self._get_best_wavelength(
-                    detector_path,
-                    dataset_name,
-                )
-
-            case "assigned":
-                return self._create_dataset(
-                    detector_path=detector_path,
-                    coefficient_name=("assigned_spectral_map"),
-                    dataset_name=dataset_name,
-                )
-
-            case "calibrated":
-                return self._create_dataset(
-                    detector_path=detector_path,
-                    coefficient_name=("calibrated_spectral_map"),
-                    dataset_name=dataset_name,
-                )
-
-        raise KeyError(ds_info["derived_type"])
