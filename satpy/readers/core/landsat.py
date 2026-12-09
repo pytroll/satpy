@@ -19,6 +19,11 @@ NOTE: The L1 reflectance coefficients from the metadata do not include the solar
 provide 'unnormalized_reflectance'. The L2 surface reflectance is already normalized, so the L2 readers provide
 'reflectance'.
 
+NOTE: Counts, QA bands and gap masks keep the integer type of the files, with the fill value in the '_FillValue'
+attribute. The bit-field QA bands 'qa_radsat' and 'qa_cloud' have no fill value, as all their values are valid.
+The calibrated datasets and the angles are float32, with the fill values masked as NaN. The fill value of each
+dataset is set by 'fill_value' in the reader YAML files.
+
 """
 
 import logging
@@ -116,7 +121,6 @@ class BaseLandsatReader(BaseFileHandler):
         self.bsat = self._mda.band_saturation
         self.calinfo = self._mda.band_calibration
         self.platform_name = PLATFORMS[filename_info["spacecraft_id"]]
-        self.collection = filename_info["collection_id"]
 
     def get_dataset(self, key, info):
         """Load a dataset."""
@@ -133,14 +137,16 @@ class BaseLandsatReader(BaseFileHandler):
                                          "x": "auto"},
                                  mask_and_scale=False).squeeze()
 
-        self._mask_data(data, key["name"])
-
         attrs = self._collect_attrs(data, key["name"], info)
+        if self._is_integer_output(key):
+            self._set_fill_value(attrs, info["fill_value"])
+        else:
+            self._mask_fill_value(data, info["fill_value"])
 
         # Rename to Satpy convention
         data = data.rename({"band": "bands"})
 
-        data.attrs.update(attrs)
+        data.attrs = attrs
 
         # Calibrate if we're using a band rather than a QA or geometry dataset
         if "calibration" in key:
@@ -183,18 +189,29 @@ class BaseLandsatReader(BaseFileHandler):
             return
         raise ValueError(f"Requested channel {name} is not available in this granule")
 
-    def _mask_data(self, data, name):
-        # For calibration simplicity convert the fill value to np.nan
-        bands_9999 = ["TRAD", "DRAD", "URAD", "ATRAN", "EMIS", "EMSD", "CDIST", "qa_st", "qa_atmos_opacity"]
-        if self.collection == "02" and name in bands_9999:
-            # The fill value for several Landsat L2 bands is '-9999'
-            data.data = da.where(data.data == -9999, np.float32(np.nan), data.data)
-        else:
-            # The fill value for Landsat is '0'
-            data.data = da.where(data.data == 0, np.float32(np.nan), data.data)
+    @staticmethod
+    def _is_integer_output(key):
+        # Counts, QA bands and gap masks keep the integer type of the file, the other datasets are converted to float
+        return key.get("calibration", "counts") == "counts" and key["name"] not in ANGLIST
+
+    @staticmethod
+    def _set_fill_value(attrs, fill_value):
+        # Integer data is masked with the '_FillValue' attribute, the bit-field QA bands have no fill value
+        if fill_value is not None:
+            attrs["_FillValue"] = fill_value
+
+    @staticmethod
+    def _mask_fill_value(data, fill_value):
+        # Float data is masked with NaN, the fill values of the datasets are set in the reader YAML files
+        data.data = data.data.astype(np.float32)
+        if fill_value is not None:
+            data.data = da.where(data.data == fill_value, np.float32(np.nan), data.data)
 
     def _collect_attrs(self, data, name, info):
         attrs = data.attrs.copy()
+        # rioxarray adds the nodata value and the packing parameters of the file, they don't apply to the loaded data
+        for attr in ("_FillValue", "scale_factor", "add_offset"):
+            attrs.pop(attr, None)
         # Add useful metadata to the attributes.
         attrs["perc_cloud_cover"] = self._mda.cloud_cover
         # Add platform / sensor attributes
