@@ -707,8 +707,7 @@ class Sentinel5WavelengthHandler(WavelengthHandler):
 
         Returns:
         --------
-        dict
-            Mapping of derived dataset name to Satpy dataset metadata.
+        Mapping of derived dataset name to Satpy dataset metadata.
         """
         derived = {}
         processed_bands = set()
@@ -1014,8 +1013,7 @@ class Sentinel4WavelengthHandler(WavelengthHandler):
 
         Returns:
         --------
-        dict
-            Mapping of derived dataset name to Satpy dataset metadata.
+        Mapping of derived dataset name to Satpy dataset metadata.
         """
         derived = {}
 
