@@ -382,3 +382,56 @@ class TestAngleGeneration:
 
         assert np.all(azi > 0)
         assert azi.dtype == dtype
+
+
+def _terminator_area_def():
+    """Get an area crossing the terminator at the start time of the terminator test data."""
+    return AreaDefinition(
+        "terminator", "", "",
+        {"proj": "longlat", "datum": "WGS84"},
+        6, 10,
+        (-6.0, -10.0, 6.0, 10.0),
+    )
+
+
+def _scanline_acq_times(start_time=dt.datetime(2020, 1, 1, 18, 0, 0), num_lines=10, scan_minutes=10):
+    """Get one acquisition time per scanline, the first one being the start time."""
+    line_offsets = np.linspace(0, scan_minutes * 60 * 1000, num_lines).astype("timedelta64[ms]")
+    return (np.datetime64(start_time) + line_offsets).astype("datetime64[ns]")
+
+
+def _get_terminator_test_data(dtype=np.float64):
+    """Get test data near the terminator, without any observation time besides the start time."""
+    data = _get_angle_test_data(area_def=_terminator_area_def(), chunks=(4, 3), shape=(10, 6), dims=("y", "x"))
+    data = data.astype(dtype)
+    data.attrs["start_time"] = dt.datetime(2020, 1, 1, 18, 0, 0)
+    return data
+
+
+def _get_terminator_lonlats(dtype=np.float64):
+    lons, lats = _terminator_area_def().get_lonlats()
+    return lons.astype(dtype), lats.astype(dtype)
+
+
+class TestSunAnglesFromObservationTime:
+    """Test that sun angles are computed from the ``acq_time`` coordinate when there is one."""
+
+    def test_cos_sza_uses_scanline_acq_time(self):
+        """Test that each row gets the cosine of the sun zenith angle of its own acquisition time."""
+        from pyorbital.astronomy import cos_zen
+
+        from satpy.modifiers.angles import get_cos_sza
+
+        acq_time = _scanline_acq_times()
+        data = _get_terminator_test_data().assign_coords(acq_time=("y", acq_time))
+        lons, lats = _get_terminator_lonlats()
+
+        cos_sza = get_cos_sza(data).compute()
+
+        expected = np.stack([cos_zen(acq_time[row], lons[row], lats[row]) for row in range(10)])
+        np.testing.assert_allclose(cos_sza, expected, rtol=0, atol=1e-12)
+        at_start_time = cos_zen(data.attrs["start_time"], lons, lats)
+        np.testing.assert_allclose(cos_sza[0], at_start_time[0], rtol=0, atol=1e-12)
+        sunz_diff = np.rad2deg(np.arccos(cos_sza.values) - np.arccos(at_start_time))
+        # the sun moves 0.25 degrees per minute, the last row is observed 10 minutes after the first one
+        np.testing.assert_allclose(abs(sunz_diff[-1]), 2.5, atol=0.1)
