@@ -250,6 +250,7 @@ def test_radiance_calibration_returns_input(reader):
 
     return_variable = reader._perform_calibration(variable, {"calibration": "radiance"})
     assert return_variable.dtype == np.float32
+    assert return_variable.attrs == variable.attrs
     xr.testing.assert_equal(return_variable, variable)
 
 
@@ -271,6 +272,7 @@ def test_brightness_temperature_calibration(reader):
 
     expected_values = np.full((NUM_LINES, NUM_PIXELS), 1237.52069907)
     assert calibrated_variable.dtype == np.float32
+    assert calibrated_variable.attrs == variable.attrs
     np.testing.assert_allclose(calibrated_variable.values, expected_values)
 
 
@@ -285,8 +287,8 @@ def test_unnorm_reflectance_calibration(reader):
 
     expected_values = np.full((NUM_LINES, NUM_PIXELS), 104.71975512 * EARTH_SUN_DISTANCE_RATIO ** 2)
     assert calibrated_variable.dtype == np.float32
-    np.testing.assert_allclose(calibrated_variable.values, expected_values)
     assert calibrated_variable.attrs == variable.attrs
+    np.testing.assert_allclose(calibrated_variable.values, expected_values)
 
 
 def test_counts_calibration_returns_stored_integers(reader):
