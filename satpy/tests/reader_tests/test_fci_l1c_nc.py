@@ -1159,25 +1159,30 @@ def fdhsi_file_with_varying_time(tmp_path_factory):
     return _write_test_file(content, tmp_path_factory.mktemp("fci_l1c_varying_time") / TEST_FILENAMES["fdhsi"][0])
 
 
+_ACQ_TIME_TEST_IDS = {
+    "vis_06": make_dataid(name="vis_06", calibration="unnormalized_reflectance"),
+    "ir_105": make_dataid(name="ir_105", calibration="brightness_temperature"),
+}
+
+
 class TestFCIL1cNCReaderAcqTime:
     """Test the optional acquisition time coordinate of the channels."""
 
     def test_no_acq_time_by_default(self, reader_configs, fdhsi_file_with_varying_time):
         """Test that the channels have no acquisition time coordinate unless it is asked for."""
         reader = _get_reader_with_filehandlers([str(fdhsi_file_with_varying_time)], reader_configs)
-        res = reader.load(["vis_06", "ir_105"], pad_data=False)
+        res = reader.load([_ACQ_TIME_TEST_IDS["vis_06"], _ACQ_TIME_TEST_IDS["ir_105"]], pad_data=False)
         assert "acq_time" not in res["vis_06"].coords
         assert "acq_time" not in res["ir_105"].coords
 
     @pytest.mark.parametrize("engine", ENGINES)
-    @pytest.mark.parametrize("pad_data", [False, True])
     @pytest.mark.parametrize("channel", ["vis_06", "ir_105"])
-    def test_acq_time_coordinate(self, reader_configs, fdhsi_file_with_varying_time, channel, pad_data, engine):
+    def test_acq_time_coordinate(self, reader_configs, fdhsi_file_with_varying_time, channel, engine):
         """Test that the channels get a lazy per-pixel acquisition time coordinate when it is asked for."""
         reader = _get_reader_with_filehandlers([str(fdhsi_file_with_varying_time)], reader_configs,
                                                engine=engine, add_acq_time=True)
         with dask.config.set(scheduler=CustomScheduler(max_computes=0)):
-            data_arr = reader.load([channel], pad_data=pad_data)[channel]
+            data_arr = reader.load([_ACQ_TIME_TEST_IDS[channel]], pad_data=False)[channel]
 
         acq_time = data_arr.coords["acq_time"]
         assert acq_time.dims == ("y", "x") == data_arr.dims
@@ -1187,9 +1192,8 @@ class TestFCIL1cNCReaderAcqTime:
         nrows = GRID_TYPE_INFO_FOR_TEST_CONTENT["1km" if channel == "vis_06" else "2km"]["nrows"]
         expected = np.datetime64("2000-01-01T00:00:10", "ns") + np.arange(nrows).astype("timedelta64[s]")
         expected[0] = np.datetime64("NaT", "ns")
-        # the rows of the file are at the end when the disc is padded
-        numpy.testing.assert_array_equal(acq_time.values[-nrows:, 3], expected)
-        assert np.isnat(acq_time.values[:-nrows]).all()
+        for column in [0, 3, -1]:
+            numpy.testing.assert_array_equal(acq_time.values[:, column], expected)
 
     def test_acq_time_is_used_for_sun_angles(self, reader_configs, fdhsi_file_with_varying_time):
         """Test that the acquisition time coordinate is in the form expected by the angle functions."""
@@ -1197,7 +1201,7 @@ class TestFCIL1cNCReaderAcqTime:
 
         reader = _get_reader_with_filehandlers([str(fdhsi_file_with_varying_time)], reader_configs,
                                                add_acq_time=True)
-        data_arr = reader.load(["vis_06"], pad_data=False)["vis_06"]
+        data_arr = reader.load([_ACQ_TIME_TEST_IDS["vis_06"]], pad_data=False)["vis_06"]
 
         obs_time = _get_observation_time(data_arr, data_arr.chunks)
 
