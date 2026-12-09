@@ -24,8 +24,13 @@ class IRSL2FileHandler(IRSNetCDFFileHandler):
     ) -> xr.DataArray | None:
         """Read an SVP dataset and attach its root-level pressure coordinate."""
         data = super().get_dataset(dataset_id, dataset_info)
-        if data is not None and "plev" in data.dims and "plev" in self.file_content:
-            # xarray opens each NetCDF child group independently, so the root
-            # pressure variable isn't automatically attached to profile arrays.
-            data = data.assign_coords(plev=self["plev"])
+        if data is None:
+            return None
+        if "plev" not in data.dims:
+            return data
+        if "plev" not in self.file_content:
+            return data
+        # xarray opens each NetCDF child group independently, so the root
+        # pressure variable isn't automatically attached to profile arrays.
+        data = data.assign_coords(plev=self["plev"])
         return data
