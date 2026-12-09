@@ -1,4 +1,4 @@
-"""Readers for MTG Infrared Sounder (IRS) Level 1B and Level 2 NetCDF products.
+"""Base reader functionality for MTG Infrared Sounder (IRS) Level 1B and Level 2 products.
 
 The Level 1B PC reader exposes the stored principal-component scores; it does
 not reconstruct spectra, which requires the external/global PC basis. Level 2
@@ -17,6 +17,7 @@ import numpy as np
 import xarray as xr
 
 from satpy.readers.core.netcdf import NetCDF4FileHandler
+from satpy.readers.core.platform import PLATFORM_NAMES, SENSOR
 
 if TYPE_CHECKING:
     from satpy.dataset.dataid import DataID
@@ -37,6 +38,9 @@ class IRSNetCDFFileHandler(NetCDF4FileHandler):
     ) -> None:
         """Initialize the handler and discover spatial datasets."""
         super().__init__(filename, filename_info, filetype_info, auto_maskandscale=True, **kwargs)
+        spacecraft = filename_info.get("spacecraft", "MTS1")
+        self.platform_name = PLATFORM_NAMES.get(spacecraft, spacecraft)
+        self.sensor = SENSOR.get(self.platform_name, "irs")
         self._datasets = self._find_datasets()
 
     @property
@@ -135,7 +139,7 @@ class IRSNetCDFFileHandler(NetCDF4FileHandler):
         attrs = {key: _to_python_attribute(value) for key, value in data.attrs.items()}
         attrs.update({key: value for key, value in info.items()
                       if key not in {"location", "source_dims", "file_type", "coordinates"}})
-        attrs.update(platform_name="MTG-S1", sensor="irs")
+        attrs.update(platform_name=self.platform_name, sensor=self.sensor)
         if self.product_type is not None:
             attrs["product_type"] = self.product_type
         data.attrs = attrs

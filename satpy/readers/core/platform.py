@@ -1,0 +1,41 @@
+"""Shared satellite platform and sensor name mappings for readers."""
+
+SENSOR = {
+    "NOAA-19": "avhrr-3",
+    "NOAA-18": "avhrr-3",
+    "NOAA-15": "avhrr-3",
+    "Metop-A": "avhrr-3",
+    "Metop-B": "avhrr-3",
+    "Metop-C": "avhrr-3",
+    "EOS-Aqua": "modis",
+    "EOS-Terra": "modis",
+    "Suomi-NPP": "viirs",
+    "NOAA-20": "viirs",
+    "NOAA-21": "viirs",
+    "NOAA-22": "viirs",
+    "NOAA-23": "viirs",
+    "JPSS-1": "viirs",
+    "Metop-SG-A1": "metimage",
+    "Metop-SG-A2": "metimage",
+    "Metop-SG-A3": "metimage",
+    "GOES-16": "abi",
+    "GOES-17": "abi",
+    "Himawari-8": "ahi",
+    "Himawari-9": "ahi",
+    "Meteosat-12": "fci",
+    "Meteosat-13": "irs",
+}
+
+PLATFORM_NAMES = {
+    "MSG1": "Meteosat-8",
+    "MSG2": "Meteosat-9",
+    "MSG3": "Meteosat-10",
+    "MSG4": "Meteosat-11",
+    "MTI1": "Meteosat-12",
+    "MTI2": "MTG-I2",
+    "MTI3": "MTG-I3",
+    "MTI4": "MTG-I4",
+    "MTS1": "Meteosat-13",
+    "GOES16": "GOES-16",
+    "GOES17": "GOES-17",
+}

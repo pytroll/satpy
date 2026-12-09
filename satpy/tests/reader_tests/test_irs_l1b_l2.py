@@ -8,7 +8,7 @@ import netCDF4
 import numpy as np
 import pytest
 
-from satpy.readers.irs_l1b_l2 import _to_python_attribute
+from satpy.readers.irs_base import _to_python_attribute
 from satpy.readers.irs_l1b_pc_nc import IRSL1BFileHandler
 from satpy.readers.irs_l2 import IRSL2FileHandler
 
@@ -36,7 +36,7 @@ def test_irs_pc_score_dataset_is_exposed_with_spatial_dimensions(tmp_path):
 
     start_time = np.datetime64("2025-01-02T03:04:05").astype(object)
     end_time = np.datetime64("2025-01-02T03:14:05").astype(object)
-    info = {"sensing_start_time": start_time, "sensing_end_time": end_time}
+    info = {"sensing_start_time": start_time, "sensing_end_time": end_time, "spacecraft": "MTS1"}
     filetype = {"file_type": "irs_l1b_pc"}
     handler = IRSL1BFileHandler(str(filename), info, filetype)
     available = dict((item[1]["name"], item[1]) for item in handler.available_datasets())
@@ -49,7 +49,7 @@ def test_irs_pc_score_dataset_is_exposed_with_spatial_dimensions(tmp_path):
     assert dataset.dims == ("y", "x", "global_pc")
     assert dataset.shape == (2, 3, 4)
     assert dataset.attrs["sensor"] == "irs"
-    assert dataset.attrs["platform_name"] == "MTG-S1"
+    assert dataset.attrs["platform_name"] == "Meteosat-13"
     assert dataset.attrs["product_type"] == "principal_components"
     assert dataset.attrs["long_name"] == "global principal component scores"
     assert dataset.attrs["units"] == "1"

@@ -1,4 +1,4 @@
-"""MTG IRS Level 2 reader compatibility module."""
+"""Reader for MTG IRS Level 2 state-vector products."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 import xarray as xr
 
-from satpy.readers.irs_l1b_l2 import IRSNetCDFFileHandler
+from satpy.readers.irs_base import IRSNetCDFFileHandler
 
 if TYPE_CHECKING:
     from satpy.dataset.dataid import DataID
