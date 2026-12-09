@@ -242,6 +242,8 @@ class JPSS_SDR_FileHandler(HDF5FileHandler):
         calibration = {
             "radiance": "Radiance",
             "reflectance": "Reflectance",
+            # the reader multiplies this by cos(SZA) to undo the SDR normalization
+            "unnormalized_reflectance": "Reflectance",
             "brightness_temperature": "BrightnessTemperature",
         }.get(ds_id.get("calibration"))
         var_path = var_path.format(calibration=calibration, dataset_group=DATASET_KEYS[ds_info["dataset_group"]])

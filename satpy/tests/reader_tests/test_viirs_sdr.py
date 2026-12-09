@@ -1,12 +1,15 @@
 """Module for testing the satpy.readers.viirs_sdr module."""
 
 import datetime as dt
+import logging
 import os
 from unittest import mock
 
+import dask.array as da
 import numpy as np
 import pytest
 
+from satpy.dataset.dataid import DataQuery
 from satpy.readers.core.viirs_atms_sdr import DATASET_KEYS
 from satpy.tests.reader_tests.test_hdf5_utils import FakeHDF5FileHandler
 
@@ -254,6 +257,19 @@ def _touch_geo_files(base_dir, *prefixes):
         open(geo_fn, "w").close()
 
 
+def _expected_unnormalized_reflectance(num_rows, num_granules, sza_range):
+    """Compute the unnormalized reflectance expected from the fake file content.
+
+    The fake reflectance is the default file data with every row repeated once per scan of every granule,
+    scaled by the default factors and converted to percent. The fake solar zenith angle is the same row of
+    evenly spaced whole degrees on every line, spanning ``sza_range``.
+    """
+    counts = np.repeat(DEFAULT_FILE_DATA, 48 * num_granules, axis=0)[:num_rows]
+    reflectance = (counts * DEFAULT_FILE_FACTORS[0] + DEFAULT_FILE_FACTORS[1]) * 100
+    sza = np.linspace(*sza_range, DEFAULT_FILE_SHAPE[1]).astype(DEFAULT_FILE_DTYPE)
+    return reflectance * np.cos(np.deg2rad(sza))
+
+
 class TestVIIRSSDRReader:
     """Test VIIRS SDR Reader."""
 
@@ -442,6 +458,7 @@ class TestVIIRSSDRReader:
         for d in ds.values():
             assert np.issubdtype(d.dtype, np.float32)
             assert d.attrs["calibration"] == "radiance"
+            assert d.attrs["modifiers"] == ()
             assert d.attrs["units"] == "W m-2 um-1 sr-1"
             assert d.attrs["rows_per_scan"] == 16
             assert "area" in d.attrs
@@ -535,10 +552,128 @@ class TestVIIRSSDRReader:
         for d in ds.values():
             assert np.issubdtype(d.dtype, np.float32) is True
             assert d.attrs["calibration"] == "radiance"
+            assert d.attrs["modifiers"] == ()
             assert d.attrs["units"] == "W m-2 um-1 sr-1"
             assert d.attrs["rows_per_scan"] == 32
             assert "area" in d.attrs
             assert d.attrs["area"] is not None
+
+    @pytest.mark.parametrize(
+        ("bands", "geo", "rows_per_scan"),
+        [
+            pytest.param(["I01", "I02", "I03"], "GITCO", 32, id="i_bands"),
+            pytest.param([f"M{band_num:02d}" for band_num in range(1, 12)], "GMTCO", 16, id="m_bands"),
+        ],
+    )
+    def test_load_unnormalized_reflectance(self, tmp_path, bands, geo, rows_per_scan):
+        """Load unnormalized reflectances, the SDR reflectance times the cosine of the solar zenith angle."""
+        from satpy.readers.core.loading import load_reader
+        from satpy.tests.utils import make_dsq
+        r = load_reader(self.reader_configs)
+        loadables = r.select_files_from_pathnames(_make_filenames(tmp_path, *[f"SV{band}" for band in bands], geo))
+        r.create_filehandlers(loadables)
+        ds = r.load([make_dsq(name=band, calibration="unnormalized_reflectance") for band in bands])
+        assert len(ds) == len(bands)
+        expected = _expected_unnormalized_reflectance(rows_per_scan * 48, 1, (5, 45))
+        for data_id, data_arr in ds.items():
+            assert data_id["modifiers"] == ()
+            assert isinstance(data_arr.data, da.Array)
+            assert data_arr.dtype == np.float32
+            assert data_arr.attrs["calibration"] == "unnormalized_reflectance"
+            assert data_arr.attrs["standard_name"] == (
+                "product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance")
+            assert data_arr.attrs["units"] == "%"
+            assert data_arr.attrs["modifiers"] == ()
+            assert not data_arr.attrs.get("sunz_corrected", False)
+            assert data_arr.attrs["rows_per_scan"] == rows_per_scan
+            assert data_arr.attrs["area"].shape == data_arr.shape
+            np.testing.assert_allclose(data_arr.values, expected, rtol=1e-6)
+
+    @pytest.mark.parametrize(
+        ("use_tc", "input_geo", "geo_on_disk", "expected_sza_range"),
+        [
+            pytest.param(None, (), ("GMTCO", "GMODO"), (5, 45), id="find_geo"),
+            pytest.param(False, ("GMTCO", "GMODO"), ("GMTCO", "GMODO"), (15, 55), id="use_nontc"),
+            pytest.param(None, ("GMODO",), ("GMODO",), (15, 55), id="nontc_when_tc_unavailable"),
+            pytest.param(False, ("GMTCO",), ("GMTCO",), (5, 45), id="tc_when_nontc_unavailable"),
+        ],
+    )
+    def test_load_unnormalized_reflectance_geolocation(self, tmp_path, use_tc, input_geo, geo_on_disk,
+                                                       expected_sza_range):
+        """Use the solar zenith angle from the same geolocation files as the longitudes and latitudes."""
+        from satpy.readers.core.loading import load_reader
+        from satpy.tests.utils import make_dsq
+        r = load_reader(self.reader_configs, use_tc=use_tc)
+        loadables = r.select_files_from_pathnames(_make_filenames(tmp_path, "SVM05", *input_geo))
+        _touch_geo_files(tmp_path, *geo_on_disk)
+        r.create_filehandlers(loadables, {"use_tc": use_tc})
+        ds = r.load([make_dsq(name="M05", calibration="unnormalized_reflectance")])
+        data_arr = ds["M05"]
+        # the fake longitudes and solar zenith angles have the same values, so this checks the files match
+        assert data_arr.attrs["area"].lons.min() == expected_sza_range[0]
+        np.testing.assert_allclose(data_arr.values, _expected_unnormalized_reflectance(768, 1, expected_sza_range),
+                                   rtol=1e-6)
+
+    @pytest.mark.parametrize(
+        ("query", "expected_calibration", "expected_modifiers"),
+        [
+            pytest.param("I01", "reflectance", ("sunz_corrected_iband",), id="i_band_name"),
+            pytest.param("M05", "reflectance", ("sunz_corrected",), id="m_band_name"),
+            pytest.param(0.64, "reflectance", ("sunz_corrected_iband",), id="wavelength"),
+            pytest.param(DataQuery(name="I01", modifiers=()), "unnormalized_reflectance", (), id="i_band_unmodified"),
+            pytest.param(DataQuery(name="M05", modifiers=()), "unnormalized_reflectance", (), id="m_band_unmodified"),
+        ],
+    )
+    def test_reflective_band_default_calibration(self, tmp_path, query, expected_calibration, expected_modifiers):
+        """Check that reflectance stays the default and that an unmodified query gives unnormalized reflectance."""
+        from satpy.readers.core.loading import load_reader
+        r = load_reader(self.reader_configs)
+        loadables = r.select_files_from_pathnames(_make_filenames(tmp_path, "SVI01", "SVM05", "GITCO", "GMTCO"))
+        r.create_filehandlers(loadables)
+        ds = r.load([query])
+        (data_id,) = ds.keys()
+        assert data_id["calibration"] == expected_calibration
+        assert data_id["modifiers"] == expected_modifiers
+
+    @pytest.mark.parametrize("name", ["I04", "M12", "DNB"])
+    def test_unnormalized_reflectance_only_for_reflective_bands(self, name):
+        """Check that bands without a reflectance don't have an unnormalized reflectance either."""
+        from satpy.readers.core.loading import load_reader
+        from satpy.tests.utils import make_dsq
+        r = load_reader(self.reader_configs)
+        with pytest.raises(KeyError):
+            r.get_dataset_key(make_dsq(name=name, calibration="unnormalized_reflectance"))
+
+    def test_load_unnormalized_reflectance_without_geolocation(self, tmp_path, caplog):
+        """Skip unnormalized reflectances without geolocation files and still load the other datasets."""
+        from satpy.readers.core.loading import load_reader
+        from satpy.tests.utils import make_dsq
+        r = load_reader(self.reader_configs)
+        loadables = r.select_files_from_pathnames(_make_filenames(tmp_path, "SVI01", "SVM05", "GMTCO"))
+        r.create_filehandlers(loadables)
+        with caplog.at_level(logging.ERROR):
+            ds = r.load([
+                make_dsq(name="I01", calibration="unnormalized_reflectance"),
+                make_dsq(name="I01", calibration="reflectance"),
+                make_dsq(name="M05", calibration="unnormalized_reflectance"),
+            ])
+        loaded = {(data_id["name"], data_id["calibration"].name) for data_id in ds}
+        assert loaded == {("I01", "reflectance"), ("M05", "unnormalized_reflectance")}
+        assert "No geolocation files found for I01" in caplog.text
+
+    def test_load_unnormalized_reflectance_granule_mismatch(self, tmp_path, caplog):
+        """Skip unnormalized reflectances when the geolocation files don't cover the same granules as the band."""
+        from satpy.readers.core.loading import load_reader
+        from satpy.tests.utils import make_dsq
+        r = load_reader(self.reader_configs)
+        second_granule = os.fspath(
+            tmp_path / "SVI01_npp_d20120225_t1802499_e1804141_b01708_c20120226002130255476_noaa_ops.h5")
+        loadables = r.select_files_from_pathnames(_make_filenames(tmp_path, "SVI01", "GITCO") + [second_granule])
+        r.create_filehandlers(loadables)
+        with caplog.at_level(logging.ERROR):
+            ds = r.load([make_dsq(name="I01", calibration="unnormalized_reflectance")])
+        assert len(ds) == 0
+        assert "doesn't match the I01 shape" in caplog.text
 
 
 class FakeHDF5FileHandlerAggr(FakeHDF5FileHandler2):
@@ -626,3 +761,16 @@ class TestShortAggrVIIRSSDRReader:
         i01_data = ds["I01"].compute()
         expected_rows = sum(FakeShortHDF5FileHandlerAggr._num_scans_per_gran) * DEFAULT_FILE_SHAPE[0]
         assert i01_data.shape == (expected_rows, 300)
+
+    def test_load_truncated_unnormalized_reflectance(self, tmp_path):
+        """Test loading unnormalized reflectances from aggregated granules with fewer scans than usual."""
+        from satpy.readers.core.loading import load_reader
+        from satpy.tests.utils import make_dsq
+        r = load_reader(self.reader_configs)
+        loadables = r.select_files_from_pathnames(_make_filenames(tmp_path, "SVI01", "GITCO"))
+        r.create_filehandlers(loadables)
+        ds = r.load([make_dsq(name="I01", calibration="unnormalized_reflectance")])
+        num_granules = len(FakeShortHDF5FileHandlerAggr._num_scans_per_gran)
+        expected_rows = sum(FakeShortHDF5FileHandlerAggr._num_scans_per_gran) * DEFAULT_FILE_SHAPE[0]
+        expected = _expected_unnormalized_reflectance(expected_rows, num_granules, (5, 45))
+        np.testing.assert_allclose(ds["I01"].values, expected, rtol=1e-6)
