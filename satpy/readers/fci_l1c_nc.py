@@ -115,13 +115,14 @@ converted to units of radiance per unit wavelength (W m-2 um-1 sr-1) by multiply
 Auxiliary Datasets
 ==================
 
-For each channel, the reader also supports a number of auxiliary datasets, such as the pixel quality,
-the index map and the related geometric and acquisition parameters: time,
-subsatellite latitude, subsatellite longitude, platform altitude, subsolar latitude, subsolar longitude,
-earth-sun distance, sun-satellite distance,  swath number, and swath direction.
+For each channel, the reader also supports a number of auxiliary datasets, such as the ``pixel_quality``,
+the ``index_map`` and the related geometric and acquisition parameters: ``time`` (the pixel-wise acquisition time),
+``subsatellite_latitude``, ``subsatellite_longitude``, ``platform_altitude``, ``subsolar_latitude``,
+``subsolar_longitude``, ``"earth_sun_distance"``, ``"sun_satellite_distance"``,
+``"swath_number"``, and ``"swath_direction"``.
 
 All auxiliary data can be obtained by prepending the channel name such as
-``"vis_04_time"``.
+``"vis_04_time"`` or ``"vis_04_subsolar_latitude"``, and using this as a dataset to load alongside the actual channel.
 
 .. note::
     The pixel quality is included in the ``ancillary_variables`` attribute for ``effective_radiance``
