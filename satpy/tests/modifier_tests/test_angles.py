@@ -9,6 +9,7 @@ from glob import glob
 from typing import Optional, Union
 from unittest import mock
 
+import dask
 import dask.array as da
 import numpy as np
 import pytest
@@ -413,6 +414,12 @@ def _get_terminator_lonlats(dtype=np.float64):
     return lons.astype(dtype), lats.astype(dtype)
 
 
+def _pixel_acq_times():
+    """Get one acquisition time per pixel, varying along both dimensions."""
+    column_offsets = (np.arange(6) * 500).astype("timedelta64[ms]")
+    return _scanline_acq_times()[:, np.newaxis] + column_offsets[np.newaxis, :]
+
+
 class TestSunAnglesFromObservationTime:
     """Test that sun angles are computed from the ``acq_time`` coordinate when there is one."""
 
@@ -435,3 +442,25 @@ class TestSunAnglesFromObservationTime:
         sunz_diff = np.rad2deg(np.arccos(cos_sza.values) - np.arccos(at_start_time))
         # the sun moves at most 0.25 degrees per minute, the last row is observed 10 minutes after the first one
         assert np.all((abs(sunz_diff[-1]) > 2.0) & (abs(sunz_diff[-1]) <= 2.5))
+
+    @pytest.mark.parametrize("time_as_dask", [False, True])
+    def test_cos_sza_uses_pixel_acq_time(self, time_as_dask):
+        """Test that each pixel gets the cosine of the sun zenith angle of its own acquisition time."""
+        from pyorbital.astronomy import cos_zen
+
+        from satpy.modifiers.angles import get_cos_sza
+        from satpy.tests.utils import CustomScheduler
+
+        acq_time = _pixel_acq_times()
+        acq_time_coord = da.from_array(acq_time, chunks=(5, 6)) if time_as_dask else acq_time
+        data = _get_terminator_test_data().assign_coords(acq_time=(("y", "x"), acq_time_coord))
+        lons, lats = _get_terminator_lonlats()
+
+        with dask.config.set(scheduler=CustomScheduler(max_computes=0)):
+            cos_sza = get_cos_sza(data)
+
+        assert isinstance(cos_sza.data, da.Array)
+        assert cos_sza.chunks == data.chunks
+        expected = np.array([cos_zen(pixel_time, lon, lat)
+                             for pixel_time, lon, lat in zip(acq_time.ravel(), lons.ravel(), lats.ravel())])
+        np.testing.assert_allclose(cos_sza.compute(), expected.reshape(lons.shape), rtol=0, atol=1e-12)
