@@ -388,6 +388,19 @@ def get_angles(data_arr: xr.DataArray) -> tuple[xr.DataArray, xr.DataArray, xr.D
     return sata, satz, suna, sunz
 
 
+def copy_acq_time(source: xr.DataArray, target: xr.DataArray) -> xr.DataArray:
+    """Copy the ``acq_time`` coordinate, if any, from one DataArray to another one of the same shape.
+
+    :meth:`~satpy.composites.core.CompositeBase.match_data_arrays` drops the
+    acquisition time of the data it is given. This allows to get it back for
+    the angle computations.
+
+    """
+    if "acq_time" not in source.coords:
+        return target
+    return target.assign_coords(acq_time=source.coords["acq_time"])
+
+
 def get_satellite_zenith_angle(data_arr: xr.DataArray) -> xr.DataArray:
     """Generate satellite zenith angle for the provided data.
 

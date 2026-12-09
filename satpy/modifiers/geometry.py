@@ -10,7 +10,12 @@ import numpy as np
 
 import satpy
 from satpy.modifiers import ModifierBase
-from satpy.modifiers.angles import atmospheric_path_length_correction, sunzen_corr_cos, sunzen_reduction
+from satpy.modifiers.angles import (
+    atmospheric_path_length_correction,
+    copy_acq_time,
+    sunzen_corr_cos,
+    sunzen_reduction,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -31,8 +36,9 @@ class SunZenithCorrectorBase(ModifierBase):
 
     def __call__(self, projectables, **info):
         """Generate the composite."""
+        vis_with_time = projectables[0]
         projectables = self.match_data_arrays(list(projectables) + list(info.get("optional_datasets", [])))
-        vis = projectables[0]
+        vis = copy_acq_time(vis_with_time, projectables[0])
 
         # Make sure to avoid alternative but mutually exclusive sun zenith angle corrections
         sunz_correction_methods = {"sunz_corrected", "effective_solar_pathlength_corrected"}
