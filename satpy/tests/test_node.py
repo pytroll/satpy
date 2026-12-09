@@ -1,6 +1,5 @@
 """Unit tests for the dependency tree class and dependencies."""
 
-import unittest
 from unittest.mock import MagicMock
 
 from satpy.node import CompositorNode
@@ -14,10 +13,10 @@ class FakeCompositor:
         self.id = id
 
 
-class TestCompositorNodeCopy(unittest.TestCase):
+class TestCompositorNodeCopy:
     """Test case for copying a node."""
 
-    def setUp(self):
+    def setup_method(self):
         """Set up the test case."""
         self.node = CompositorNode(MagicMock())
         self.node.add_required_nodes([MagicMock(), MagicMock()])
@@ -40,10 +39,10 @@ class TestCompositorNodeCopy(unittest.TestCase):
             assert req1 is not req2
 
 
-class TestCompositorNode(unittest.TestCase):
+class TestCompositorNode:
     """Test case for the compositor node object."""
 
-    def setUp(self):
+    def setup_method(self):
         """Set up the test case."""
         self.name = "hej"
         self.fake = FakeCompositor(self.name)

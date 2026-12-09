@@ -4,7 +4,6 @@ from __future__ import annotations
 import contextlib
 import os
 import sys
-import unittest
 from importlib.metadata import EntryPoint
 from pathlib import Path
 from typing import Callable, Iterator
@@ -22,7 +21,7 @@ from satpy.composites.config_loader import load_compositor_configs_for_sensors
 # - tmp_path
 
 
-class TestBuiltinAreas(unittest.TestCase):
+class TestBuiltinAreas:
     """Test that the builtin areas are all valid."""
 
     def test_areas_pyproj(self):
@@ -56,9 +55,9 @@ class TestBuiltinAreas(unittest.TestCase):
         try:
             from rasterio.crs import CRS
         except ImportError:
-            return unittest.skip("Missing rasterio dependency")
+            pytest.skip("Missing rasterio dependency")
         if not hasattr(CRS, "from_dict"):
-            return unittest.skip("RasterIO 1.0+ required")
+            pytest.skip("RasterIO 1.0+ required")
 
         import numpy as np
         import xarray as xr

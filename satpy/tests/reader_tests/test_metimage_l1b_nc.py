@@ -33,6 +33,7 @@ COUNTS_FILL = np.uint16(8191)
 COUNTS_SCALE = np.float32(0.00235)
 COUNTS_OFFSET = np.float32(0.105)
 DELTA_FILL = np.float32(-9999.0)
+EARTH_SUN_DISTANCE_RATIO = 1.25
 
 
 def _counts_raw():
@@ -69,6 +70,10 @@ def _create_l1b_file(path, with_tie_points=True, unlimited=False,
         nc.sensing_end_time_utc = "20170920174117.555"
         nc.spacecraft = "SGA1"
         nc.instrument = "VII"
+
+        satellite = nc.createGroup("status").createGroup("satellite")
+        satellite.createVariable("earth_sun_distance_ratio",
+                                 np.float64, dimensions=())[:] = EARTH_SUN_DISTANCE_RATIO
 
         data = nc.createGroup("data")
         data.createDimension("num_chan_solar", 11)
@@ -151,7 +156,7 @@ def _make_variable():
             "key_1": "value_1",
             "key_2": "value_2"
         },
-        data=da.ones((NUM_LINES, NUM_PIXELS), chunks=(ROWS_PER_SCAN, NUM_PIXELS))
+        data=da.ones((NUM_LINES, NUM_PIXELS), chunks=(ROWS_PER_SCAN, NUM_PIXELS), dtype=np.float32)
     )
 
 
@@ -186,15 +191,16 @@ def test_calibrate_bt():
     np.testing.assert_allclose(bt, expected_bt)
 
 
-def test_calibrate_refl():
-    """Test the reflectance calibration function."""
+def test_calibrate_unnorm_refl():
+    """Test the unnormalized reflectance calibration function."""
     radiance = np.array([[1.0, 2.0, 5.0], [7.0, 10.0, 20.0]])
+    earth_sun_distance = 1.25
 
-    refl = METimageL1BNCFileHandler._calibrate_refl(radiance, 2.0)
+    refl = METimageL1BNCFileHandler._calibrate_refl(radiance, 2.0, earth_sun_distance)
 
     expected_refl = np.array([[157.07963268, 314.15926536, 785.3981634],
                               [1099.55742876, 1570.79632679, 3141.59265359]])
-    np.testing.assert_allclose(refl, expected_refl)
+    np.testing.assert_allclose(refl, expected_refl * earth_sun_distance ** 2)
 
 
 def test_perform_orthorectification_lat(reader):
@@ -243,7 +249,8 @@ def test_radiance_calibration_returns_input(reader):
     variable = _make_variable()
 
     return_variable = reader._perform_calibration(variable, {"calibration": "radiance"})
-
+    assert return_variable.dtype == np.float32
+    assert return_variable.attrs == variable.attrs
     xr.testing.assert_equal(return_variable, variable)
 
 
@@ -264,19 +271,23 @@ def test_brightness_temperature_calibration(reader):
                                                        "chan_thermal_index": 3})
 
     expected_values = np.full((NUM_LINES, NUM_PIXELS), 1237.52069907)
+    assert calibrated_variable.dtype == np.float32
+    assert calibrated_variable.attrs == variable.attrs
     np.testing.assert_allclose(calibrated_variable.values, expected_values)
 
 
-def test_reflectance_calibration(reader):
-    """Test that the reflectance calibration uses the file coefficients."""
+def test_unnorm_reflectance_calibration(reader):
+    """Test that reflectance calibration uses the file coefficients and distance ratio."""
     variable = _make_variable()
 
     calibrated_variable = reader._perform_calibration(variable,
-                                                      {"calibration": "reflectance",
+                                                      {"calibration": "unnormalized_reflectance",
                                                        "wavelength": [0.658, 0.668, 0.678],
                                                        "chan_solar_index": 2})
 
-    expected_values = np.full((NUM_LINES, NUM_PIXELS), 104.71975512)
+    expected_values = np.full((NUM_LINES, NUM_PIXELS), 104.71975512 * EARTH_SUN_DISTANCE_RATIO ** 2)
+    assert calibrated_variable.dtype == np.float32
+    assert calibrated_variable.attrs == variable.attrs
     np.testing.assert_allclose(calibrated_variable.values, expected_values)
 
 
@@ -315,7 +326,7 @@ def test_capitalized_solar_irradiance_fallback(tmp_path):
 
     handler = _make_handler(path)
 
-    np.testing.assert_array_equal(handler._integrated_solar_irradiance,
+    np.testing.assert_array_equal(handler.integrated_solar_irradiance,
                                   np.arange(1, 12, dtype=np.float32))
 
 

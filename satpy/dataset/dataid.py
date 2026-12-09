@@ -3,10 +3,11 @@
 import logging
 import numbers
 from collections import namedtuple
+from collections.abc import Iterable
 from contextlib import suppress
 from copy import copy, deepcopy
 from enum import Enum, IntEnum
-from typing import NoReturn
+from typing import Any, NoReturn, TypeAlias
 
 import numpy as np
 
@@ -236,8 +237,8 @@ default_id_keys_config = {"name": {
                           "calibration": {
                               "enum": [
                                   "reflectance",
-                                  "unnormalized_reflectance",
                                   "brightness_temperature",
+                                  "unnormalized_reflectance",
                                   "radiance",
                                   "radiance_wavenumber",
                                   "counts"
@@ -479,6 +480,13 @@ def _generalize_value_for_comparison(val):
     raise NotImplementedError("Don't know how to generalize " + str(type(val)))
 
 
+#: Distance for a key that the query specifies but a DataID doesn't have.
+_MISSING_KEY_DISTANCE = 100000
+
+#: Distance of a DataID from a query: one entry per ID key, or ``np.inf`` if the DataID doesn't match.
+DataIDDistance: TypeAlias = tuple[float, ...] | float
+
+
 class DataQuery:
     """The data query object.
 
@@ -611,88 +619,114 @@ class DataQuery:
             sorted_ids, distances = self.sort_dataids(all_ids)
         return sorted_ids, distances
 
-    def sort_dataids(self, dataids):
+    def sort_dataids(self, dataids: Iterable[DataID]) -> tuple[tuple[DataID, ...], tuple[DataIDDistance, ...]]:
         """Sort the DataIDs based on this query.
 
-        Returns the sorted dataids and the list of distances.
+        Returns the sorted DataIDs and their distances from this query. A distance is a
+        tuple with one entry per ID key, or ``np.inf`` if the DataID doesn't match the
+        query. Matching DataIDs come first and are sorted lexicographically by distance:
+        a key is only compared when the DataIDs are equally close on every key before it.
+        Equally close DataIDs keep their sorted order.
 
-        The sorting is performed based on the types of the keys to search on
-        (as they are defined in the DataIDs from `dataids`).
-        If that type defines a `distance` method, then it is used to find how
-        'far' the DataID is from the current query.
-        If the type is a number, a simple subtraction is performed.
-        For other types, the distance is 0 if the values are identical, np.inf
-        otherwise.
+        The keys are compared in the order of the DataIDs' ID keys configuration,
+        followed by any keys that only the query uses. For a key the query specifies,
+        a DataID value whose type defines a `distance` method uses that method to find
+        how 'far' it is from the query. Other matching values count as their own value
+        if they are numbers and as 0 otherwise, and a value that doesn't match makes the
+        whole DataID not match. For a key the query doesn't specify, enums count as their
+        position in the enum, numbers as their value, and tuples as their length.
 
         For example, with the default DataID, we use the following criteria:
 
-        1. Central wavelength is nearest to the `key` wavelength if
-           specified.
-        2. Least modified dataset if `modifiers` is `None` in `key`.
-           Otherwise, the modifiers are ignored.
-        3. Highest calibration if `calibration` is `None` in `key`.
+        1. Central wavelength is nearest to the query's wavelength, if specified.
+        2. Best resolution (smallest number) of those the query allows.
+        3. Highest calibration if `calibration` is not specified in the query.
            Calibration priority is the order of the calibration list defined as
-           reflectance, brightness temperature, radiance counts if not overridden in the
-           reader configuration.
-        4. Best resolution (smallest number) if `resolution` is `None`
-           in `key`. Otherwise, the resolution is ignored.
+           reflectance, brightness temperature, unnormalized reflectance, radiance,
+           radiance wavenumber, and counts if not overridden in the reader configuration.
+        4. Least modified dataset if `modifiers` is not specified in the query.
 
         """
-        distances = []
-        sorted_dataids = []
-        big_distance = 100000
-        keys = set(self._dict.keys())
+        dataids = sorted(dataids)
+        keys = self._get_ordered_keys(dataids)
+        distances = [self._get_distance(dataid, keys) for dataid in dataids]
+        ranked = sorted(zip(distances, dataids), key=lambda item: self._distance_sort_key(item[0]))
+        return tuple(dataid for _, dataid in ranked), tuple(distance for distance, _ in ranked)
+
+    def _get_ordered_keys(self, dataids: Iterable[DataID]) -> list[str]:
+        """Get the keys used by this query or `dataids`, in ID keys configuration order.
+
+        Keys that only this query uses come last, in query order.
+        """
+        # The dict is used as an insertion-ordered set (its values are unused). Dicts keep keys in
+        # insertion order, and `update` leaves a key that is already present in its original position,
+        # only appending keys it hasn't seen. So the first DataID's ID keys configuration sets the order,
+        # and later configurations and the query only add their new keys at the end. A list would need a
+        # membership check for every key to avoid duplicates, and a set would lose the order.
+        ordered_keys: dict[str, None] = {}
+        used_keys = set(self._dict)
         for dataid in dataids:
-            keys |= set(dataid.keys())
-        for dataid in sorted(dataids):
-            sorted_dataids.append(dataid)
-            distance = 0
-            for key in keys:
-                if distance == np.inf:
-                    break
-                val = self._dict.get(key, "*")
-                if val == "*":
-                    distance = self._add_absolute_distance(dataid, key, distance)
-                else:
-                    try:
-                        dataid_val = dataid[key]
-                    except KeyError:
-                        distance += big_distance
-                        continue
-                    distance = self._add_distance_from_query(dataid_val, val, distance)
-            distances.append(distance)
-        distances, dataids = zip(*sorted(zip(distances, sorted_dataids)))
-        return dataids, distances
+            ordered_keys.update(dict.fromkeys(dataid._id_keys))
+            used_keys.update(dataid.keys())
+        ordered_keys.update(dict.fromkeys(self._dict))
+        # Keep the configured order, but drop configured keys that neither the query nor any DataID uses.
+        return [key for key in ordered_keys if key in used_keys]
+
+    def _get_distance(self, dataid: DataID, keys: Iterable[str]) -> DataIDDistance:
+        """Get the distance of `dataid` from this query, or ``np.inf`` if it doesn't match."""
+        distance: list[float] = []
+        for key in keys:
+            key_distance = self._get_key_distance(dataid, key)
+            if key_distance == np.inf:
+                return np.inf
+            distance.append(key_distance)
+        return tuple(distance)
+
+    def _get_key_distance(self, dataid: DataID, key: str) -> float:
+        val = self._dict.get(key, "*")
+        if val == "*":
+            return self._get_absolute_distance(dataid, key)
+        try:
+            dataid_val = dataid[key]
+        except KeyError:
+            return _MISSING_KEY_DISTANCE
+        return self._get_distance_from_query(dataid_val, val)
 
     @staticmethod
-    def _add_absolute_distance(dataid, key, distance):
-        try:
-            # for enums
-            distance += dataid.get(key).value
-        except AttributeError:
-            if isinstance(dataid.get(key), numbers.Number):
-                distance += dataid.get(key)
-            elif isinstance(dataid.get(key), tuple):
-                distance += len(dataid.get(key))
-        return distance
+    def _distance_sort_key(distance: DataIDDistance) -> tuple[bool, tuple[float, ...]]:
+        """Sort DataIDs that don't match the query after all matching DataIDs."""
+        if isinstance(distance, tuple):
+            return False, distance
+        return True, ()
 
     @staticmethod
-    def _add_distance_from_query(dataid_val, requested_val, distance):
+    def _get_absolute_distance(dataid: DataID, key: str) -> float:
+        value = dataid.get(key)
+        if isinstance(value, Enum):
+            return value.value
+        if isinstance(value, numbers.Real):
+            return float(value)
+        if isinstance(value, tuple):
+            return len(value)
+        return 0
+
+    @staticmethod
+    def _get_distance_from_query(dataid_val: Any, requested_val: Any) -> float:
         try:
-            distance += dataid_val.distance(requested_val)
+            return dataid_val.distance(requested_val)
         except AttributeError:
             if not isinstance(requested_val, list):
                 requested_val = [requested_val]
             if dataid_val not in requested_val:
-                distance = np.inf
-            elif isinstance(dataid_val, numbers.Number):
+                return np.inf
+            if isinstance(dataid_val, numbers.Real):
                 # so as to get the highest resolution first
                 # FIXME: this ought to be clarified, not sure that
                 # higher resolution is preferable is all cases.
                 # Moreover this might break with other numerical
                 # values.
-                distance += dataid_val
-        return distance
+                return float(dataid_val)
+        return 0
 
     def create_less_modified_query(self):
         """Create a query with one less modifier."""

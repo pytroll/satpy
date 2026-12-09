@@ -1,63 +1,64 @@
 """Module for testing the satpy.readers.safe_sar_l2_ocn module."""
-import unittest
 import unittest.mock as mock
 
 import numpy as np
+import pytest
 import xarray as xr
 
 from satpy.tests.utils import make_dataid
 
+CHANNELS = ["owiWindSpeed", "owiLon", "owiLat", "owiHs", "owiNrcs", "foo",
+            "owiPolarisationName", "owiCalConstObsi"]
 
-class TestSAFENC(unittest.TestCase):
-    """Test various SAFE SAR L2 OCN file handlers."""
 
-    @mock.patch("satpy.readers.safe_sar_l2_ocn.xr")
-    def setUp(self, xr_):
-        """Set up the tests."""
-        from satpy.readers.safe_sar_l2_ocn import SAFENC
+@pytest.fixture
+def dataset():
+    """Create a fake dataset for the file handler to read."""
+    dummy3d = np.zeros((2, 2, 1))
+    dummy2d = np.zeros((2, 2))
+    dummy1d = np.zeros((2))
+    return xr.Dataset(
+        {"owiWindSpeed": xr.DataArray(dummy2d, dims=("owiAzSize", "owiRaSize"), attrs={"_FillValue": np.nan}),
+         "owiLon": xr.DataArray(data=dummy2d, dims=("owiAzSize", "owiRaSize")),
+         "owiLat": xr.DataArray(data=dummy2d, dims=("owiAzSize", "owiRaSize")),
+         "owiHs": xr.DataArray(data=dummy3d, dims=("owiAzSize", "owiRaSize", "oswPartition")),
+         "owiNrcs": xr.DataArray(data=dummy3d, dims=("owiAzSize", "owiRaSize", "oswPolarization")),
+         "foo": xr.DataArray(dummy2d, dims=("owiAzSize", "owiRaSize")),
+         "owiPolarisationName": xr.DataArray(dummy1d, dims=("owiPolarisation")),
+         "owiCalConstObsi": xr.DataArray(dummy1d, dims=("owiIncSize"))
+         },
+        attrs={"_FillValue": np.nan,
+               "missionName": "S1A"})
 
-        self.channels = ["owiWindSpeed", "owiLon", "owiLat", "owiHs", "owiNrcs", "foo",
-                         "owiPolarisationName", "owiCalConstObsi"]
-        # Mock file access to return a fake dataset.
-        self.dummy3d = np.zeros((2, 2, 1))
-        self.dummy2d = np.zeros((2, 2))
-        self.dummy1d = np.zeros((2))
-        self.band = 1
-        self.nc = xr.Dataset(
-            {"owiWindSpeed": xr.DataArray(self.dummy2d, dims=("owiAzSize", "owiRaSize"), attrs={"_FillValue": np.nan}),
-             "owiLon": xr.DataArray(data=self.dummy2d, dims=("owiAzSize", "owiRaSize")),
-             "owiLat": xr.DataArray(data=self.dummy2d, dims=("owiAzSize", "owiRaSize")),
-             "owiHs": xr.DataArray(data=self.dummy3d, dims=("owiAzSize", "owiRaSize", "oswPartition")),
-             "owiNrcs": xr.DataArray(data=self.dummy3d, dims=("owiAzSize", "owiRaSize", "oswPolarization")),
-             "foo": xr.DataArray(self.dummy2d, dims=("owiAzSize", "owiRaSize")),
-             "owiPolarisationName": xr.DataArray(self.dummy1d, dims=("owiPolarisation")),
-             "owiCalConstObsi": xr.DataArray(self.dummy1d, dims=("owiIncSize"))
-             },
-            attrs={"_FillValue": np.nan,
-                   "missionName": "S1A"})
-        xr_.open_dataset.return_value = self.nc
 
-        # Instantiate reader using the mocked open_dataset() method. Also, make
-        # the reader believe all abstract methods have been implemented.
-        self.reader = SAFENC(filename="dummy",
-                             filename_info={"start_time": 0,
-                                            "end_time": 0,
-                                            "fstart_time": 0,
-                                            "fend_time": 0,
-                                            "polarization": "vv"},
-                             filetype_info={})
+@pytest.fixture
+def reader(dataset):
+    """Create a file handler reading the fake dataset."""
+    from satpy.readers.safe_sar_l2_ocn import SAFENC
 
-    def test_init(self):
-        """Test reader initialization."""
-        assert self.reader.start_time == 0
-        assert self.reader.end_time == 0
-        assert self.reader.fstart_time == 0
-        assert self.reader.fend_time == 0
+    # Mock file access to return the fake dataset
+    with mock.patch("satpy.readers.safe_sar_l2_ocn.xr") as xr_:
+        xr_.open_dataset.return_value = dataset
+        return SAFENC(filename="dummy",
+                      filename_info={"start_time": 0,
+                                     "end_time": 0,
+                                     "fstart_time": 0,
+                                     "fend_time": 0,
+                                     "polarization": "vv"},
+                      filetype_info={})
 
-    def test_get_dataset(self):
-        """Test getting a dataset."""
-        for ch in self.channels:
-            dt = self.reader.get_dataset(
-                key=make_dataid(name=ch), info={})
-            # ... this only compares the valid (unmasked) elements
-            assert np.all(self.nc[ch] == dt.to_masked_array()), f"get_dataset() returns invalid data for dataset {ch}"
+
+def test_init(reader):
+    """Test reader initialization."""
+    assert reader.start_time == 0
+    assert reader.end_time == 0
+    assert reader.fstart_time == 0
+    assert reader.fend_time == 0
+
+
+@pytest.mark.parametrize("channel", CHANNELS)
+def test_get_dataset(reader, dataset, channel):
+    """Test getting a dataset."""
+    res = reader.get_dataset(key=make_dataid(name=channel), info={})
+    # ... this only compares the valid (unmasked) elements
+    assert np.all(dataset[channel] == res.to_masked_array())

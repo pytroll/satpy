@@ -4,7 +4,6 @@
 import datetime as dt
 import os
 import random
-import unittest
 from tempfile import mkdtemp
 from unittest.mock import MagicMock, call, patch
 
@@ -89,7 +88,7 @@ class FakeFH(BaseFileHandler):
         return self._end_time
 
 
-class TestUtils(unittest.TestCase):
+class TestUtils:
     """Test the utility functions."""
 
     def test_get_filebase(self):
@@ -180,11 +179,12 @@ class DummyReader(BaseFileHandler):
         return self._end_time
 
 
-class TestFileFileYAMLReaderMultiplePatterns(unittest.TestCase):
+class TestFileFileYAMLReaderMultiplePatterns:
     """Test units from FileYAMLReader with multiple readers."""
 
-    def setUp(self):
-        """Prepare a reader instance with a fake config."""
+    @pytest.fixture
+    def config(self):
+        """Create a fake reader config."""
         patterns = ["a{something:3s}.bla",
                     "a0{something:2s}.bla"]
         res_dict = {"reader": {"name": "fake",
@@ -207,39 +207,43 @@ class TestFileFileYAMLReaderMultiplePatterns(unittest.TestCase):
                                  "lats": {"name": "lats",
                                           "file_type": "ftype2"}}}
 
-        self.config = res_dict
-        self.reader = yr.FileYAMLReader(self.config,
-                                        filter_parameters={
-                                            "start_time": dt.datetime(2000, 1, 1),
-                                            "end_time": dt.datetime(2000, 1, 2)})
+        return res_dict
 
-    def test_select_from_pathnames(self):
+    @pytest.fixture
+    def reader(self, config):
+        """Prepare a reader instance with a fake config."""
+        return yr.FileYAMLReader(config,
+                                 filter_parameters={
+                                     "start_time": dt.datetime(2000, 1, 1),
+                                     "end_time": dt.datetime(2000, 1, 2)})
+
+    def test_select_from_pathnames(self, reader):
         """Check select_files_from_pathnames."""
         filelist = ["a001.bla", "a002.bla", "abcd.bla", "k001.bla", "a003.bli"]
 
-        res = self.reader.select_files_from_pathnames(filelist)
+        res = reader.select_files_from_pathnames(filelist)
         for expected in ["a001.bla", "a002.bla", "abcd.bla"]:
             assert expected in res
         assert len(res) == 3
 
-    def test_fn_items_for_ft(self):
+    def test_fn_items_for_ft(self, config, reader):
         """Check filename_items_for_filetype."""
         filelist = ["a001.bla", "a002.bla", "abcd.bla", "k001.bla", "a003.bli"]
-        ft_info = self.config["file_types"]["ftype1"]
-        fiter = self.reader.filename_items_for_filetype(filelist, ft_info)
+        ft_info = config["file_types"]["ftype1"]
+        fiter = reader.filename_items_for_filetype(filelist, ft_info)
 
         filenames = dict(fname for fname in fiter)
         assert len(filenames.keys()) == 3
 
-    def test_create_filehandlers(self):
+    def test_create_filehandlers(self, reader):
         """Check create_filehandlers."""
         filelist = ["a001.bla", "a002.bla", "a001.bla", "a002.bla",
                     "abcd.bla", "k001.bla", "a003.bli"]
 
-        self.reader.create_filehandlers(filelist)
-        assert len(self.reader.file_handlers["ftype1"]) == 3
+        reader.create_filehandlers(filelist)
+        assert len(reader.file_handlers["ftype1"]) == 3
 
-    def test_serializable(self):
+    def test_serializable(self, reader):
         """Check that a reader is serializable by dask.
 
         This ensures users are able to serialize a Scene object that contains
@@ -249,37 +253,43 @@ class TestFileFileYAMLReaderMultiplePatterns(unittest.TestCase):
         filelist = ["a001.bla", "a002.bla", "a001.bla", "a002.bla",
                     "abcd.bla", "k001.bla", "a003.bli"]
 
-        self.reader.create_filehandlers(filelist)
-        cloned_reader = deserialize(*serialize(self.reader))
-        assert self.reader.file_handlers.keys() == cloned_reader.file_handlers.keys()
-        assert self.reader.all_ids == cloned_reader.all_ids
+        reader.create_filehandlers(filelist)
+        cloned_reader = deserialize(*serialize(reader))
+        assert reader.file_handlers.keys() == cloned_reader.file_handlers.keys()
+        assert reader.all_ids == cloned_reader.all_ids
 
 
-class TestFileYAMLReaderWithCustomIDKey(unittest.TestCase):
+class TestFileYAMLReaderWithCustomIDKey:
     """Test units from FileYAMLReader with custom id_keys."""
 
-    def setUp(self):
-        """Set up the test case."""
-        self.config = MHS_YAML_READER_DICT
-        self.reader = yr.FileYAMLReader(MHS_YAML_READER_DICT,
-                                        filter_parameters={
-                                            "start_time": dt.datetime(2000, 1, 1),
-                                            "end_time": dt.datetime(2000, 1, 2),
-                                        })
+    @pytest.fixture
+    def config(self):
+        """Create a fake reader config."""
+        return MHS_YAML_READER_DICT
 
-    def test_custom_type_with_dict_contents_gets_parsed_correctly(self):
+    @pytest.fixture
+    def reader(self, config):
+        """Set up the test case."""
+        return yr.FileYAMLReader(config,
+                                 filter_parameters={
+                                     "start_time": dt.datetime(2000, 1, 1),
+                                     "end_time": dt.datetime(2000, 1, 2),
+                                 })
+
+    def test_custom_type_with_dict_contents_gets_parsed_correctly(self, reader):
         """Test custom type with dictionary contents gets parsed correctly."""
-        ds_ids = list(self.reader.all_dataset_ids)
+        ds_ids = list(reader.all_dataset_ids)
         assert ds_ids[0]["frequency_range"] == FrequencyRange(89., 2.8, "GHz")
 
         assert ds_ids[2]["frequency_double_sideband"] == FrequencyDoubleSideBand(183.31, 1., 1., "GHz")
 
 
-class TestFileFileYAMLReader(unittest.TestCase):
+class TestFileFileYAMLReader:
     """Test units from FileYAMLReader."""
 
-    def setUp(self):
-        """Prepare a reader instance with a fake config."""
+    @pytest.fixture
+    def config(self):
+        """Create a fake reader config."""
         patterns = ["a{something:3s}.bla"]
         res_dict = {"reader": {"name": "fake",
                                "sensors": ["canon"]},
@@ -301,12 +311,16 @@ class TestFileFileYAMLReader(unittest.TestCase):
                                  "lats": {"name": "lats",
                                           "file_type": "ftype2"}}}
 
-        self.config = res_dict
-        self.reader = yr.FileYAMLReader(res_dict,
-                                        filter_parameters={
-                                            "start_time": dt.datetime(2000, 1, 1),
-                                            "end_time": dt.datetime(2000, 1, 2),
-                                        })
+        return res_dict
+
+    @pytest.fixture
+    def reader(self, config):
+        """Prepare a reader instance with a fake config."""
+        return yr.FileYAMLReader(config,
+                                 filter_parameters={
+                                     "start_time": dt.datetime(2000, 1, 1),
+                                     "end_time": dt.datetime(2000, 1, 2),
+                                 })
 
     def test_deprecated_passing_config_files(self):
         """Test that we get an exception when config files are passed to inti."""
@@ -314,36 +328,36 @@ class TestFileFileYAMLReader(unittest.TestCase):
                            match="Passing config files to create a Reader is deprecated.*"):
             yr.FileYAMLReader("/path/to/some/file.yaml")
 
-    def test_all_data_ids(self):
+    def test_all_data_ids(self, config, reader):
         """Check that all datasets ids are returned."""
-        for dataid in self.reader.all_dataset_ids:
+        for dataid in reader.all_dataset_ids:
             name = dataid["name"].replace("0", "")
-            assert self.config["datasets"][name]["name"] == dataid["name"]
-            if "wavelength" in self.config["datasets"][name]:
-                assert self.config["datasets"][name]["wavelength"] == list(dataid["wavelength"])[:3]
-            if "calibration" in self.config["datasets"][name]:
-                assert self.config["datasets"][name]["calibration"] == dataid["calibration"]
+            assert config["datasets"][name]["name"] == dataid["name"]
+            if "wavelength" in config["datasets"][name]:
+                assert config["datasets"][name]["wavelength"] == list(dataid["wavelength"])[:3]
+            if "calibration" in config["datasets"][name]:
+                assert config["datasets"][name]["calibration"] == dataid["calibration"]
 
-    def test_all_dataset_names(self):
+    def test_all_dataset_names(self, reader):
         """Get all dataset names."""
-        assert self.reader.all_dataset_names == set(["ch01", "ch02", "lons", "lats"])
+        assert reader.all_dataset_names == set(["ch01", "ch02", "lons", "lats"])
 
-    def test_available_dataset_ids(self):
+    def test_available_dataset_ids(self, reader):
         """Get ids of the available datasets."""
-        loadables = self.reader.select_files_from_pathnames(["a001.bla"])
-        self.reader.create_filehandlers(loadables)
-        assert set(self.reader.available_dataset_ids) == {make_dataid(name="ch02", wavelength=(0.7, 0.75, 0.8),
+        loadables = reader.select_files_from_pathnames(["a001.bla"])
+        reader.create_filehandlers(loadables)
+        assert set(reader.available_dataset_ids) == {make_dataid(name="ch02", wavelength=(0.7, 0.75, 0.8),
                                                                       calibration="counts", modifiers=()),
                                                           make_dataid(name="ch01", wavelength=(0.5, 0.6, 0.7),
                                                                       calibration="reflectance", modifiers=())}
 
-    def test_available_dataset_names(self):
+    def test_available_dataset_names(self, reader):
         """Get ids of the available datasets."""
-        loadables = self.reader.select_files_from_pathnames(["a001.bla"])
-        self.reader.create_filehandlers(loadables)
-        assert set(self.reader.available_dataset_names) == set(["ch01", "ch02"])
+        loadables = reader.select_files_from_pathnames(["a001.bla"])
+        reader.create_filehandlers(loadables)
+        assert set(reader.available_dataset_names) == set(["ch01", "ch02"])
 
-    def test_filter_fh_by_time(self):
+    def test_filter_fh_by_time(self, reader):
         """Check filtering filehandlers by time."""
         fh0 = FakeFH(dt.datetime(1999, 12, 30),
                      dt.datetime(1999, 12, 31))
@@ -359,47 +373,47 @@ class TestFileFileYAMLReader(unittest.TestCase):
                      dt.datetime(2000, 1, 3, 12, 30))
 
         for idx, fh in enumerate([fh0, fh1, fh2, fh3, fh4, fh5]):
-            res = self.reader.time_matches(fh.start_time, fh.end_time)
+            res = reader.time_matches(fh.start_time, fh.end_time)
             # only the first one should be false
             assert res == (idx not in [0, 4])
 
         for idx, fh in enumerate([fh0, fh1, fh2, fh3, fh4, fh5]):
-            res = self.reader.time_matches(fh.start_time, None)
+            res = reader.time_matches(fh.start_time, None)
             assert res == (idx not in [0, 1, 4, 5])
 
     @patch("satpy.readers.core.yaml_reader.get_area_def")
     @patch("satpy.readers.core.yaml_reader.AreaDefBoundary")
     @patch("satpy.readers.core.yaml_reader.Boundary")
-    def test_file_covers_area(self, bnd, adb, gad):
+    def test_file_covers_area(self, bnd, adb, gad, reader):
         """Test that area coverage is checked properly."""
         file_handler = FakeFH(dt.datetime(1999, 12, 31, 10, 0),
                               dt.datetime(2000, 1, 3, 12, 30))
 
-        self.reader.filter_parameters["area"] = True
+        reader.filter_parameters["area"] = True
         bnd.return_value.contour_poly.intersection.return_value = True
         adb.return_value.contour_poly.intersection.return_value = True
-        res = self.reader.check_file_covers_area(file_handler, True)
+        res = reader.check_file_covers_area(file_handler, True)
         assert res
 
         bnd.return_value.contour_poly.intersection.return_value = False
         adb.return_value.contour_poly.intersection.return_value = False
-        res = self.reader.check_file_covers_area(file_handler, True)
+        res = reader.check_file_covers_area(file_handler, True)
         assert not res
 
         file_handler.get_bounding_box.side_effect = NotImplementedError()
-        self.reader.filter_parameters["area"] = True
-        res = self.reader.check_file_covers_area(file_handler, True)
+        reader.filter_parameters["area"] = True
+        res = reader.check_file_covers_area(file_handler, True)
         assert res
 
-    def test_start_end_time(self):
+    def test_start_end_time(self, reader):
         """Check start and end time behaviours."""
-        self.reader.file_handlers = {}
+        reader.file_handlers = {}
 
         with pytest.raises(RuntimeError):
-            self.reader.start_time
+            reader.start_time
 
         with pytest.raises(RuntimeError):
-            self.reader.end_time
+            reader.end_time
 
         fh0 = FakeFH(dt.datetime(1999, 12, 30, 0, 0),
                      dt.datetime(1999, 12, 31, 0, 0))
@@ -414,26 +428,26 @@ class TestFileFileYAMLReader(unittest.TestCase):
         fh5 = FakeFH(dt.datetime(1999, 12, 31, 10, 0),
                      dt.datetime(2000, 1, 3, 12, 30))
 
-        self.reader.file_handlers = {
+        reader.file_handlers = {
             "0": [fh1, fh2, fh3, fh4, fh5],
             "1": [fh0, fh1, fh2, fh3, fh4, fh5],
             "2": [fh2, fh3],
         }
 
-        assert self.reader.start_time == dt.datetime(1999, 12, 30, 0, 0)
-        assert self.reader.end_time == dt.datetime(2000, 1, 3, 12, 30)
+        assert reader.start_time == dt.datetime(1999, 12, 30, 0, 0)
+        assert reader.end_time == dt.datetime(2000, 1, 3, 12, 30)
 
-    def test_select_from_pathnames(self):
+    def test_select_from_pathnames(self, reader):
         """Check select_files_from_pathnames."""
         filelist = ["a001.bla", "a002.bla", "abcd.bla", "k001.bla", "a003.bli"]
 
-        res = self.reader.select_files_from_pathnames(filelist)
+        res = reader.select_files_from_pathnames(filelist)
         for expected in ["a001.bla", "a002.bla", "abcd.bla"]:
             assert expected in res
 
-        assert 0 == len(self.reader.select_files_from_pathnames([]))
+        assert 0 == len(reader.select_files_from_pathnames([]))
 
-    def test_select_from_directory(self):
+    def test_select_from_directory(self, reader):
         """Check select_files_from_directory."""
         filelist = ["a001.bla", "a002.bla", "abcd.bla", "k001.bla", "a003.bli"]
         dpath = mkdtemp()
@@ -441,13 +455,13 @@ class TestFileFileYAMLReader(unittest.TestCase):
             with open(os.path.join(dpath, fname), "w"):
                 pass
 
-        res = self.reader.select_files_from_directory(dpath)
+        res = reader.select_files_from_directory(dpath)
         for expected in ["a001.bla", "a002.bla", "abcd.bla"]:
             assert os.path.join(dpath, expected) in res
 
         for fname in filelist:
             os.remove(os.path.join(dpath, fname))
-        assert 0 == len(self.reader.select_files_from_directory(dpath))
+        assert 0 == len(reader.select_files_from_directory(dpath))
         os.rmdir(dpath)
 
         from fsspec.implementations.local import LocalFileSystem
@@ -456,50 +470,50 @@ class TestFileFileYAMLReader(unittest.TestCase):
             def glob(self, pattern):
                 return ["/grocery/apricot.nc", "/grocery/aubergine.nc"]
 
-        res = self.reader.select_files_from_directory(dpath, fs=Silly())
+        res = reader.select_files_from_directory(dpath, fs=Silly())
         assert res == {"/grocery/apricot.nc", "/grocery/aubergine.nc"}
 
-    def test_supports_sensor(self):
+    def test_supports_sensor(self, reader):
         """Check supports_sensor."""
-        assert self.reader.supports_sensor("canon")
-        assert not self.reader.supports_sensor("nikon")
+        assert reader.supports_sensor("canon")
+        assert not reader.supports_sensor("nikon")
 
     @patch("satpy.readers.core.yaml_reader.StackedAreaDefinition")
-    def test_load_area_def(self, sad):
+    def test_load_area_def(self, sad, reader):
         """Test loading the area def for the reader."""
         dataid = MagicMock()
         file_handlers = []
         items = random.randrange(2, 10)
         for _i in range(items):
             file_handlers.append(MagicMock())
-        final_area = self.reader._load_area_def(dataid, file_handlers)
+        final_area = reader._load_area_def(dataid, file_handlers)
         assert final_area == sad.return_value.squeeze.return_value
 
         args, kwargs = sad.call_args
         assert len(args) == items
 
-    def test_preferred_filetype(self):
+    def test_preferred_filetype(self, reader):
         """Test finding the preferred filetype."""
-        self.reader.file_handlers = {"a": "a", "b": "b", "c": "c"}
-        assert self.reader._preferred_filetype(["c", "a"]) == "c"
-        assert self.reader._preferred_filetype(["a", "c"]) == "a"
-        assert self.reader._preferred_filetype(["d", "e"]) is None
+        reader.file_handlers = {"a": "a", "b": "b", "c": "c"}
+        assert reader._preferred_filetype(["c", "a"]) == "c"
+        assert reader._preferred_filetype(["a", "c"]) == "a"
+        assert reader._preferred_filetype(["d", "e"]) is None
 
-    def test_get_coordinates_for_dataset_key(self):
+    def test_get_coordinates_for_dataset_key(self, reader):
         """Test getting coordinates for a key."""
         ds_q = DataQuery(name="ch01", wavelength=(0.5, 0.6, 0.7, "µm"),
                          calibration="reflectance", modifiers=())
-        res = self.reader._get_coordinates_for_dataset_key(ds_q)
+        res = reader._get_coordinates_for_dataset_key(ds_q)
         assert res == [make_dataid(name="lons"), make_dataid(name="lats")]
 
-    def test_get_coordinates_for_dataset_key_without(self):
+    def test_get_coordinates_for_dataset_key_without(self, reader):
         """Test getting coordinates for a key without coordinates."""
         ds_id = make_dataid(name="lons",
                             modifiers=())
-        res = self.reader._get_coordinates_for_dataset_key(ds_id)
+        res = reader._get_coordinates_for_dataset_key(ds_id)
         assert res == []
 
-    def test_get_coordinates_for_dataset_keys(self):
+    def test_get_coordinates_for_dataset_keys(self, reader):
         """Test getting coordinates for keys."""
         ds_id1 = make_dataid(name="ch01", wavelength=(0.5, 0.6, 0.7),
                              calibration="reflectance", modifiers=())
@@ -508,39 +522,56 @@ class TestFileFileYAMLReader(unittest.TestCase):
         lons = make_dataid(name="lons", modifiers=())
         lats = make_dataid(name="lats", modifiers=())
 
-        res = self.reader._get_coordinates_for_dataset_keys([ds_id1, ds_id2,
+        res = reader._get_coordinates_for_dataset_keys([ds_id1, ds_id2,
                                                              lons])
         expected = {ds_id1: [lons, lats], ds_id2: [lons, lats], lons: []}
 
         assert res == expected
 
-    def test_get_file_handlers(self):
+    def test_get_file_handlers(self, reader):
         """Test getting filehandler to load a dataset."""
         ds_id1 = make_dataid(name="ch01", wavelength=(0.5, 0.6, 0.7),
                              calibration="reflectance", modifiers=())
-        self.reader.file_handlers = {"ftype1": "bla"}
+        reader.file_handlers = {"ftype1": "bla"}
 
-        assert self.reader._get_file_handlers(ds_id1) == "bla"
+        assert reader._get_file_handlers(ds_id1) == "bla"
 
         lons = make_dataid(name="lons", modifiers=())
-        assert self.reader._get_file_handlers(lons) is None
+        assert reader._get_file_handlers(lons) is None
 
     @patch("satpy.readers.core.yaml_reader.xr")
-    def test_load_entire_dataset(self, xarray):
+    def test_load_entire_dataset(self, xarray, reader):
         """Check loading an entire dataset."""
         file_handlers = [FakeFH(None, None), FakeFH(None, None),
                          FakeFH(None, None), FakeFH(None, None)]
 
-        proj = self.reader._load_dataset(None, {}, file_handlers)
+        proj = reader._load_dataset(None, {}, file_handlers)
 
         assert proj is xarray.concat.return_value
 
 
-class TestFileYAMLReaderLoading(unittest.TestCase):
+class TestFileYAMLReaderLoading:
     """Tests for FileYAMLReader.load."""
 
-    def setUp(self):
-        """Prepare a reader instance with a fake config."""
+    @pytest.fixture
+    def lons(self):
+        """Create fake longitudes."""
+        return xr.DataArray(np.ones((2, 2)) * 2,
+                            dims=["y", "x"],
+                            attrs={"standard_name": "longitude",
+                                   "name": "longitude"})
+
+    @pytest.fixture
+    def lats(self):
+        """Create fake latitudes."""
+        return xr.DataArray(np.ones((2, 2)) * 2,
+                            dims=["y", "x"],
+                            attrs={"standard_name": "latitude",
+                                   "name": "latitude"})
+
+    @staticmethod
+    def _make_reader(data, lons, lats):
+        """Prepare a reader instance with a fake config and a file handler serving the given data."""
         patterns = ["a{something:3s}.bla"]
         res_dict = {"reader": {"name": "fake",
                                "sensors": ["canon"]},
@@ -553,64 +584,40 @@ class TestFileYAMLReaderLoading(unittest.TestCase):
                                          "file_type": "ftype1"},
                                  }}
 
-        self.config = res_dict
-        self.reader = yr.FileYAMLReader(res_dict,
-                                        filter_parameters={
-                                            "start_time": dt.datetime(2000, 1, 1),
-                                            "end_time": dt.datetime(2000, 1, 2),
-                                        })
+        reader = yr.FileYAMLReader(res_dict,
+                                   filter_parameters={
+                                       "start_time": dt.datetime(2000, 1, 1),
+                                       "end_time": dt.datetime(2000, 1, 2),
+                                   })
+        datasets = {"longitude": lons, "latitude": lats}
         fake_fh = FakeFH(None, None)
-        self.lons = xr.DataArray(np.ones((2, 2)) * 2,
-                                 dims=["y", "x"],
-                                 attrs={"standard_name": "longitude",
-                                        "name": "longitude"})
-        self.lats = xr.DataArray(np.ones((2, 2)) * 2,
-                                 dims=["y", "x"],
-                                 attrs={"standard_name": "latitude",
-                                        "name": "latitude"})
-        self.data = None
+        fake_fh.get_dataset.side_effect = lambda dsid, *_args, **_kwargs: datasets.get(dsid["name"], data)
+        reader.file_handlers = {"ftype1": [fake_fh]}
+        return reader
 
-        def _assign_array(dsid, *_args, **_kwargs):
-            if dsid["name"] == "longitude":
-                return self.lons
-            if dsid["name"] == "latitude":
-                return self.lats
-            return self.data
+    @pytest.mark.parametrize("coord_order", [("longitude", "latitude"), ("latitude", "longitude")],
+                             ids=["lon_lat", "lat_lon"])
+    def test_load_dataset_with_builtin_coords(self, lons, lats, coord_order):
+        """Test loading a dataset with builtin coordinates, in either order."""
+        coords = {"longitude": lons, "latitude": lats}
+        data = xr.DataArray(np.ones((2, 2)),
+                            coords={name: coords[name] for name in coord_order},
+                            dims=["y", "x"])
+        reader = self._make_reader(data, lons, lats)
 
-        fake_fh.get_dataset.side_effect = _assign_array
-        self.reader.file_handlers = {"ftype1": [fake_fh]}
-
-    def test_load_dataset_with_builtin_coords(self):
-        """Test loading a dataset with builtin coordinates."""
-        self.data = xr.DataArray(np.ones((2, 2)),
-                                 coords={"longitude": self.lons,
-                                         "latitude": self.lats},
-                                 dims=["y", "x"])
-
-        self._check_area_for_ch01()
-
-    def test_load_dataset_with_builtin_coords_in_wrong_order(self):
-        """Test loading a dataset with builtin coordinates in the wrong order."""
-        self.data = xr.DataArray(np.ones((2, 2)),
-                                 coords={"latitude": self.lats,
-                                         "longitude": self.lons},
-                                 dims=["y", "x"])
-
-        self._check_area_for_ch01()
-
-    def _check_area_for_ch01(self):
-        res = self.reader.load(["ch01"])
+        res = reader.load(["ch01"])
         assert "area" in res["ch01"].attrs
-        np.testing.assert_array_equal(res["ch01"].attrs["area"].lons, self.lons)
-        np.testing.assert_array_equal(res["ch01"].attrs["area"].lats, self.lats)
+        np.testing.assert_array_equal(res["ch01"].attrs["area"].lons, lons)
+        np.testing.assert_array_equal(res["ch01"].attrs["area"].lats, lats)
         assert res["ch01"].attrs.get("reader") == "fake"
 
 
-class TestFileFileYAMLReaderMultipleFileTypes(unittest.TestCase):
+class TestFileFileYAMLReaderMultipleFileTypes:
     """Test units from FileYAMLReader with multiple file types."""
 
-    def setUp(self):
-        """Prepare a reader instance with a fake config."""
+    @pytest.fixture
+    def config(self):
+        """Create a fake reader config."""
         # Example: GOES netCDF data
         #   a) From NOAA CLASS: ftype1, including coordinates
         #   b) From EUMETSAT: ftype2, coordinates in extra file (ftype3)
@@ -648,34 +655,38 @@ class TestFileFileYAMLReaderMultipleFileTypes(unittest.TestCase):
                                  "lats": {"name": "lats",
                                           "file_type": ["ftype1", "ftype3"]}}}
 
-        self.config = res_dict
-        self.reader = yr.FileYAMLReader(self.config)
+        return res_dict
 
-    def test_update_ds_ids_from_file_handlers(self):
+    @pytest.fixture
+    def reader(self, config):
+        """Prepare a reader instance with a fake config."""
+        return yr.FileYAMLReader(config)
+
+    def test_update_ds_ids_from_file_handlers(self, reader):
         """Test updating existing dataset IDs with information from the file."""
         from functools import partial
-        orig_ids = self.reader.all_ids
+        orig_ids = reader.all_ids
 
         for ftype, resol in zip(("ftype1", "ftype2"), (1, 2)):
             # need to copy this because the dataset infos will be modified
             _orig_ids = {key: val.copy() for key, val in orig_ids.items()}
-            with patch.dict(self.reader.all_ids, _orig_ids, clear=True), \
-                    patch.dict(self.reader.available_ids, {}, clear=True):
+            with patch.dict(reader.all_ids, _orig_ids, clear=True), \
+                    patch.dict(reader.available_ids, {}, clear=True):
                 # Add a file handler with resolution property
                 fh = MagicMock(filetype_info={"file_type": ftype},
                                resolution=resol)
                 fh.available_datasets = partial(available_datasets, fh)
                 fh.file_type_matches = partial(file_type_matches, fh)
-                self.reader.file_handlers = {
+                reader.file_handlers = {
                     ftype: [fh]}
 
                 # Update existing dataset IDs with resolution property from
                 # the file handler
-                self.reader.update_ds_ids_from_file_handlers()
+                reader.update_ds_ids_from_file_handlers()
 
                 # Make sure the resolution property has been transferred
                 # correctly from the file handler to the dataset ID
-                for ds_id, ds_info in self.reader.all_ids.items():
+                for ds_id, ds_info in reader.all_ids.items():
                     file_types = ds_info["file_type"]
                     if not isinstance(file_types, list):
                         file_types = [file_types]
@@ -712,7 +723,7 @@ def file_type_matches(self, ds_ftype):
     return None
 
 
-class TestGEOFlippableFileYAMLReader(unittest.TestCase):
+class TestGEOFlippableFileYAMLReader:
     """Test GEOFlippableFileYAMLReader."""
 
     @patch.object(yr.FileYAMLReader, "__init__", lambda x: None)
@@ -974,7 +985,7 @@ def _create_mocked_basic_fh():
     fake_fh.filetype_info = {}
     return fake_fh
 
-class TestGEOSegmentYAMLReader(unittest.TestCase):
+class TestGEOSegmentYAMLReader:
     """Test GEOSegmentYAMLReader."""
 
     @patch.object(yr.FileYAMLReader, "__init__", lambda x: None)

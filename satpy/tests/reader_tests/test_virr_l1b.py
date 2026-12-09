@@ -1,13 +1,14 @@
 """Test for readers/virr_l1b.py."""
 import os
-import unittest
-from unittest import mock
 
 import dask.array as da
 import numpy as np
+import pytest
 import xarray as xr
 
+from satpy._config import config_search_paths
 from satpy.tests.reader_tests.test_hdf5_utils import FakeHDF5FileHandler
+from satpy.tests.utils import patch_base_classes
 
 # Expected reflective band values for the fake data (all 10s): 10 * slope + intercept,
 # using the CMA 2016 coefficients. FY3C reads its coefficients from the file, so it is not listed.
@@ -74,24 +75,22 @@ class FakeHDF5FileHandler2(FakeHDF5FileHandler):
                                "Emissive_Centroid_Wave_Number", "none")
 
 
-class TestVIRRL1BReader(unittest.TestCase):
+class TestVIRRL1BReader:
     """Test VIRR L1B Reader."""
 
     yaml_file = "virr_l1b.yaml"
 
-    def setUp(self):
+    @pytest.fixture(autouse=True)
+    def _fake_handler(self):
         """Wrap HDF5 file handler with our own fake handler."""
-        from satpy._config import config_search_paths
         from satpy.readers.virr_l1b import VIRR_L1B
-        self.reader_configs = config_search_paths(os.path.join("readers", self.yaml_file))
-        # http://stackoverflow.com/questions/12219967/how-to-mock-a-base-class-with-python-mock-library
-        self.p = mock.patch.object(VIRR_L1B, "__bases__", (FakeHDF5FileHandler2,))
-        self.fake_handler = self.p.start()
-        self.p.is_local = True
+        with patch_base_classes(VIRR_L1B, FakeHDF5FileHandler2):
+            yield
 
-    def tearDown(self):
-        """Stop wrapping the HDF5 file handler."""
-        self.p.stop()
+    @pytest.fixture
+    def reader_configs(self):
+        """Get the configuration files of the reader."""
+        return config_search_paths(os.path.join("readers", self.yaml_file))
 
     def _band_helper(self, attributes, units, calibration, standard_name,
                      file_type, band_index_size, resolution):
@@ -151,10 +150,10 @@ class TestVIRRL1BReader(unittest.TestCase):
             np.testing.assert_allclose(band_values[dataset["name"]], ds[ds.shape[0] // 2][ds.shape[1] // 2], rtol=1e-6)
             assert "valid_range" not in ds.attrs
 
-    def test_fy3a_file(self):
+    def test_fy3a_file(self, reader_configs):
         """Test that FY3A files are recognized."""
         from satpy.readers.core.loading import load_reader
-        FY3A_reader = load_reader(self.reader_configs)
+        FY3A_reader = load_reader(reader_configs)
         FY3A_file = FY3A_reader.select_files_from_pathnames(["tf2010290135500.FY3A-L_VIRRX_L1B.HDF"])
         assert 1 == len(FY3A_file)
         FY3A_reader.create_filehandlers(FY3A_file)
@@ -162,10 +161,10 @@ class TestVIRRL1BReader(unittest.TestCase):
         assert FY3A_reader.file_handlers
         self._fy3_helper("FY3A", FY3A_reader, "milliWstts/m^2/cm^(-1)/steradian")
 
-    def test_fy3b_file(self):
+    def test_fy3b_file(self, reader_configs):
         """Test that FY3B files are recognized."""
         from satpy.readers.core.loading import load_reader
-        FY3B_reader = load_reader(self.reader_configs)
+        FY3B_reader = load_reader(reader_configs)
         FY3B_file = FY3B_reader.select_files_from_pathnames(["tf2018359214943.FY3B-L_VIRRX_L1B.HDF"])
         assert 1 == len(FY3B_file)
         FY3B_reader.create_filehandlers(FY3B_file)
@@ -173,10 +172,10 @@ class TestVIRRL1BReader(unittest.TestCase):
         assert FY3B_reader.file_handlers
         self._fy3_helper("FY3B", FY3B_reader, "milliWstts/m^2/cm^(-1)/steradian")
 
-    def test_fy3c_file(self):
+    def test_fy3c_file(self, reader_configs):
         """Test that FY3C files are recognized."""
         from satpy.readers.core.loading import load_reader
-        FY3C_reader = load_reader(self.reader_configs)
+        FY3C_reader = load_reader(reader_configs)
         FY3C_files = FY3C_reader.select_files_from_pathnames(["tf2018359143912.FY3C-L_VIRRX_GEOXX.HDF",
                                                               "tf2018359143912.FY3C-L_VIRRX_L1B.HDF"])
         assert 2 == len(FY3C_files)
