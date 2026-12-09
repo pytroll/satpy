@@ -406,8 +406,10 @@ class CoordinateResolver:
     ) -> dict[str, VariableRecord] | None:
         """Group referenced coordinates by geographic role.
 
-        Returns ``None`` when the references are unusable: a reference is
-        missing, not geographic, or two references claim the same role.
+        Missing and non-geographic references are skipped with a log
+        message. Returns ``None`` when two references claim the same
+        geographic role; pair completeness is validated separately by
+        :meth:`_validate_geographic_pair`.
         """
         geographic_records: dict[str, VariableRecord] = {}
 
@@ -453,17 +455,25 @@ class CoordinateResolver:
 
             geographic_records[role] = coordinate_record
 
-        if set(geographic_records) != {"longitude", "latitude"}:
-            if geographic_records:
-                logger.warning(
-                    "Dataset %r has an incomplete geographic coordinate pair: "
-                    "%r",
-                    record.path,
-                    {role: rec.path for role, rec in geographic_records.items()},
-                )
-            return None
+        return self._validate_geographic_pair(geographic_records, record)
 
-        return geographic_records
+    def _validate_geographic_pair(
+        self,
+        geographic_records: dict[str, VariableRecord],
+        record: VariableRecord,
+    ) -> dict[str, VariableRecord] | None:
+        """Return the role map only when it forms a complete lon/lat pair."""
+        if set(geographic_records) == {"longitude", "latitude"}:
+            return geographic_records
+
+        if geographic_records:
+            logger.warning(
+                "Dataset %r has an incomplete geographic coordinate pair: %r",
+                record.path,
+                {role: rec.path for role, rec in geographic_records.items()},
+            )
+
+        return None
 
     def _resolve_coordinate_reference(
         self,
