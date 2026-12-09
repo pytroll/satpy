@@ -533,26 +533,25 @@ class FillValueCase(NamedTuple):
 
 
 integer_cases = [
-    FillValueCase("oli_tirs_l1", "QA_PIXEL", "qa", None, np.uint16, 1),
-    FillValueCase("oli_tirs_l1", "QA_RADSAT", "qa_radsat", None, np.uint16, None),
-    FillValueCase("oli_tirs_l2", "SR_QA_AEROSOL", "qa_aerosol", None, np.uint8, 1),
-    FillValueCase("etm_l2", "SR_CLOUD_QA", "qa_cloud", None, np.uint8, None),
-    FillValueCase("etm_l2", "SR_ATMOS_OPACITY", "qa_atmos_opacity", None, np.int16, -9999),
-    FillValueCase("etm_l1", "GM_B4", "B4_GM", None, np.uint8, 0),
-    FillValueCase("oli_tirs_l1", "B4", "B4", "counts", np.uint16, 0),
-    FillValueCase("etm_l2", "ST_TRAD", "TRAD", "counts", np.int16, -9999),
+    pytest.param(FillValueCase("oli_tirs_l1", "QA_PIXEL", "qa", None, np.uint16, 1), id="oli_tirs_l1-qa"),
+    pytest.param(FillValueCase("oli_tirs_l1", "QA_RADSAT", "qa_radsat", None, np.uint16, None),
+                 id="oli_tirs_l1-qa_radsat"),
+    pytest.param(FillValueCase("oli_tirs_l2", "SR_QA_AEROSOL", "qa_aerosol", None, np.uint8, 1),
+                 id="oli_tirs_l2-qa_aerosol"),
+    pytest.param(FillValueCase("etm_l2", "SR_CLOUD_QA", "qa_cloud", None, np.uint8, None), id="etm_l2-qa_cloud"),
+    pytest.param(FillValueCase("etm_l2", "SR_ATMOS_OPACITY", "qa_atmos_opacity", None, np.int16, -9999),
+                 id="etm_l2-qa_atmos_opacity"),
+    pytest.param(FillValueCase("etm_l1", "GM_B4", "B4_GM", None, np.uint8, 0), id="etm_l1-B4_GM"),
+    pytest.param(FillValueCase("oli_tirs_l1", "B4", "B4", "counts", np.uint16, 0), id="oli_tirs_l1-B4-counts"),
+    pytest.param(FillValueCase("etm_l2", "ST_TRAD", "TRAD", "counts", np.int16, -9999), id="etm_l2-TRAD-counts"),
 ]
 float_cases = [
-    FillValueCase("oli_tirs_l1", "B4", "B4", "unnormalized_reflectance", np.uint16, 0),
-    FillValueCase("oli_tirs_l1", "SZA", "solar_zenith_angle", None, np.int16, 0),
-    FillValueCase("etm_l2", "ST_TRAD", "TRAD", "radiance", np.int16, -9999),
+    pytest.param(FillValueCase("oli_tirs_l1", "B4", "B4", "unnormalized_reflectance", np.uint16, 0),
+                 id="oli_tirs_l1-B4-unnormalized_reflectance"),
+    pytest.param(FillValueCase("oli_tirs_l1", "SZA", "solar_zenith_angle", None, np.int16, 0),
+                 id="oli_tirs_l1-solar_zenith_angle"),
+    pytest.param(FillValueCase("etm_l2", "ST_TRAD", "TRAD", "radiance", np.int16, -9999), id="etm_l2-TRAD-radiance"),
 ]
-
-
-def fill_value_case_params(cases):
-    """Get the cases as test parameters, with ids like ``etm_l2-TRAD-radiance``."""
-    return [pytest.param(case, id=f"{case.product}-{case.name}-{case.calibration or 'uncalibrated'}")
-            for case in cases]
 
 
 def load_fill_value_case(directory, case):
@@ -1096,6 +1095,7 @@ class TestLandsat:
             self._check_thermal_l2_highlevel(reader, scn, sza_rad_name, exp_rad)
 
         self._check_unnormalized_reflectance_availability(reader, scn)
+        self._check_fill_values_configured(reader)
 
     @staticmethod
     def _get_expected_highlevel_spectral(reader, spectral_data, cal_spectral_params):
@@ -1159,6 +1159,12 @@ class TestLandsat:
                                 TestLandsat._bands_with_calibration(scn, "brightness_temperature"))
             assert reflective_bands
             assert unnormalized_bands == reflective_bands
+
+    @staticmethod
+    def _check_fill_values_configured(reader):
+        # The calibration masks the fill value set for each dataset in the reader YAML file, so every dataset needs one
+        yaml_reader = load_reader(next(configs_for_reader(reader)))
+        assert all("fill_value" in info for info in yaml_reader.all_ids.values())
 
     @staticmethod
     def _bands_with_calibration(scn, calibration):
@@ -1342,7 +1348,7 @@ class TestLandsat:
             pan_area = mda.build_area_def("B8")
             assert pan_area.area_extent == pan_extent
 
-    @pytest.mark.parametrize("case", fill_value_case_params(integer_cases))
+    @pytest.mark.parametrize("case", integer_cases)
     def test_integer_datasets(self, tmp_path, case):
         """Test counts, QA bands and gap masks keep the type and values of the file, and the fill value attribute."""
         data, data_arr = load_fill_value_case(tmp_path, case)
@@ -1354,7 +1360,7 @@ class TestLandsat:
         assert type(data_arr.attrs.get("_FillValue")) is type(case.fill_value)
         self._check_no_file_attrs(data_arr, ["scale_factor", "add_offset"])
 
-    @pytest.mark.parametrize("case", fill_value_case_params(float_cases))
+    @pytest.mark.parametrize("case", float_cases)
     def test_float_datasets_mask_fill_value(self, tmp_path, case):
         """Test only the fill value of the dataset is masked with NaN in calibrated and angle datasets."""
         data, data_arr = load_fill_value_case(tmp_path, case)
@@ -1368,9 +1374,3 @@ class TestLandsat:
         # rioxarray adds these attributes from the GeoTIFF, they don't apply to the loaded data
         assert not set(names) & set(data_arr.attrs)
 
-    @pytest.mark.parametrize("reader", ["oli_tirs_l1_tif", "oli_tirs_l2_tif", "etm_l1_tif", "etm_l2_tif",
-                                        "tm_l1_tif", "tm_l2_tif", "mss_l1_tif"])
-    def test_every_dataset_has_fill_value(self, reader):
-        """Test every dataset of the reader YAML file sets the fill value used to mask its data."""
-        yaml_reader = load_reader(next(configs_for_reader(reader)))
-        assert all("fill_value" in info for info in yaml_reader.all_ids.values())
