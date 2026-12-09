@@ -104,6 +104,46 @@ class TestMatchDataArrays:
         ret_datasets = comp.match_data_arrays([ds, ds])
         assert "acq_time" not in ret_datasets[0].coords
 
+    @pytest.mark.parametrize("acq_time_dims", [("y",), ("y", "x")])
+    def test_acq_time_of_first_array_is_kept(self, acq_time_dims):
+        """Test that all the arrays get the acquisition time of the first array that has one."""
+        from satpy.composites.core import CompositeBase
+        no_time = self._get_test_ds()
+        first_time = np.datetime64("2020-01-01T12:00:00", "ns") + np.arange(50 * 100).astype("timedelta64[s]")
+        first_time = first_time.reshape((50, 100))
+        if acq_time_dims == ("y",):
+            first_time = first_time[:, 0]
+        with_time = self._get_test_ds().assign_coords(acq_time=(acq_time_dims, first_time))
+        with_other_time = self._get_test_ds().assign_coords(
+            acq_time=(acq_time_dims, first_time + np.timedelta64(3, "s")))
+        rgb = self._get_test_ds(shape=(3, 100, 50), dims=("bands", "x", "y"))
+        comp = CompositeBase("test_comp")
+
+        ret_datasets = comp.match_data_arrays([no_time, with_time, with_other_time, rgb])
+
+        for data_arr in ret_datasets:
+            assert data_arr.coords["acq_time"].dims == acq_time_dims
+            np.testing.assert_array_equal(data_arr.coords["acq_time"].values, first_time)
+
+    def test_lazy_acq_time_is_not_computed(self):
+        """Test that keeping a dask acquisition time, and using the matched arrays together, computes nothing."""
+        from satpy.composites.core import CompositeBase
+        times = np.datetime64("2020-01-01T12:00:00", "ns") + np.arange(50 * 100).astype("timedelta64[s]")
+        ds1 = self._get_test_ds().assign_coords(
+            acq_time=(("y", "x"), da.from_array(times.reshape((50, 100)), chunks=25)))
+        ds2 = self._get_test_ds().assign_coords(
+            acq_time=(("y", "x"), da.from_array(times.reshape((50, 100)) + np.timedelta64(3, "s"), chunks=25)))
+        comp = CompositeBase("test_comp")
+
+        with assert_maximum_dask_computes(0):
+            ret_datasets = comp.match_data_arrays([ds1, ds2])
+            difference = ret_datasets[0] - ret_datasets[1]
+            stacked = xr.concat(ret_datasets, "bands", coords="minimal")
+
+        for data_arr in [difference, stacked]:
+            assert isinstance(data_arr.coords["acq_time"].variable._data, da.Array)
+            np.testing.assert_array_equal(data_arr.coords["acq_time"].values, times.reshape((50, 100)))
+
     @pytest.mark.parametrize(
         ("data_dims", "data_shape", "coord_dims", "keep_coord"),
         [
@@ -266,6 +306,19 @@ class TestGenericCompositor:
                                            dims=["bands", "y", "x"])
         wrong_shape = np.reshape(np.array([1., 1., 1.]), (1, 3, 1))
         self.wrong_shape = xr.DataArray(wrong_shape, dims=["bands", "y", "x"])
+
+    def test_acq_time_is_kept(self):
+        """Test that the composite has the acquisition time of its first band."""
+        acq_time = np.array(["2020-01-01T12:00:00", "2020-01-01T12:00:05"], dtype="datetime64[ns]")
+        red = self.all_valid.squeeze("bands").assign_coords(acq_time=("y", acq_time))
+        green = self.all_valid.squeeze("bands").assign_coords(acq_time=("y", acq_time + np.timedelta64(1, "s")))
+        blue = self.all_valid.squeeze("bands")
+
+        res = self.comp([red, green, blue])
+
+        assert res.dims == ("bands", "y", "x")
+        assert res.coords["acq_time"].dims == ("y",)
+        np.testing.assert_array_equal(res.coords["acq_time"].values, acq_time)
 
     def test_masking(self):
         """Test masking in generic compositor."""
