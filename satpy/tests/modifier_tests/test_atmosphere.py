@@ -115,6 +115,28 @@ class TestPSPRayleighReflectance:
         assert data.shape == (3, 5)
         assert data.dtype == dtype
 
+    def test_rayleigh_angles_use_acq_time(self, tmp_path):
+        """Test that the angles are computed from data that still have their acquisition time."""
+        from pyspectral.testing import mock_rayleigh
+
+        from satpy.modifiers.angles import get_angles
+        from satpy.modifiers.atmosphere import PSPRayleighReflectance
+
+        ray_cor = PSPRayleighReflectance(name="B01", atmosphere="us-standard", aerosol_types="rayleigh_only")
+        input_band, red_band, *_ = self._create_test_data("B01", (0.45, 0.47, 0.49), 1000)
+        acq_time = np.datetime64("2017-09-20T17:30:40", "ns") + np.arange(3).astype("timedelta64[m]")
+        input_band = input_band.assign_coords(acq_time=("y", acq_time))
+        red_band = red_band.assign_coords(acq_time=("y", acq_time + np.timedelta64(1, "s")))
+
+        with mock.patch("satpy.modifiers.atmosphere.get_angles", wraps=get_angles) as wrapped_get_angles, \
+                mock_rayleigh(rayleigh_dir=tmp_path):
+            res = ray_cor([input_band, red_band])
+
+        data_for_angles = wrapped_get_angles.call_args.args[0]
+        np.testing.assert_array_equal(data_for_angles.coords["acq_time"].values, acq_time)
+        np.testing.assert_array_equal(res.coords["acq_time"].values, acq_time)
+        assert res.compute().shape == (3, 5)
+
     @pytest.mark.parametrize("dtype", [np.float32, np.float64])
     @pytest.mark.parametrize("as_optionals", [False, True])
     def test_rayleigh_with_angles(self, tmp_path, as_optionals, dtype):
