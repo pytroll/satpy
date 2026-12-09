@@ -456,11 +456,12 @@ def _get_valid_lonlats(area: PRGeometry, chunks: int | str | tuple = "auto") -> 
 def _get_sun_angles(data_arr: xr.DataArray) -> tuple[xr.DataArray, xr.DataArray]:
     chunks = _geo_chunks_from_data_arr(data_arr)
     lons, lats = _get_valid_lonlats(data_arr.attrs["area"], chunks)
+    obs_time = _get_observation_time(data_arr, lons.chunks)
     suna = da.map_blocks(_get_sun_azimuth_ndarray, lons, lats,
-                         data_arr.attrs["start_time"],
+                         obs_time,
                          dtype=lons.dtype, meta=np.array((), dtype=lons.dtype),
                          chunks=lons.chunks)
-    cos_sza = _get_cos_sza(data_arr.attrs["start_time"], lons, lats)
+    cos_sza = _get_cos_sza(obs_time, lons, lats)
     sunz = np.rad2deg(np.arccos(cos_sza))
     suna = _geo_dask_to_data_array(suna)
     sunz = _geo_dask_to_data_array(sunz)
@@ -481,7 +482,8 @@ def _cos_zen_ndarray(lons, lats, utc_time):
         return pyob_cos_zen(utc_time, lons, lats)
 
 
-def _get_sun_azimuth_ndarray(lons: np.ndarray, lats: np.ndarray, start_time: dt.datetime) -> np.ndarray:
+def _get_sun_azimuth_ndarray(lons: np.ndarray, lats: np.ndarray,
+                             start_time: dt.datetime | np.ndarray) -> np.ndarray:
     with ignore_invalid_float_warnings():
         suna = get_alt_az(start_time, lons, lats)[1]
         suna = np.rad2deg(suna)
