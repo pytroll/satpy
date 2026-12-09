@@ -1183,3 +1183,275 @@ def test_s4_get_coefficients_passes_raw_arrays_through():
     coeffs = handler._get_coefficients("det1", "assigned_spectral_map")
 
     assert isinstance(coeffs, np.ndarray)
+
+# --- codecov patch round 2 (auto) ---
+
+
+class _S5HandlerStubFH:
+    """Stub exposing coefficient and spectral-channel data for get_dataset."""
+
+    def __init__(self, records, file_type="sentinel5_uvns"):
+        """Store discovered records and the product file type."""
+        self._records = records
+        self.filetype_info = {"file_type": file_type}
+
+    def __getitem__(self, key):
+        """Return spectral channel indices or dask-backed coefficients."""
+        import xarray as xr
+
+        if key.endswith("/spectral_channel"):
+            return xr.DataArray(np.arange(5))
+
+        return xr.DataArray(np.full((2, 3, 4), 1000.0)).chunk({})
+
+
+class _S4HandlerStubFH:
+    """Stub exposing spectral maps and detector column limits."""
+
+    def __init__(self, records, file_type="sentinel4_uvns"):
+        """Store discovered records and the product file type."""
+        self._records = records
+        self.filetype_info = {"file_type": file_type}
+
+    def __getitem__(self, key):
+        """Return column limits as scalars or dask-backed spectral maps."""
+        import xarray as xr
+
+        if key.endswith("column_min_spectral"):
+            return 0
+
+        if key.endswith("column_max_spectral"):
+            return 3
+
+        return xr.DataArray(np.full((2, 3, 4), 1000.0)).chunk({})
+
+
+def test_warn_for_synthetic_dimensions(caplog):
+    """Synthetic backend dimensions are reported with a warning."""
+    with caplog.at_level(logging.WARNING):
+        UVNSFileHandler._warn_for_synthetic_dimensions(
+            "group/ozone",
+            ("phony_dim_0", "y"),
+        )
+
+    assert "synthetic dimensions" in caplog.text
+
+
+def test_get_dataset_delegates_derived_type_to_wavelength_handler():
+    """Derived dataset requests bypass normal variable loading."""
+
+    class _RecordingHandler:
+        def get_dataset(self, ds_info):
+            """Return a sentinel instead of loading a variable."""
+            return ("derived", ds_info["name"])
+
+    fh = object.__new__(UVNSFileHandler)
+    fh._wavelength_handler = _RecordingHandler()
+
+    result = fh.get_dataset(
+        {"name": "band1__wavelength"},
+        {"name": "band1__wavelength", "derived_type": "best"},
+    )
+
+    assert result == ("derived", "band1__wavelength")
+
+
+def test_available_datasets_skips_handled_paths():
+    """Configured paths are not re-advertised by the discovery loop."""
+    fh = object.__new__(UVNSFileHandler)
+
+    radiance = make_record("radiance")
+    quality = make_record("quality")
+
+    registry = DatasetNameRegistry([radiance.path, quality.path])
+
+    fh._records = {radiance.path: radiance, quality.path: quality}
+    fh._dataset_infos = {
+        record.dataset_name: {
+            "name": record.dataset_name,
+            "file_key": record.path,
+        }
+        for record in (radiance, quality)
+    }
+    fh._derived_dataset_infos = {}
+    fh._name_registry = registry
+    fh.file_type_matches = (lambda file_type: file_type == "uvns")
+
+    configured = [
+        (
+            True,
+            {
+                "name": "configured_radiance",
+                "file_key": "/radiance",
+                "file_type": "uvns",
+            },
+        )
+    ]
+
+    result = list(fh.available_datasets(configured))
+
+    names = [info["name"] for _, info in result]
+
+    assert names == ["configured_radiance", "quality"]
+
+
+def test_s5_discover_ignores_non_coefficient_records():
+    """Variables that are not wavelength coefficients are skipped."""
+    spectral_channel = make_record("band1/spectral_channel")
+    nominal = make_record(
+        "band1/instrument_data/nominal_wavelength_coefficients",
+    )
+    calibrated = make_record(
+        "band1/instrument_data/calibrated_wavelength_coefficients",
+    )
+    fh = _DiscoveryStubFH(
+        {
+            spectral_channel.path: spectral_channel,
+            nominal.path: nominal,
+            calibrated.path: calibrated,
+        }
+    )
+    handler = Sentinel5WavelengthHandler(fh)
+
+    derived = handler.discover()
+
+    assert set(derived) == {
+        "band1__wavelength",
+        "band1__nominal_wavelength",
+        "band1__calibrated_wavelength",
+    }
+
+
+def test_s4_discover_ignores_non_spectral_map_records():
+    """Detector metadata variables are skipped during discovery."""
+    column_limits = make_record("det1/column_min_spectral")
+    assigned = make_record("det1/assigned_spectral_map")
+    calibrated = make_record("det1/calibrated_spectral_map")
+    fh = _DiscoveryStubFH(
+        {
+            column_limits.path: column_limits,
+            assigned.path: assigned,
+            calibrated.path: calibrated,
+        },
+        file_type="sentinel4_uvns",
+    )
+    handler = Sentinel4WavelengthHandler(fh)
+
+    derived = handler.discover()
+
+    assert set(derived) == {
+        "det1__assigned_wavelength",
+        "det1__calibrated_wavelength",
+        "det1__wavelength",
+    }
+
+
+def test_s5_get_dataset_best_prefers_calibrated():
+    """The best wavelength dataset prefers calibrated coefficients."""
+    fh = _S5HandlerStubFH({})
+    handler = Sentinel5WavelengthHandler(fh)
+
+    result = handler.get_dataset(
+        {
+            "name": "band1__wavelength",
+            "band_path": "band1",
+            "derived_type": "best",
+        }
+    )
+
+    assert result.name == "band1__wavelength"
+    assert result.dims == ("spectral_channel", "y", "x")
+    assert result.attrs["wavelength_source"] == "calibrated"
+    assert (
+        result.attrs["derived_from"]
+        == "calibrated_wavelength_coefficients"
+    )
+
+
+def test_s5_get_dataset_nominal_wavelength():
+    """The nominal wavelength dataset is built from nominal coefficients."""
+    fh = _S5HandlerStubFH({})
+    handler = Sentinel5WavelengthHandler(fh)
+
+    result = handler.get_dataset(
+        {
+            "name": "band1__nominal_wavelength",
+            "band_path": "band1",
+            "derived_type": "nominal",
+        }
+    )
+
+    assert result.name == "band1__nominal_wavelength"
+    assert result.attrs["wavelength_source"] == "nominal"
+    assert (
+        result.attrs["derived_from"]
+        == "nominal_wavelength_coefficients"
+    )
+
+
+def test_s4_get_dataset_assigned_wavelength():
+    """The assigned wavelength dataset is built from spectral maps."""
+    assigned = make_record("det1/assigned_spectral_map")
+    fh = _S4HandlerStubFH({assigned.path: assigned})
+    handler = Sentinel4WavelengthHandler(fh)
+
+    result = handler.get_dataset(
+        {
+            "name": "det1__assigned_wavelength",
+            "detector_path": "det1",
+            "derived_type": "assigned",
+        }
+    )
+
+    assert result.name == "det1__assigned_wavelength"
+    assert result.dims == ("spectral_channel", "y", "x")
+    assert result.attrs["derived_from"] == "assigned_spectral_map"
+
+
+def test_read_via_netcdf4_skips_unreadable_attributes(monkeypatch, caplog):
+    """Unreadable variable attributes are skipped during fallback reads."""
+
+    class _FakeVar:
+        dimensions = ("y",)
+
+        def __getitem__(self, _key):
+            """Return fixed data for the variable."""
+            return np.zeros(2, dtype="f4")
+
+        def ncattrs(self):
+            """List one readable and one corrupt attribute."""
+            return ["units", "broken"]
+
+        def getncattr(self, name):
+            """Raise for the corrupt attribute, return a value otherwise."""
+            if name == "broken":
+                raise OSError("simulated corrupt attribute")
+            return "1"
+
+    class _FakeGroup:
+        variables = {"quality": _FakeVar()}
+
+    class _FakeDataset:
+        def __init__(self, _filename):
+            """Ignore the filename; the group content is fixed."""
+
+        def __getitem__(self, _key):
+            """Return the fake group."""
+            return _FakeGroup()
+
+        def close(self):
+            """Close the fake dataset."""
+
+    monkeypatch.setattr(
+        "satpy.readers.uvns.netCDF4.Dataset",
+        _FakeDataset,
+    )
+
+    fh = object.__new__(UVNSFileHandler)
+    fh.filename = "unused.nc"
+
+    with caplog.at_level(logging.WARNING):
+        data = fh._read_via_netcdf4("instrument_data/quality")
+
+    assert data.attrs == {"units": "1"}
+    assert "Skipping unreadable attribute" in caplog.text
