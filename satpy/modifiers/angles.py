@@ -428,7 +428,8 @@ def _get_observation_time(data_arr: xr.DataArray, chunks: tuple) -> dt.datetime 
     if "acq_time" not in data_arr.coords:
         return data_arr.attrs["start_time"]
     acq_time = data_arr.coords["acq_time"]
-    pixel_times = da.asarray(acq_time.data)
+    pixel_times = da.map_blocks(_fill_missing_times, da.asarray(acq_time.data), data_arr.attrs["start_time"],
+                                dtype=acq_time.dtype, meta=np.array((), dtype=acq_time.dtype))
     if acq_time.dims == ("y",):
         pixel_times = pixel_times[:, np.newaxis]
     # rechunk before broadcasting so that no chunk has to be split afterwards
@@ -436,6 +437,10 @@ def _get_observation_time(data_arr: xr.DataArray, chunks: tuple) -> dt.datetime 
                                             for dim_chunks, dim_size in zip(chunks, pixel_times.shape)))
     shape = tuple(sum(dim_chunks) for dim_chunks in chunks)
     return da.broadcast_to(pixel_times, shape, chunks=chunks)
+
+
+def _fill_missing_times(times: np.ndarray, fill_time: dt.datetime) -> np.ndarray:
+    return np.where(np.isnat(times), np.datetime64(fill_time).astype(times.dtype), times)
 
 
 @cache_to_zarr_if("cache_lonlats", sanitize_args_func=_sanitize_args_with_chunks)

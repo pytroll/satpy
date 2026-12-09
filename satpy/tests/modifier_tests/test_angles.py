@@ -473,8 +473,8 @@ class TestSunAnglesFromObservationTime:
         from satpy.modifiers.angles import get_cos_sza
 
         acq_time = acq_time_func()
-        acq_time[3:5] = np.datetime64("NaT")
-        acq_time[-1] = np.datetime64("NaT")
+        acq_time[3:5] = np.datetime64("NaT", "ns")
+        acq_time[-1] = np.datetime64("NaT", "ns")
         data = _get_terminator_test_data()
         data = data.assign_coords(acq_time=(data.dims[:acq_time.ndim], acq_time))
         lons, lats = _get_terminator_lonlats()
