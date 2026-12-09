@@ -2,21 +2,40 @@
 MTG IRS reader: data model and design
 ====================================
 
+.. _irs_l1_user_guide: https://user.eumetsat.int/resources/user-guides/mtg-irs-level-1-data-guide
+.. _irs_l0_l1_format_spec: https://user.eumetsat.int/s3/ope-eup-strapi-media/MTG_IRS_Level_0_and_1_Format_Specification_IRSL_1_FS_aaca9b60ca.pdf
+.. _irs_l1_atbd: https://user.eumetsat.int/s3/eup-strapi-media/MTG_IRS_Level_1_Algorithm_Theoretical_Basis_Document_v2_7b42d5efaa.pdf
+.. _irs_l2_processing_spec: https://user.eumetsat.int/s3/ope-eup-strapi-media/MTG_IRS_Level_2_Processing_Specification_fbadac6c40.pdf
+
 This note records design decisions and open questions for the MTG Infrared
 Sounder (IRS) readers. It is intended to be read alongside the EUMETSAT
-``MTG IRS level 1 data guide``, the Level 0/1 Format Specification, the Level 1
-Algorithm Theoretical Basis Document, the Level 2 Processing Specification,
-and the Level 2 release note supplied with the sample data. Product versions
-and configurations evolve; the files themselves remain the authority for the
-variables they contain.
+`MTG IRS Level 1 data guide <irs_l1_user_guide_>`_, the
+`Level 0/1 Format Specification <irs_l0_l1_format_spec_>`_, the
+`Level 1 Algorithm Theoretical Basis Document <irs_l1_atbd_>`_, the
+`Level 2 Processing Specification <irs_l2_processing_spec_>`_, and the Level 2
+release note supplied with the sample data (a MAG document that is not
+publicly available). Product versions and configurations evolve; the files
+themselves remain the authority for the variables they contain.
+
+Terminology: ISO 80000-3:2019 uses **repetency** for the quantity commonly
+called wavenumber. The `Level 1 data guide <irs_l1_user_guide_>`_ uses
+“repetency (wavenumber)” where it helps connect the ISO term to community
+usage; literal IRS product variable and dimension names such as ``wavenumber``
+remain unchanged for compatibility.
 
 Current reader scope
 --------------------
 
-The initial readers dynamically expose spatial variables found in IRS L1B PC
-NetCDF and L2 SVP NetCDF files. L1B PC scores are returned as stored, while L2
+The ``irs_l1b_pc_nc`` reader supports the EUMETSAT
+`IRS Level 1B PC product <https://user.eumetsat.int/catalogue/EO:EUM:DAT:0737>`_
+only. It does not support the separate
+`IRS Level 1B SSS product <https://user.eumetsat.int/catalogue/EO:EUM:DAT:0741>`_;
+that product requires a distinct reader and name (for example
+``irs_l1b_sss_nc``) if added later. The initial readers dynamically expose
+spatial variables found in IRS L1B PC NetCDF and L2 SVP NetCDF files. L1B PC
+scores are returned as stored, while L2
 variables retain their non-spatial dimensions (for example pressure level,
-cloud layer, or emissivity wavenumber). The root L2 pressure vector is attached
+cloud layer, or emissivity repetency (wavenumber)). The root L2 pressure vector is attached
 to profile arrays as a coordinate. Spatial arrays are lazy and use ``y`` and
 ``x`` for their spatial dimensions.
 
@@ -40,15 +59,14 @@ PC scores, radiances, and brightness temperatures
 -------------------------------------------------
 
 **PC scores are not radiances.** They are compressed, scaled coefficients for
-the instrument's spectral measurements. They are useful directly for machine
-learning and retrieval applications, but cannot be plotted or interpreted as
-spectral radiances without the matching basis and reconstruction operation.
+the instrument's spectral measurements. They must be reconstructed with the
+matching basis before being represented as spectral radiances.
 For the global scores, the support file provides a mean spectrum and a
 reconstruction operator; the local scores and per-dwell local reconstruction
 operator can optionally refine the result. In outline, reconstruction is
 ``mean_spectrum + R_global @ global_scores + R_local @ local_scores``. The
-guide notes that including local PCs may retain more instrument noise, so
-their use should be an explicit choice. The basis version must match the
+`Level 1 data guide <irs_l1_user_guide_>`_ notes that including local PCs may
+retain more instrument noise, so their use should be an explicit choice. The basis version must match the
 ``principal_components_version`` in the product.
 
 Recommended Satpy representation:
@@ -56,7 +74,7 @@ Recommended Satpy representation:
 * Name stored products explicitly, such as ``lwir_global_pc_scores`` and
   ``mwir_local_pc_scores``. Keep the PC axis named ``global_pc`` or
   ``local_pc``; it is not a spectral channel axis and should not be called
-  ``bands`` or assigned wavenumbers.
+  ``bands`` or assigned repetency coordinates.
 * Preserve the packed-value decoding (scale and offset) performed by the
   NetCDF reader, and retain quality/overflow flags. Identify these datasets as
   PC scores, not radiances.
@@ -65,58 +83,60 @@ Recommended Satpy representation:
   Equivalent brightness temperature derived from a reconstructed spectrum is
   not the same product as a measured imager band.
 
-One possible Satpy ``calibration`` DataID scheme is ``pc_score``, ``radiance``,
-and ``brightness_temperature``. ``pc_score`` is technically a data
-representation rather than a radiometric calibration, but using the key can
-make the available forms explicit to ``DataQuery`` and composite
-prerequisites. Keep global and local score products distinct by name (they are
-different arrays, not alternate calibrations of one array). If future L1B
-full spectral-sample (SSS) files are supported, their effective radiances
-should be distinct from PC scores. Reconstructed radiance and derived
-brightness temperature should likewise be explicit, documented products.
-Only advertise calibration values in YAML that the reader can actually
-produce.
+Do not use ``calibration: pc_score`` to identify the stored PC vectors as an
+alternate calibration of radiance: the score array and reconstructed spectrum
+have different dimensions and are different representations. Keep global and
+local score arrays as distinctly named source datasets. For a derived channel
+with the same spatial and channel dimensions, Satpy's ``calibration`` DataID
+key may distinguish supported ``radiance`` and
+``brightness_temperature`` representations. Only advertise those values when
+the reader/compositor can produce them with defined units and a validated
+conversion.
 
 Where should reconstruction live?
 ---------------------------------
 
-Reconstruction is optional, needs an external basis file, combines global and
-optionally local score arrays, and creates a new spectral product. It should
-not happen implicitly in ``get_dataset``. A small, separately tested
-reconstruction function should own the numerical operation and basis-version
-checks. If exposed through Satpy, a configured derived product/compositor or
-an explicit reader option is a better fit than pretending the score array is
-already radiance. A conventional single-input modifier is a poor fit when the
-operation needs two score arrays plus external basis data; modifiers are more
-appropriate for a correction of one already meaningful dataset.
+Reconstruction is optional, needs an external basis file, combines the global
+score vector with the optional local-score correction, and creates derived
+radiances. It should not happen implicitly in ``get_dataset``. Keep a small,
+separately tested numerical function for the reconstruction/projection and
+basis-version checks, and expose requested products through a configured
+custom compositor. A user should be able to request a supported derived
+channel with ``Scene.load`` just like any other Satpy dataset; its compositor
+dependencies load the relevant PC-score source arrays and the compositor
+returns the geolocated channel. This keeps raw PC access simple while making
+derived data discoverable through Satpy's normal dependency system. A
+conventional single-input modifier is a poor fit when the operation combines
+several score arrays and external basis data; modifiers remain appropriate
+for corrections to one already meaningful dataset.
 
 The support file is not itself a geolocated image dataset. Its coefficients
-and spectral grid can be attached as coordinates or metadata to a derived
-spectrum where appropriate. Do not create synthetic imagery or pretend
-metadata are observation datasets merely to make them discoverable. Conversely,
-an algorithmically derived radiance spectrum is a legitimate derived dataset
-if its dependencies, units, calibration, support-file version, and
-computational cost are made explicit. Auxiliary data handling should follow
-Satpy's auxiliary-data cache conventions rather than bundling a potentially
-versioned basis into the reader.
+and spectral grid are compositor inputs, not user-facing image datasets. A
+derived IRS channel is a legitimate Satpy dataset if its dependencies, units,
+response definition, calibration, support-file version, and computational
+cost are explicit. Auxiliary data handling should follow Satpy's
+auxiliary-data cache conventions rather than bundling a potentially versioned
+basis into the reader.
 
 PC support-file integration
 ---------------------------
 
-The supplied ``RSP_OPE_BASEEV_MTS1+IRS_20260420121402_V3.h5`` support file is
-about 20 MB and contains, for each of LWIR and MWIR, a 150 x Nwavenumber
-``reconstruction_operator`` and an Nwavenumber ``mean_spectrum``. The
-associated ``eigenvectors`` and ``noise_normalisation`` are useful for other
-operations, but reconstruction from the published operator does not need to
-load the 877 x 877 / 1076 x 1076 normalization arrays. The example PC product
-reports its basis identity in
+EUMETSAT provides the
+`PC basis ZIP file <https://user.eumetsat.int/s3/ope-eup-strapi-media/RSP_OPE_BASEEV_MTS_1_IRS_20260420121402_V3_f3679c5dc8.zip>`_,
+which contains ``RSP_OPE_BASEEV_MTS1+IRS_20260420121402_V3.h5`` (about 20 MB).
+It contains, for each of LWIR and MWIR, a 150 x N-sample
+``reconstruction_operator`` and an N-sample ``mean_spectrum`` on the repetency
+(wavenumber) grid. The associated ``eigenvectors`` and ``noise_normalisation``
+are useful for other operations, but reconstruction from the published
+operator does not need to load the 877 x 877 / 1076 x 1076 normalization
+arrays. The example PC product reports its basis identity in
 ``/state/processor/principal_components_version``. Its per-band
 ``global_pc_file`` is another processor-file reference; it should not be
 assumed to be a directly usable URL or a complete basis-version mapping.
 
 Recommended user experience: retrieve the exact basis **on demand** only when
-a derived radiance/brightness-temperature product is requested, and cache it
-using Satpy's existing ``DataDownloadMixin`` / ``satpy.aux_download`` and
+a derived radiance/brightness-temperature compositor is requested, and cache
+it using Satpy's existing ``DataDownloadMixin`` / ``satpy.aux_download`` and
 configured ``data_dir``. Ordinary PC-score loading must not trigger a network
 request. Respect Satpy's ``download_aux`` setting: with downloads disabled,
 use an explicitly configured/local basis or raise an actionable error that
@@ -128,77 +148,109 @@ The lookup must be version-specific: use the product's
 verified checksum. Never silently use the newest basis or a merely
 same-shaped file; that can produce plausible but scientifically incorrect
 radiances. Preserve a user override/local-file option for restricted access,
-new commissioning versions, mirrors, and operational deployments. If the
-EUMETSAT download is not available at a stable unauthenticated URL, leave
-download optional and require the user to supply the file rather than
-embedding credentials or adding an undocumented network path.
+new commissioning versions, mirrors, and operational deployments. The current
+version-specific EUMETSAT URL is stable; the IRS team expects a new basis and
+URL in spring 2027 for newer data.
+
+**TODO:** implement a source-controlled registry mapping each supported
+``principal_components_version`` to its EUMETSAT URI, cache filename, and
+verified checksum. Add the spring 2027 version as a separate entry when
+released. Unknown versions must fail clearly or use an explicit user override,
+never fall back silently to another version.
 
 Basis loading should remain lazy with respect to image data. The small
-operator and mean spectrum may be loaded/cached as numpy arrays, while PC
-scores stay dask-backed; apply the matrix operation by spatial chunks and do
-not load or compute a whole dwell's reconstructed spectral cube just to
-retrieve one selected channel. Test operator orientation against the EUMETSAT
-MATLAB example and a known reconstruction. Test cache/version selection,
-missing-basis errors, offline mode, checksum mismatch, and that PC-only loads
-perform no download.
+operator and mean spectrum may be loaded/cached as NumPy arrays, while PC
+scores stay dask-backed. Do not call ``.compute()`` or ``.persist()`` on the
+full score or reconstructed-spectrum arrays in the compositor. Test operator
+orientation and matrix dimensions with small NumPy fixtures whose expected
+results can be calculated directly. For end-to-end scientific validation,
+prefer comparing a reconstructed PC product with a matching L1B SSS product
+from the EUMETSAT Data Store over the same dwell, band, spectral grid, and
+processing/basis version. Compare only valid samples and account for whether
+the local-PC correction is included and for expected PC truncation error.
+The reconstruction is not necessarily bit-identical to the SSS radiances. The
+comparison can be an optional integration/reference test if the data are too
+large or restricted for CI. Also test cache/version selection, missing-basis
+errors, offline mode, checksum mismatch, and that PC-only loads perform no
+download.
 
-IRS channels for composites
----------------------------
+Avoid recomputing shared PC inputs
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Satpy composite prerequisites resolve datasets through their ``DataID`` and
-YAML metadata; a composite cannot conveniently ask the reader to index an
-arbitrary wavenumber from an otherwise opaque PC-score vector. A reusable set
-of spectral channels therefore needs an explicit reader/compositor interface,
-not just a full-spectrum DataArray with a ``wavenumber`` coordinate.
+The on-disk global and local PC scores are already calculated by the L1
+processor; Satpy should read them once as lazy source DataArrays, not reconstruct
+or cache duplicate PC-score arrays per output channel. Multiple channel
+compositors loaded into one ``Scene`` should depend on the same source dataset
+IDs and reuse their Dask arrays. Dask can then share common upstream read and
+calculation tasks when those outputs are computed together (for example,
+through one ``save_datasets`` call). It does not guarantee a persistent
+in-memory result across separate computations; implicit persistence of a full
+reconstructed spectrum would be risky because a 160 x 160 x 1953 float32 cube
+is about 200 MB per dwell, before temporaries.
 
-For an airmass-style composite, derived IRS channels should be brightness
-temperatures: the conventional recipe uses brightness-temperature differences
-and brightness temperatures from water-vapour and infrared channels. Satpy
-dataset identifiers should make the actual quantity queryable, for example
-``calibration: brightness_temperature`` versus ``calibration: radiance``.
+Cache the much smaller, versioned PC basis and any derived projections as
+ordinary auxiliary/compositor state, keyed by basis version and band. If a
+composite needs selected native repetency samples or weighted components,
+linearity allows it to calculate those internally:
+``q @ mean_spectrum + (q @ R_global) @ global_scores`` plus the corresponding
+local-PC term. These are composite calculations, not separate reader datasets.
+If several RGB components are produced together, their compositor should
+reuse the cached basis/projection coefficients and the same lazy PC-score
+arrays. Provide an explicit opt-in persistence path only if benchmarks show
+it helps repeated, separate computations and the user accepts the memory
+cost; do not silently persist the full cube.
 
-Recommended progression for spectral recipes such as airmass:
+Reconstructed spectra and composites
+------------------------------------
 
-1. Keep the stored PC-score DataArrays separately loadable and nameable.
-2. Implement and validate lazy reconstruction of the spectral radiance using
-   the matching global basis and the optional local-PC term. Preserve the
-   wavenumber axis and radiance units.
-3. Define a small, explicit channel extraction / bandpass operation that
-   turns the reconstructed spectrum into named channel DataArrays. Specify
-   whether each channel is a sample at a wavenumber or an integral over a
-   response function; for comparison to imager products, a response-function
-   integral is generally more meaningful than an arbitrary single spectral
-   sample. Record channel bounds or response identity in metadata.
-4. Expose the resulting channels through dataset IDs that Satpy composite
-   prerequisites can query (for example a channel name/wavelength with a
-   radiance or brightness-temperature calibration). Then define an IRS
-   composite YAML with explicit channel dependencies and normal Satpy
-   enhancement configuration.
+Users should be able to request reconstructed spectral radiance and
+brightness-temperature datasets through ``Scene.load``. These are full
+spectral datasets on the native repetency grid, not one reader dataset per
+synthetic channel. Keep the stored PC scores as separately named source
+datasets; they are not radiance or alternate calibrations of an array with a
+different shape. Radiance and brightness temperature may be represented as
+calibration variants of the same reconstructed spectral dataset if their
+dimensions and repetency coordinates match.
 
-This keeps arbitrary spectral selection out of the basic NetCDF handler and
-avoids registering thousands of DataIDs for individual spectral samples. A
-channel extractor could be a dedicated compositor with parameters for the
-requested response, or a deliberately small set of derived reader datasets
-for the standard channels used by supported composites. Choose after
-confirming how PC reconstruction is versioned. **Decision:** synthetic IRS
-channels for composites should integrate over explicit response functions;
-they should not silently fall back to a nearest spectral sample. The supplied
-``IRS_SRF.nc`` contains the IRS instrument line shape on a 1 m-1 offset grid
-for LWIR and MWIR. It is normalized to unit area and has negative sidelobes;
-it characterizes the instrument's light-apodized spectral samples, not the
-separate broad channel response curves for an imager-style airmass RGB. Since
-the L1B spectra have already undergone light apodization, do not apply the IRS
-line shape a second time during channel extraction. The target response
-curves (or documented experiment-specific response definitions) still need to
-be identified for channel integration.
-Brightness-temperature conversion should be applied to spectrally appropriate
-radiance, with assumptions and units documented.
+Reconstruction itself is a multi-input transformation (global scores, optional
+local scores, local operator, and the version-matched global basis), so a
+configured custom compositor is a suitable Satpy entry point. It can produce
+the full spectral cube once as a Dask-backed output. Downstream composite
+implementations can select the required native repetency samples from that
+spectrum for as many RGB components as needed; no intermediate per-channel
+datasets are required. Emulating an imager such as FCI by convolving the IRS
+spectrum with FCI channel SRFs is a separate feature and is out of scope for
+this reader work.
+
+One implementation detail needs resolving: the global basis is an external
+auxiliary file, but ``local_pcr_operator`` is a non-spatial matrix stored in
+each L1B PC file. The current reader exposes spatial variables, not this
+operator. Do not attach this matrix as a large/unhashable score-array
+attribute or give it fake geolocation. Either provide an explicit internal
+reader/compositor support-data path for it, or expose it as a named
+non-spatial dependency that the custom compositor can request. Prototype that
+dependency flow with ``Scene.load`` before committing to the compositor
+architecture. Global-only reconstruction could be a useful first derived
+product if local-PC support needs more work, but it must be labelled as such;
+the local-PC contribution is optional in the
+`product guide <irs_l1_user_guide_>`_ and may improve fidelity at the cost of
+retaining additional noise.
+
+The EUMETSAT-provided
+`IRS spectral response function <https://user.eumetsat.int/s3/ope-eup-strapi-media/IRS_SRF_72c45758dd.zip>`_
+is not needed to read PC scores or reconstruct the L1B radiance spectrum: the
+published radiances are already light-apodized, so this instrument line shape
+must not be applied a second time. It is relevant only if/when Satpy implements
+a response-aware brightness-temperature conversion from the reconstructed
+radiances; that conversion's assumptions and units will need validation. It
+does not provide FCI channel responses and is not needed for general Satpy
+composites that select native IRS spectral samples.
 
 Calibration levels and own reader datasets
 ------------------------------------------
 
-The sample L1B files are **PC products**, not uncompressed SSS radiance
-products. The first implementation should therefore expose only actual
+The reader handles the **PC product** (EO:EUM:DAT:0737), not the uncompressed
+SSS radiance product (EO:EUM:DAT:0741). The first implementation should expose only actual
 variables in each file (including useful quality and geometry variables) and
 keep stored PC scores distinct from derived radiances. The L2 SVP product is
 also exposed as the variables it contains; it is not an L1 calibration level.
@@ -208,16 +260,23 @@ and identifiable:
 
 * Normalize dimension names and attach coordinates that exist in the file
   (for example latitude/longitude and the L2 pressure vector).
-* Provide an optional derived spectrum only when the matching PC basis is
-  available and validated.
-* Do not fabricate brightness temperature, spectral channels, or spatial grids
-  when the input does not support them.
+* Provide reconstructed spectral radiance and brightness-temperature datasets
+  through a configured compositor only when the matching PC basis is available
+  and validated.
+* Do not fabricate brightness temperature or spatial grids when the input
+  does not support them.
 
-For variable-length/static axes that are needed to interpret a dataset,
-prefer xarray coordinates (or clear metadata) over loading them as if they
-were ordinary two-dimensional Satpy image datasets. Preserve quality flag
-values and meanings as metadata; do not silently convert categorical flags to
-floating-point geophysical fields.
+The supplied files do not use NetCDF variable-length array dimensions. They
+contain fixed-length auxiliary dimensions whose lengths can depend on product
+or spectral band: for example, L1 ``global_pc``, ``local_pc``, and
+``wavenumber`` (877 LWIR or 1076 MWIR samples), and L2 ``plev`` (101 levels),
+``Nlay``, and ``wn_Emiss``. Attach real one-dimensional coordinate variables
+to the relevant DataArrays where available (for example L2 ``plev`` and the
+spectral grids); dimensions such as ``global_pc`` without a coordinate
+variable can remain indexed dimensions. Do not expose coefficient vectors or
+operators as if they were ordinary two-dimensional geolocated images. Preserve
+quality flag values and meanings as metadata; do not silently convert
+categorical flags to floating-point geophysical fields.
 
 Dwells, overlap, and time
 ------------------------
@@ -235,10 +294,11 @@ combine dwells.
 
 Do not conflate several different meanings of overlap:
 
-* Adjacent dwells are expected to overlap at their borders. The L1 ATBD
+* Adjacent dwells are expected to overlap at their borders. The
+  `L1 Algorithm Theoretical Basis Document <irs_l1_atbd_>`_
   describes a coverage table listing up to two already-covered adjacent
   dwells and the corresponding overlapping corners; it checks for a nearby
-  sample center (half-pixel threshold, still marked TBC in that ATBD) and a
+  sample center (half-pixel threshold, still marked TBC in that document) and a
   minimum overlap of four pixels from the border. This makes overlap a
   deliberate coverage property, not necessarily duplicate sampling. IRS also
   has wavelength-dependent spatial response, and detector sampling varies
@@ -254,16 +314,21 @@ Do not conflate several different meanings of overlap:
   mosaic separate L2 files. The L2 product's own latitude/longitude and time
   metadata should determine its output geometry.
 
-The safe default is to preserve a dwell as an independent observation and
-never silently average, drop, or prioritize overlapping samples. For
-multi-dwell workflows, support a collection of scenes/frames (for example via
-``MultiScene``) or an explicit mosaic operation, rather than making a single
-reader file handler choose a winner. If a user requests a mosaic, expose an
-explicit policy: keep all observations, nearest footprint/center, quality
-flag filtering, best-quality selection, time priority, or a documented
-weighted aggregation. Retain provenance and the selected/combined dwell
-information where feasible. Invalid geolocation and Sun-avoidance dummy
-chunks must be treated as missing, not as valid zero-valued data.
+Multiple BODY files can be loaded into one ``Scene``. Satpy's YAML reader
+concatenates matching two-dimensional datasets along ``y``; loading the
+longitude and latitude dependencies the same way produces one combined
+``SwathDefinition``. ``MultiScene`` is therefore not needed just to represent
+multiple dwells. A separate, explicit aggregation/mosaic operation can consume
+that combined swath, or retain dwell boundaries internally if needed. Never
+silently average, drop, or prioritize overlapping samples. If a user requests
+a mosaic, expose an explicit policy: keep all observations, nearest
+footprint/center, quality-flag filtering, best-quality selection, time
+priority, or a documented weighted aggregation. Preserve provenance and
+selected/combined dwell information. The standard multi-file reader currently
+sets ``start_time``/``end_time`` to the overall time envelope; per-dwell time
+and type are scalar in the source files and need an explicit per-dwell
+representation if an aggregation policy uses them. Invalid geolocation and
+Sun-avoidance dummy chunks must be treated as missing, not as valid zeros.
 
 SwathDefinition or AreaDefinition?
 ----------------------------------
@@ -272,8 +337,9 @@ Use a ``SwathDefinition`` for native L1B dwell data: the product supplies
 two-dimensional per-sample latitude and longitude, and the locations vary
 with the orbit. The reader should not infer a regular projection merely
 because the array has a rectangular shape. The single supplied coordinate
-pair is for LWIR; the guide reports a small residual MWIR/LWIR alignment
-difference (up to about 1.2 km at nadir), so it is an approximation for MWIR
+pair is for LWIR; the `Level 1 data guide <irs_l1_user_guide_>`_ reports a
+small residual MWIR/LWIR alignment difference (up to about 1.2 km at nadir),
+so it is an approximation for MWIR
 and should be documented rather than silently described as exact band
 geolocation.
 
@@ -297,8 +363,10 @@ process these images.
 Should there be an IRS-specific resampler?
 ------------------------------------------
 
-For one dwell at a time, Satpy's existing resamplers should be used once its
-native SwathDefinition is available. However, an **optional IRS-specific
+For one supported 160 x 160 dwell, the reader already builds a native
+``SwathDefinition`` from the file's longitude and latitude. Satpy's existing
+resamplers can remap this swath to a user-selected target ``AreaDefinition``.
+However, an **optional IRS-specific
 multi-dwell mosaic/resampling component is likely needed** for overlap-aware
 assembly. Generic resamplers operate on a source geometry and do not
 understand IRS dwell adjacency/overlap tables, dwell types, sensing times, or
@@ -326,16 +394,19 @@ computation. A footprint-aware aggregation should be preferred where the
 scientific use requires accounting for IRS' wavelength-dependent point-spread
 function rather than treating centers as exact point observations.
 
-Further development questions
------------------------------
+Open design questions
+---------------------
 
-* Confirm how Satpy's multi-file reader represents multiple files with the
-  same dataset name and distinct sensing times, and design the IRS mosaic API
-  to retain each contributing dwell and its provenance.
-* Add a reader integration test with representative BODY files, including a
-  dummy Sun-avoidance file; verify detector-resolution variables remain
-  unavailable until their geolocation support is implemented.
-* Add tests for the actual auxiliary PC basis version and reconstruction
-  results before advertising derived radiances or brightness temperatures.
-* Keep calibration conventions, platform naming, L2 variable metadata, and
-  file-pattern coverage aligned with the current EUMETSAT product baseline.
+* When several BODY files are loaded in one ``Scene``, how should the reader
+  preserve each dwell's identity, time, type, and provenance alongside the
+  concatenated swath coordinates?
+* Which overlap policies should an optional IRS multi-dwell aggregation expose
+  (quality filtering, time priority, footprint-aware weighting), and should
+  its default preserve all observations rather than choose or average them?
+* How should the compositor obtain the per-file, non-spatial
+  ``local_pcr_operator`` without presenting it as a geolocated dataset?
+* Is global-only PC reconstruction sufficient for an initial radiance/
+  brightness-temperature product, or must the local-PC correction be supported
+  from the outset?
+* What level of integration test data can be shared to validate PC
+  reconstruction against matching L1B SSS radiances?

@@ -92,6 +92,8 @@ class IRSNetCDFFileHandler(NetCDF4FileHandler):
             attr_path = f"{path}/attr/{attr}"
             if attr_path in self.file_content:
                 attrs[attr] = self.file_content[attr_path]
+        if name in {"latitude", "longitude"}:
+            attrs.setdefault("standard_name", name)
         info = {"name": name, "sensor": "irs", "file_type": self.filetype_info["file_type"],
                 "location": path, "source_dims": dims, **attrs}
         # The first reader version supports only the 160 x 160 sample grid,

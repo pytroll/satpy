@@ -7,7 +7,7 @@
 import netCDF4
 import numpy as np
 
-from satpy.readers.irs_l1b import IRSL1BFileHandler
+from satpy.readers.irs_l1b_pc_nc import IRSL1BFileHandler
 from satpy.readers.irs_l2 import IRSL2FileHandler
 
 
@@ -34,6 +34,8 @@ def test_irs_pc_score_dataset_is_exposed_with_spatial_dimensions(tmp_path):
     filetype = {"file_type": "irs_l1b_pc"}
     handler = IRSL1BFileHandler(str(filename), info, filetype)
     available = dict((item[1]["name"], item[1]) for item in handler.available_datasets())
+    assert available["latitude"]["standard_name"] == "latitude"
+    assert available["longitude"]["standard_name"] == "longitude"
 
     dataset_info = available["lwir_compressed_global_pc_scores"]
     dataset = handler.get_dataset({"name": "lwir_compressed_global_pc_scores"}, dataset_info)
