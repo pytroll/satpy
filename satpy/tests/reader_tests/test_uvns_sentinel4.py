@@ -23,38 +23,11 @@ import xarray as xr
 
 from satpy.readers.uvns import (
     Sentinel4WavelengthHandler,
-    VariableRecord,
 )
-
-
-class FakeFileHandler:
-    """Minimal file-handler stub used by Sentinel-4 wavelength tests."""
-
-    def __init__(self, records, datasets):
-        """Store test records and datasets."""
-        self._records = records
-        self._datasets = datasets
-
-        self.filetype_info = {
-            "file_type": "uvns_l1",
-        }
-
-    def __getitem__(self, key):
-        """Return a dataset by key."""
-        return self._datasets[key]
-
-
-def make_record(path):
-    """Create a minimal VariableRecord for wavelength discovery tests."""
-    return VariableRecord(
-        path=path,
-        name=path.rsplit("/", 1)[-1],
-        dataset_name="",
-        dimensions=(),
-        shape=(),
-        dtype="float32",
-        attrs={},
-    )
+from satpy.tests.reader_tests._uvns_test_utils import (
+    FakeFileHandler,
+    make_record,
+)
 
 
 def test_discover_assigned_products():
@@ -390,124 +363,6 @@ def test_best_wavelength_falls_back_to_assigned(
         "dataset_name":
             "test_wavelength",
     }
-
-
-def test_get_dataset_best_dispatch(
-    monkeypatch,
-):
-    """Verify best-wavelength requests are dispatched correctly."""
-    handler = Sentinel4WavelengthHandler(
-        FakeFileHandler({}, {})
-    )
-
-    expected = object()
-
-    called = {}
-
-    def fake_best(
-        detector_path,
-        dataset_name,
-    ):
-        called["detector_path"] = detector_path
-        called["dataset_name"] = dataset_name
-        return expected
-
-    monkeypatch.setattr(
-        handler,
-        "_get_best_wavelength",
-        fake_best,
-    )
-
-    result = handler.get_dataset(
-        {
-            "name": "test",
-            "derived_type": "best",
-            "detector_path": "detector",
-        }
-    )
-
-    assert result is expected
-
-    assert called == {
-        "detector_path": "detector",
-        "dataset_name": "test",
-    }
-
-
-def test_get_dataset_assigned_dispatch(
-    monkeypatch,
-):
-    """Verify assigned-wavelength requests are dispatched correctly."""
-    handler = Sentinel4WavelengthHandler(
-        FakeFileHandler({}, {})
-    )
-
-    expected = object()
-
-    def fake_create_dataset(**kwargs):
-        return expected
-
-    monkeypatch.setattr(
-        handler,
-        "_create_dataset",
-        fake_create_dataset,
-    )
-
-    result = handler.get_dataset(
-        {
-            "name": "assigned",
-            "derived_type": "assigned",
-            "detector_path": "detector",
-        }
-    )
-
-    assert result is expected
-
-
-def test_get_dataset_calibrated_dispatch(
-    monkeypatch,
-):
-    """Verify calibrated-wavelength requests are dispatched correctly."""
-    handler = Sentinel4WavelengthHandler(
-        FakeFileHandler({}, {})
-    )
-
-    expected = object()
-
-    def fake_create_dataset(**kwargs):
-        return expected
-
-    monkeypatch.setattr(
-        handler,
-        "_create_dataset",
-        fake_create_dataset,
-    )
-
-    result = handler.get_dataset(
-        {
-            "name": "calibrated",
-            "derived_type": "calibrated",
-            "detector_path": "detector",
-        }
-    )
-
-    assert result is expected
-
-
-def test_get_dataset_unknown_type():
-    """Verify unsupported derived dataset types raise KeyError."""
-    handler = Sentinel4WavelengthHandler(
-        FakeFileHandler({}, {})
-    )
-
-    with pytest.raises(KeyError):
-        handler.get_dataset(
-            {
-                "name": "bad",
-                "derived_type": "unknown",
-                "detector_path": "detector",
-            }
-        )
 
 
 def test_discover_ignores_empty_assigned_spectral_map():

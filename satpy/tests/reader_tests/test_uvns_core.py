@@ -24,9 +24,9 @@ from satpy.readers.uvns import (
     Sentinel4WavelengthHandler,
     Sentinel5WavelengthHandler,
     UVNSFileHandler,
-    VariableRecord,
     WavelengthHandler,
 )
+from satpy.tests.reader_tests._uvns_test_utils import make_record
 
 # -----------------------------------------------------------------------------
 # DatasetNameRegistry
@@ -146,25 +146,6 @@ def test_normalise_nested_structures():
 # -----------------------------------------------------------------------------
 # CoordinateResolver
 # -----------------------------------------------------------------------------
-
-def make_record(
-    path,
-    *,
-    dimensions=("y", "x"),
-    shape=(10, 20),
-    attrs=None,
-):
-    """Create a minimal VariableRecord for coordinate-resolution tests."""
-    return VariableRecord(
-        path=path,
-        name=path.rsplit("/", 1)[-1],
-        dataset_name=path.replace("/", "__"),
-        dimensions=dimensions,
-        shape=shape,
-        dtype="float32",
-        attrs=attrs or {},
-    )
-
 
 def test_geographic_role_standard_name_latitude():
     """Verify latitude standard names are recognized."""
@@ -1346,68 +1327,6 @@ def test_s4_discover_ignores_non_spectral_map_records():
     }
 
 
-def test_s5_get_dataset_best_prefers_calibrated():
-    """The best wavelength dataset prefers calibrated coefficients."""
-    fh = _S5HandlerStubFH({})
-    handler = Sentinel5WavelengthHandler(fh)
-
-    result = handler.get_dataset(
-        {
-            "name": "band1__wavelength",
-            "band_path": "band1",
-            "derived_type": "best",
-        }
-    )
-
-    assert result.name == "band1__wavelength"
-    assert result.dims == ("spectral_channel", "y", "x")
-    assert result.attrs["wavelength_source"] == "calibrated"
-    assert (
-        result.attrs["derived_from"]
-        == "calibrated_wavelength_coefficients"
-    )
-
-
-def test_s5_get_dataset_nominal_wavelength():
-    """The nominal wavelength dataset is built from nominal coefficients."""
-    fh = _S5HandlerStubFH({})
-    handler = Sentinel5WavelengthHandler(fh)
-
-    result = handler.get_dataset(
-        {
-            "name": "band1__nominal_wavelength",
-            "band_path": "band1",
-            "derived_type": "nominal",
-        }
-    )
-
-    assert result.name == "band1__nominal_wavelength"
-    assert result.attrs["wavelength_source"] == "nominal"
-    assert (
-        result.attrs["derived_from"]
-        == "nominal_wavelength_coefficients"
-    )
-
-
-def test_s4_get_dataset_assigned_wavelength():
-    """The assigned wavelength dataset is built from spectral maps."""
-    assigned = make_record("det1/assigned_spectral_map")
-    fh = _S4HandlerStubFH({assigned.path: assigned})
-    handler = Sentinel4WavelengthHandler(fh)
-
-    result = handler.get_dataset(
-        {
-            "name": "det1__assigned_wavelength",
-            "detector_path": "det1",
-            "derived_type": "assigned",
-        }
-    )
-
-    assert result.name == "det1__assigned_wavelength"
-    assert result.dims == ("spectral_channel", "y", "x")
-    assert result.attrs["derived_from"] == "assigned_spectral_map"
-
-
 def test_read_via_netcdf4_skips_unreadable_attributes(monkeypatch, caplog):
     """Unreadable variable attributes are skipped during fallback reads."""
 
@@ -1455,3 +1374,82 @@ def test_read_via_netcdf4_skips_unreadable_attributes(monkeypatch, caplog):
 
     assert data.attrs == {"units": "1"}
     assert "Skipping unreadable attribute" in caplog.text
+
+# --- dispatch dedup (auto) ---
+
+
+@pytest.mark.parametrize(
+    ("handler_cls", "stub_cls", "path_key", "path_value",
+     "derived_type", "expected_derived", "expected_source"),
+    [
+        (Sentinel5WavelengthHandler, _S5HandlerStubFH, "band_path", "band1",
+         "best", "calibrated_wavelength_coefficients", "calibrated"),
+        (Sentinel5WavelengthHandler, _S5HandlerStubFH, "band_path", "band1",
+         "nominal", "nominal_wavelength_coefficients", "nominal"),
+        (Sentinel5WavelengthHandler, _S5HandlerStubFH, "band_path", "band1",
+         "calibrated", "calibrated_wavelength_coefficients", "calibrated"),
+        (Sentinel4WavelengthHandler, _S4HandlerStubFH, "detector_path", "det1",
+         "best", "calibrated_spectral_map", None),
+        (Sentinel4WavelengthHandler, _S4HandlerStubFH, "detector_path", "det1",
+         "assigned", "assigned_spectral_map", None),
+        (Sentinel4WavelengthHandler, _S4HandlerStubFH, "detector_path", "det1",
+         "calibrated", "calibrated_spectral_map", None),
+    ],
+)
+def test_get_dataset_dispatch(
+    handler_cls,
+    stub_cls,
+    path_key,
+    path_value,
+    derived_type,
+    expected_derived,
+    expected_source,
+):
+    """Derived dataset requests dispatch to the mission-specific loader.
+
+    This replaces the per-mission monkeypatch dispatch tests with real
+    end-to-end calls through each handler's ``get_dataset``.
+    """
+    records = {}
+
+    if handler_cls is Sentinel4WavelengthHandler:
+        calibrated_path = f"{path_value}/calibrated_spectral_map"
+        records[calibrated_path] = make_record(calibrated_path)
+
+    handler = handler_cls(stub_cls(records))
+
+    result = handler.get_dataset(
+        {
+            "name": f"{path_value}__wavelength",
+            "derived_type": derived_type,
+            path_key: path_value,
+        }
+    )
+
+    assert result.name == f"{path_value}__wavelength"
+    assert result.dims == ("spectral_channel", "y", "x")
+    assert result.attrs["derived_from"] == expected_derived
+
+    if expected_source is not None:
+        assert result.attrs["wavelength_source"] == expected_source
+
+
+@pytest.mark.parametrize(
+    ("handler_cls", "stub_cls", "path_key"),
+    [
+        (Sentinel5WavelengthHandler, _S5HandlerStubFH, "band_path"),
+        (Sentinel4WavelengthHandler, _S4HandlerStubFH, "detector_path"),
+    ],
+)
+def test_get_dataset_unknown_type(handler_cls, stub_cls, path_key):
+    """Unsupported derived dataset types raise KeyError."""
+    handler = handler_cls(stub_cls({}))
+
+    with pytest.raises(KeyError):
+        handler.get_dataset(
+            {
+                "name": "bad",
+                "derived_type": "unknown",
+                path_key: "path",
+            }
+        )
