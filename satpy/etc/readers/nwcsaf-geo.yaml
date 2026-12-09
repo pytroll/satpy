@@ -475,16 +475,6 @@ datasets:
     resolution: 3000
     file_type: nc_nwcsaf_ishai
 
-  ishai_shw:
-    name: ishai_shw
-    resolution: 3000
-    file_type: nc_nwcsaf_ishai
-
-  ishai_shw_pal:
-    name: ishai_shw_pal
-    resolution: 3000
-    file_type: nc_nwcsaf_ishai
-
   ishai_bl:
     name: ishai_bl
     resolution: 3000

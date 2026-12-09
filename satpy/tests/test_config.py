@@ -500,3 +500,40 @@ def _os_specific_multipaths():
         exp_paths = ["C:" + p for p in exp_paths]
     path_str = os.pathsep.join(exp_paths)
     return exp_paths, path_str
+
+
+def test_builtin_yaml_configs_have_no_duplicate_keys():
+    """Test that no builtin YAML config defines the same mapping key twice.
+
+    PyYAML silently keeps the last value of a repeated key, which hides copy/paste mistakes in the configs.
+    """
+    import yaml
+
+    from satpy._config import PACKAGE_CONFIG_PATH
+
+    duplicates = []
+
+    class DuplicateKeyLoader(getattr(yaml, "CSafeLoader", yaml.SafeLoader)):  # type: ignore[misc]
+        def _ignore_all_tags(self, tag_suffix, node):
+            return None
+
+        def _construct_mapping_checking_duplicates(self, node, deep=False):
+            seen = set()
+            for key_node, _ in node.value:
+                key = self.construct_object(key_node, deep=deep)
+                if key in seen:
+                    duplicates.append(f"{key_node.start_mark.name}:{key_node.start_mark.line + 1}: {key!r}")
+                seen.add(key)
+            return self.construct_mapping(node, deep=deep)
+
+    DuplicateKeyLoader.add_multi_constructor("", DuplicateKeyLoader._ignore_all_tags)
+    DuplicateKeyLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG,
+                                       DuplicateKeyLoader._construct_mapping_checking_duplicates)
+
+    yaml_files = sorted(Path(PACKAGE_CONFIG_PATH).rglob("*.yaml"))
+    assert yaml_files
+    for yaml_file in yaml_files:
+        with yaml_file.open() as fd:
+            yaml.load(fd, Loader=DuplicateKeyLoader)
+
+    assert not duplicates, "Duplicate keys found in builtin YAML configs:\n" + "\n".join(duplicates)
