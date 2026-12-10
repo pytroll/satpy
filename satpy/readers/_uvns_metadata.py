@@ -431,7 +431,7 @@ class CoordinateResolver:
                 if size == 1:
                     continue
 
-                logger.warning(
+                logger.debug(
                     "Coordinate dimension %r (size %d) is not present in "
                     "dimensions %r for dataset %r",
                     dim,
@@ -444,6 +444,135 @@ class CoordinateResolver:
             return True
 
         return True
+
+    def _satellite_coordinate_pair(
+        self,
+        record: VariableRecord,
+        coordinate_paths: tuple[str, ...],
+    ) -> tuple[VariableRecord, VariableRecord] | None:
+        """Fall back to the satellite position pair sharing the grid.
+
+        Products such as S5P L1B RA_BD6 attach a blanket ``coordinates``
+        attribute pointing at the full geodetic grid
+        ``(time, scanline, ground_pixel)`` to every OBSERVATIONS
+        variable, including scanline-level datasets like
+        ``measurement_quality`` whose own dimensions are only
+        ``(time, scanline)``.  ``satellite_longitude`` and
+        ``satellite_latitude`` provide the matching geolocation: they
+        are found only beneath the declared pair's directory (for
+        example ``PRODUCT/`` also holds
+        ``PRODUCT/SUPPORT_DATA/GEOLOCATIONS/satellite_*``), so the
+        search stays bounded by the ``coordinates`` attribute - no
+        whole-file coordinate hunt is performed.  Products without such
+        a pair (e.g. the Sentinel-4 CHK files) simply fall through to
+        the silent rejection in :meth:`resolve`.
+        """
+        for directory in self._declared_coordinate_directories(
+            self._declared_references(record, coordinate_paths),
+        ):
+            pair = self._satellite_pair_under(
+                directory, record, coordinate_paths,
+            )
+            if pair is not None:
+                return pair
+
+        return None
+
+    @staticmethod
+    def _declared_references(
+        record: VariableRecord,
+        coordinate_paths: tuple[str, ...],
+    ) -> tuple[str, ...]:
+        """Return raw ``coordinates`` references, else the parsed ones.
+
+        The raw attribute keeps the file's original path spelling,
+        which matches the record keys; the parsed form may be
+        canonicalised differently (leading slash, case).
+        """
+        raw = record.attrs.get("coordinates")
+        if isinstance(raw, str) and raw.split():
+            return tuple(raw.split())
+        if isinstance(raw, (tuple, list)) and raw:
+            return tuple(str(value) for value in raw)
+        return coordinate_paths
+
+    @staticmethod
+    def _declared_coordinate_directories(
+        references: tuple[str, ...],
+    ) -> list[str]:
+        """Return the distinct directories of the declared references."""
+        directories: list[str] = []
+        for reference in references:
+            directory, _, _ = reference.rpartition("/")
+            if directory and directory not in directories:
+                directories.append(directory)
+        return directories
+
+    @staticmethod
+    def _satellite_candidates(
+        directory: str,
+        records: Mapping[str, VariableRecord],
+    ) -> dict[str, dict[str, VariableRecord]]:
+        """Group satellite position records beneath ``directory``.
+
+        Matching is tolerant of the canonical path form applied by
+        :meth:`DatasetNameRegistry.normalise_path`: leading slashes and
+        case may differ from the record keys.
+        """
+        target = directory.strip("/").lower()
+        candidates: dict[str, dict[str, VariableRecord]] = {}
+        if not target:
+            return candidates
+        for path, candidate in records.items():
+            if not path.strip("/").lower().startswith(target + "/"):
+                continue
+            basename = path.rsplit("/", 1)[-1]
+            if basename in ("satellite_longitude", "satellite_latitude"):
+                parent = path.rsplit("/", 1)[0]
+                candidates.setdefault(parent, {})[basename] = candidate
+        return candidates
+
+    def _satellite_pair_under(
+        self,
+        directory: str,
+        record: VariableRecord,
+        coordinate_paths: tuple[str, ...],
+    ) -> tuple[VariableRecord, VariableRecord] | None:
+        """Return a compatible satellite pair beneath ``directory``."""
+        candidates = self._satellite_candidates(directory, self._records)
+        for parent in sorted(candidates):
+            pair = candidates[parent]
+            if len(pair) != 2 or not self._usable_satellite_pair(
+                pair, record,
+            ):
+                continue
+            logger.debug(
+                "Using satellite position coordinates %r and %r for "
+                "%r instead of the declared pair %r",
+                pair["satellite_longitude"].path,
+                pair["satellite_latitude"].path,
+                record.path,
+                coordinate_paths,
+            )
+            return pair["satellite_longitude"], pair["satellite_latitude"]
+
+        return None
+
+    def _usable_satellite_pair(
+        self,
+        pair: dict[str, VariableRecord],
+        record: VariableRecord,
+    ) -> bool:
+        """Validate geographic roles and dimension compatibility."""
+        longitude_record = pair["satellite_longitude"]
+        latitude_record = pair["satellite_latitude"]
+        if self.geographic_role(longitude_record.attrs) is None:
+            return False
+        if self.geographic_role(latitude_record.attrs) is None:
+            return False
+        return self._coordinates_are_compatible(
+            record, longitude_record, latitude_record,
+        )
 
     def resolve(self, record: VariableRecord) -> tuple[str, ...]:
         """Return Satpy dataset names for explicit geographic coordinates.
@@ -475,7 +604,18 @@ class CoordinateResolver:
             longitude_record,
             latitude_record,
         ):
-            return ()
+            fallback_pair = self._satellite_coordinate_pair(
+                record, coordinate_paths,
+            )
+            if fallback_pair is None:
+                logger.debug(
+                    "No attachable coordinate pair for %r: declared "
+                    "%r do not share its dimensions",
+                    record.path,
+                    coordinate_paths,
+                )
+                return ()
+            longitude_record, latitude_record = fallback_pair
 
         self._referenced_coordinate_paths.update(
             (
