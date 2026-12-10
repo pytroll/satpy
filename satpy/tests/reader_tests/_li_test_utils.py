@@ -713,8 +713,7 @@ expected_product_dtype = {
         "longitude": np.float32,
         "x": np.float64,
         "y": np.float64,
-        # The scale_factor of flash_accumulation is a double in the product files:
-        "flash_accumulation": np.float64,
+        "flash_accumulation": np.float32,
     },
     "2-AFA": {
         "l1b_geolocation_warning": np.int8,

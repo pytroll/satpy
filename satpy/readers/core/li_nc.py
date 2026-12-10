@@ -166,6 +166,18 @@ Each of those description entries may contain the following elements:
       that entry is not used in the current version of the YAML config files
       for the LI readers.
 
+    - ``astype``: if this extra info is found in a dataset_info on dataset
+      loading, then the data array is cast to the given data type after all
+      the other transforms have been applied. This is used for instance to
+      keep rescaled data in single precision when the scaling attributes of
+      the source variable are stored as doubles:
+
+      ..  code-block:: yaml
+
+          variable_transforms:
+            flash_accumulation:
+              astype: float32
+
 """
 
 import logging
@@ -247,7 +259,7 @@ class LINCFileHandler(NetCDF4FsspecFileHandler):
         # Ordered list of transform operations supported in this file handler:
         # those transforms are applied if requested in the 'apply_transforms' method below
         self.transform_names = ["use_rescaling", "seconds_to_timedelta", "milliseconds_to_timedelta",
-                                "seconds_to_datetime", "broadcast_to", "accumulate_index_offset"]
+                                "seconds_to_datetime", "broadcast_to", "accumulate_index_offset", "astype"]
 
         # store internal variables
         self.internal_variables = {}
@@ -588,6 +600,10 @@ class LINCFileHandler(NetCDF4FsspecFileHandler):
         data_array.attrs.update(attribs)
 
         return data_array
+
+    def apply_astype(self, data_array, ds_info):
+        """Apply the astype transform on a given array."""
+        return data_array.astype(ds_info["astype"])
 
     def apply_broadcast_to(self, data_array, ds_info):
         """Apply the broadcast_to transform on a given array."""
