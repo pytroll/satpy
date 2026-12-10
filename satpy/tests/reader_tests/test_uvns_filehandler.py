@@ -578,7 +578,7 @@ def test_build_dataset_info_drops_unresolvable_ancillary_reference(caplog):
     """References missing from the file are dropped with one warning."""
     fh, record = _ancillary_fh("/group/not_in_file")
 
-    with caplog.at_level(logging.WARNING):
+    with caplog.at_level(logging.DEBUG):
         ds_info = fh._build_dataset_info(record)
 
     assert "ancillary_variables" not in ds_info
@@ -663,3 +663,10 @@ def test_filename_time_never_ends_before_it_starts():
 
     assert fh.start_time == datetime(2026, 8, 25, 23, 56, 58)
     assert fh.end_time == datetime(2026, 8, 25, 23, 57, 52)
+
+
+def test_build_dataset_info_resolves_ancillary_across_directories():
+    """A reference to a variable stored in another group still resolves."""
+    fh, record = _ancillary_fh("/other_group/quality")
+    ds_info = fh._build_dataset_info(record)
+    assert ds_info["ancillary_variables"] == ["group__quality"]

@@ -118,24 +118,35 @@ class UVNSFileHandler(NetCDF4FileHandler):
     """Dynamically discover and load UVNS-family file variables."""
 
     def read_variable(self, *args, **kwargs):
-        """Read a variable with the duplicate-dimension notice muted."""
+        """Read a variable with the reader's advisory notices muted."""
         with warnings.catch_warnings():
-            warnings.filterwarnings(
-                "ignore",
-                message="Duplicate dimension names present",
-                category=UserWarning,
-            )
+            self._mute_advisory_notices()
             return super().read_variable(*args, **kwargs)
 
     def _get_dataset(self, *args, **kwargs):
-        """Open the dataset with the duplicate-dimension notice muted."""
+        """Open the dataset with the reader's advisory notices muted."""
         with warnings.catch_warnings():
-            warnings.filterwarnings(
-                "ignore",
-                message="Duplicate dimension names present",
-                category=UserWarning,
-            )
+            self._mute_advisory_notices()
             return super()._get_dataset(*args, **kwargs)
+
+    def _mute_advisory_notices(self):
+        """Register the reader-scoped advisory filters.
+
+        The duplicate-dimension notice and xarray's chunk-alignment hint
+        (the reader's fixed chunk size can split the product's stored
+        chunks) are both informational: the data loads correctly either
+        way. Only these exact messages are muted, so every other warning
+        from the shared backend still propagates.
+        """
+        warnings.filterwarnings(
+            "ignore",
+            message="Duplicate dimension names present",
+            category=UserWarning,
+        )
+        warnings.filterwarnings(
+            "ignore",
+            message="The specified chunks separate the stored chunks",
+        )
 
     def __init__(
         self,
@@ -546,8 +557,24 @@ class UVNSFileHandler(NetCDF4FileHandler):
                 reference,
                 record.path,
             )
+            if ancillary_record is None and status == "missing":
+                # Path resolution is scoped to the referring variable's
+                # directory; a reference by name can point at a variable
+                # stored in another group. Fall back to a unique match on
+                # the variable's basename so valid ancillary links are
+                # not dropped.
+                ancillary_record = self._ancillary_record_by_basename(
+                    reference,
+                )
+
             if ancillary_record is None:
-                logger.warning(
+                # References to variables the file does not carry are a
+                # known product quirk: the datasets load fine without
+                # them, so this is only interesting when debugging a
+                # file. Any other status - for example an ambiguous
+                # reference this reader cannot resolve - stays a warning.
+                log = logger.debug if status == "missing" else logger.warning
+                log(
                     "Dataset %r references unresolvable ancillary variable "
                     "%r (%s)",
                     record.path,
@@ -559,6 +586,20 @@ class UVNSFileHandler(NetCDF4FileHandler):
 
         if names:
             ds_info["ancillary_variables"] = names
+
+    def _ancillary_record_by_basename(self, reference):
+        """Return the record whose variable name matches ``reference``.
+
+        Returns ``None`` unless exactly one record matches, so an
+        ambiguous name never resolves to an arbitrary variable.
+        """
+        name = str(reference).rsplit("/", 1)[-1]
+        matches = [
+            rec
+            for rec in self._records.values()
+            if rec.path.rsplit("/", 1)[-1] == name
+        ]
+        return matches[0] if len(matches) == 1 else None
 
     def _get_item(self, key, always_cache):
         """Read an item, applying UVNS-specific fallbacks.
@@ -681,18 +722,15 @@ class UVNSFileHandler(NetCDF4FileHandler):
 
 
     def __getitem__(self, key):
-        """Read keys via the base handler, muting netCDF4 compound noise.
+        """Read keys via the base handler, muting the reader's advisory noise.
 
-        netCDF4 emits 'unsupported Compound type, skipping...' for structured
-        attributes it cannot decode; such values are recovered separately
-        via the h5py fallback.
+        Beyond the shared advisory filters, netCDF4 emits 'unsupported
+        Compound type, skipping...' for structured attributes it cannot
+        decode; such values are recovered separately via the h5py
+        fallback.
         """
         with warnings.catch_warnings():
-            warnings.filterwarnings(
-                "ignore",
-                message="Duplicate dimension names present",
-                category=UserWarning,
-            )
+            self._mute_advisory_notices()
             warnings.filterwarnings("ignore", message=".*unsupported Compound.*")
             data = super().__getitem__(key)
         return self._broadcast_geographic_axis(key, data)
@@ -874,6 +912,16 @@ class UVNSFileHandler(NetCDF4FileHandler):
             raise RuntimeError(f"{file_key} returned None")
 
         data = self._normalise_dimensions(data)
+
+        # The variable's own attributes still carry the raw NetCDF
+        # ``ancillary_variables`` paths. Publish the names translated
+        # against this file's records instead (empty when every
+        # reference is unresolvable), so yaml_reader's load-time
+        # resolution only ever sees Satpy dataset names.
+        if "ancillary_variables" in ds_info or "ancillary_variables" in data.attrs:
+            data.attrs["ancillary_variables"] = ds_info.get(
+                "ancillary_variables", []
+            )
 
         data = self._squeeze_leading_time_dimension(data)
 
