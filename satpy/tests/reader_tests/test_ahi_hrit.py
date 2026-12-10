@@ -490,6 +490,61 @@ def test_get_dataset(tmp_path):
     assert "acq_time" in res.coords
 
 
+def _create_truncated_ahi_hrit(hrit_path, num_rows, num_cols, num_valid_pixels):
+    """Create a file which ends in the middle of the pixel after the last valid one."""
+    create_fake_ahi_hrit(
+        hrit_path,
+        num_rows,
+        num_cols,
+        is_vis=False,
+        # Choose an area near the subsatellite point to avoid masking of space pixels
+        metadata_overrides={
+            "loff": num_rows / 2,
+            "coff": num_cols / 2,
+        },
+    )
+    num_missing_pixels = num_rows * num_cols - num_valid_pixels
+    with hrit_path.open(mode="r+b") as fp:
+        fp.truncate(hrit_path.stat().st_size - num_missing_pixels * 2 + 1)
+
+
+@pytest.mark.parametrize("path_type", [str, Path])
+def test_truncated_file_filled(tmp_path, caplog, path_type):
+    """Test that pixels missing from a truncated file are masked if requested."""
+    num_rows, num_cols = 20, 50
+    num_valid = 5 * num_cols + 10
+    hrit_path = tmp_path / "IMG_DK01IR4_202509261940"
+    _create_truncated_ahi_hrit(hrit_path, num_rows, num_cols, num_valid)
+    reader = HRITJMAFileHandler(
+        path_type(hrit_path),
+        {"start_time": dt.datetime.now(), "area": FULL_DISK},
+        {},
+        fill_truncated=True,
+    )
+
+    key = make_dataid(name="IR4", calibration="brightness_temperature")
+    res = reader.get_dataset(key, {"units": "K", "sensor": "ahi"})
+    res_np = res.data.compute()
+
+    assert res_np.shape == (num_rows, num_cols)
+    exp = np.interp(np.arange(num_valid), [0, 1023, 65535], [329.98, 130.02, 130.02])
+    np.testing.assert_allclose(res_np.ravel()[:num_valid], exp)
+    assert np.isnan(res_np.ravel()[num_valid:]).all()
+    assert "HRIT file is truncated" in caplog.text
+
+
+def test_truncated_file_fails_by_default(tmp_path):
+    """Test that a truncated file isn't filled unless requested."""
+    hrit_path = tmp_path / "IMG_DK01IR4_202509261940"
+    _create_truncated_ahi_hrit(hrit_path, 20, 50, 260)
+    reader = HRITJMAFileHandler(hrit_path, {"start_time": dt.datetime.now(), "area": FULL_DISK}, {})
+
+    key = make_dataid(name="IR4", calibration="brightness_temperature")
+    res = reader.get_dataset(key, {"units": "K", "sensor": "ahi"})
+    with pytest.raises(ValueError, match="HRIT file is truncated"):
+        res.compute()
+
+
 def test_sensor_mismatch(tmp_path, caplog):
     """Test that a file for a different sensor is detected."""
     hrit_path = tmp_path / "IMG_DK01VIS_202509261940_001"
