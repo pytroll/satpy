@@ -1128,16 +1128,59 @@ class TestFSFile:
             fsf.fs = "foo"
 
 
-def test_open_file_or_filename_uses_mode(tmp_path):
+@pytest.fixture
+def zipped_file(tmp_path):
+    """Create a zip archive with one file in it."""
+    import zipfile
+
+    filename = tmp_path / "hej.zip"
+    with zipfile.ZipFile(filename, mode="w") as archive:
+        archive.writestr("hej", b"hej")
+    return filename
+
+
+def test_open_file_or_filename_uses_mode(zipped_file):
     """Test that open_file_or_filename uses provided mode."""
+    import fsspec
+
+    from satpy.readers.core.remote import FSFile
+
+    fileobj = FSFile("hej", fs=fsspec.filesystem("zip", fo=os.fspath(zipped_file)))
+    res = open_file_or_filename(fileobj, mode="rb").read()
+    assert isinstance(res, bytes)
+
+
+def test_open_file_or_filename_returns_filename_for_local_file(tmp_path):
+    """Test that the filename is returned for a file on the local disk."""
     from satpy.readers.core.remote import FSFile
 
     filename = tmp_path / "hej"
-    with open(filename, mode="wb") as fd:
-        fd.write(b"hej")
-    fileobj = FSFile(os.fspath(filename))
-    res = open_file_or_filename(fileobj, mode="rb").read()
-    assert isinstance(res, bytes)
+    filename.write_bytes(b"hej")
+    res = open_file_or_filename(FSFile(os.fspath(filename)), mode="rb")
+    assert res == os.fspath(filename)
+
+
+def test_open_file_or_filename_returns_filename_for_cached_file(zipped_file, tmp_path):
+    """Test that the filename of the local copy is returned when a caching filesystem is used."""
+    import fsspec
+
+    from satpy.readers.core.remote import FSFile
+
+    zip_fs = fsspec.filesystem("zip", fo=os.fspath(zipped_file))
+    cached_fs = fsspec.filesystem("simplecache", fs=zip_fs, cache_storage=os.fspath(tmp_path / "cache"))
+    res = open_file_or_filename(FSFile("hej", fs=cached_fs), mode="rb")
+    assert Path(res).parent == tmp_path / "cache"
+    assert Path(res).read_bytes() == b"hej"
+
+
+def test_open_file_or_filename_keeps_text_files_open(tmp_path):
+    """Test that a file opened in text mode is returned as a file object."""
+    from satpy.readers.core.remote import FSFile
+
+    filename = tmp_path / "hej"
+    filename.write_text("hej")
+    with open_file_or_filename(FSFile(os.fspath(filename)), mode="r") as res:
+        assert res.read() == "hej"
 
 
 @pytest.fixture(scope="module")

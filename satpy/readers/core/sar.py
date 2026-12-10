@@ -11,7 +11,6 @@ and are converted to power before calibration.
 
 import datetime as dt
 import os
-import shutil
 from contextlib import suppress
 
 import dask.array as da
@@ -85,59 +84,24 @@ def full_width_chunks(shape):
 def open_geotiff(filename, chunks=None):
     """Open the first band of a GeoTIFF file as a (lazy) 2d data array with its georeferencing.
 
-    The file is read without lock, such that its blocks can be read and decompressed in parallel.
-
-    Files that are not on the local disk, eg members of an archive or remote files, are first read entirely to
-    memory, once, and all the reading threads share this copy. This costs the size of the file in memory, but
-    reading through a file object would make every thread hold its own copy of the file.
+    Local files are read without lock, such that the blocks of the file can be read and decompressed in parallel.
+    This is not possible with file objects, eg from an archive or a remote location, as these are shared between the
+    threads.
 
     Args:
         filename: the path or :class:`~satpy.readers.core.remote.FSFile` of the file to open.
         chunks: the (y, x) chunks to use. By default, chunks aligned with the blocks of the file are used.
     """
-    path, memory_file = _get_gdal_path(filename)
     if chunks is None:
-        with rasterio.open(path) as tiff_file:
-            chunks = block_aligned_chunks(tiff_file.shape, tiff_file.block_shapes[0])
-    y_chunks, x_chunks = chunks
-    image = rioxarray.open_rasterio(path, chunks={"band": 1, "y": y_chunks, "x": x_chunks},
-                                    lock=False).isel(band=0, drop=True)
-    if memory_file is not None:
-        # the copy of the file in memory has to live as long as the data can be computed
-        image = image.copy(data=image.data.map_blocks(_keep_alive, resource=_MemoryFileHolder(memory_file),
-                                                      dtype=image.dtype, meta=np.array((), dtype=image.dtype)))
-    return image
-
-
-def _get_gdal_path(filename):
-    """Get a path GDAL can open for a file, along with the copy of the file in memory if one had to be made."""
+        image = rioxarray.open_rasterio(open_file_or_filename(filename, mode="rb"))
+        block_shape = (image.encoding["preferred_chunks"]["y"], image.encoding["preferred_chunks"]["x"])
+        chunks = block_aligned_chunks(image.shape[1:], block_shape)
+        image.close()
     file_or_filename = open_file_or_filename(filename, mode="rb")
-    if isinstance(file_or_filename, (str, os.PathLike)):
-        return file_or_filename, None
-    memory_file = rasterio.MemoryFile()
-    try:
-        shutil.copyfileobj(file_or_filename, memory_file, length=16 * 1024 * 1024)
-    finally:
-        file_or_filename.close()
-    return memory_file.name, memory_file
-
-
-class _MemoryFileHolder:
-    """Holder to keep a file in memory referenced from a dask graph."""
-
-    def __init__(self, memory_file):
-        self._memory_file = memory_file
-
-    def __dask_tokenize__(self):
-        return self._memory_file.name
-
-    def __del__(self):
-        self._memory_file.close()
-
-
-def _keep_alive(block, resource):
-    """Return a block as is, the purpose being only to keep a reference to a resource in the dask graph."""
-    return block
+    lock = False if isinstance(file_or_filename, (str, os.PathLike)) else None
+    y_chunks, x_chunks = chunks
+    return rioxarray.open_rasterio(file_or_filename, chunks={"band": 1, "y": y_chunks, "x": x_chunks},
+                                   lock=lock).isel(band=0, drop=True)
 
 
 def get_calibration_and_quantity(dataid):

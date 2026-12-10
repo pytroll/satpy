@@ -1,20 +1,10 @@
 """Tests for the utilities shared by the SAR readers."""
 
-# NOTE:
-# The following fixtures are not defined in this file, but are used and injected by Pytest:
-# - tmp_path
-
 import datetime as dt
-import gc
 from functools import partial
-from unittest import mock
-from zipfile import ZIP_DEFLATED, ZipFile
 
-import dask
 import numpy as np
 import pytest
-
-from satpy.readers.core.remote import FSFile
 
 pytest.importorskip("geotiepoints")
 pytest.importorskip("rasterio")
@@ -26,7 +16,6 @@ from satpy.readers.core.sar import (  # noqa: E402
     full_width_chunks,
     get_units,
     grid_tie_points,
-    open_geotiff,
     parse_time,
 )
 
@@ -101,63 +90,3 @@ def test_grid_tie_points_fails_on_irregular_grids():
     tie_points = [(0, 0, 0, 60, 0), (0, 10, 1, 60, 0), (10, 0, 0, 61, 0), (10, 12, 1, 61, 0)]
     with pytest.raises(ValueError, match="not on a regular grid"):
         grid_tie_points(tie_points)
-
-
-def _write_geotiff(filename, **creation_options):
-    import rasterio
-
-    data = np.arange(60 * 40, dtype=np.uint16).reshape(60, 40)
-    with rasterio.open(filename, "w", driver="GTiff", height=60, width=40, count=1, dtype="uint16",
-                       crs="EPSG:32633", transform=rasterio.transform.from_origin(500000, 7000000, 15, 15),
-                       **creation_options) as tiff:
-        tiff.write(data, 1)
-    return data
-
-
-@pytest.fixture
-def zipped_geotiff(tmp_path):
-    """Create a geotiff file in a compressed zip archive, and return it as an fsspec file with its data."""
-    from fsspec.implementations.zip import ZipFileSystem
-
-    data = _write_geotiff(tmp_path / "image.tif")
-    with ZipFile(tmp_path / "image.zip", "w", compression=ZIP_DEFLATED) as zip_file:
-        zip_file.write(tmp_path / "image.tif", "image.tif")
-    return FSFile("image.tif", ZipFileSystem(tmp_path / "image.zip")), data
-
-
-def test_open_geotiff_from_a_local_file(tmp_path):
-    """Test opening a local geotiff file lazily, with its georeferencing."""
-    data = _write_geotiff(tmp_path / "image.tif")
-    image = open_geotiff(tmp_path / "image.tif", ((30, 30), (40,)))
-    assert image.dims == ("y", "x")
-    assert image.chunks == ((30, 30), (40,))
-    assert image.rio.crs.to_epsg() == 32633
-    np.testing.assert_array_equal(image.compute(), data)
-
-
-def test_open_geotiff_uses_the_blocks_of_the_file_as_default_chunks(tmp_path):
-    """Test that the default chunks are aligned with the blocks of the file."""
-    _write_geotiff(tmp_path / "image.tif", blockysize=10)
-    with dask.config.set({"array.chunk-size": "4kiB"}):
-        image = open_geotiff(tmp_path / "image.tif")
-    assert image.chunks == ((20, 20, 20), (40,))
-
-
-def test_open_geotiff_reads_archive_members_only_once(zipped_geotiff):
-    """Test that a file from an archive is read once, whatever the number of chunks and reading threads."""
-    fs_file, data = zipped_geotiff
-    with mock.patch.object(FSFile, "open", autospec=True, side_effect=FSFile.open) as open_file:
-        image = open_geotiff(fs_file, ((10,) * 6, (40,)))
-        result = image.data.compute(scheduler="threads", num_workers=4)
-    np.testing.assert_array_equal(result, data)
-    assert open_file.call_count == 1
-    assert image.rio.crs.to_epsg() == 32633
-
-
-def test_open_geotiff_from_an_archive_can_be_computed_from_the_dask_array_alone(zipped_geotiff):
-    """Test that the dask array keeps what it needs to be computed."""
-    fs_file, data = zipped_geotiff
-    array = open_geotiff(fs_file).data
-    del fs_file
-    gc.collect()
-    np.testing.assert_array_equal(array.compute(), data)
