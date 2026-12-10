@@ -1,7 +1,10 @@
 
-"""Unit tests on the LI L2 reader using the conventional mock constructed context."""
+"""Unit tests on the LI L2 reader using test files written to disk."""
 
-import datetime as dt
+# NOTE:
+# The following fixtures are not defined in this file, but are used and injected by Pytest:
+# - tmp_path_factory
+
 import os
 from unittest import mock
 
@@ -12,15 +15,25 @@ import xarray as xr
 from pyproj import Proj
 
 from satpy._config import config_search_paths
-from satpy.readers.core.li_nc import LINCFileHandler
+from satpy.readers.core.loading import load_readers
 from satpy.readers.core.yaml_reader import load_yaml_configs
 from satpy.readers.li_l2_nc import LI_GRID_SHAPE, LIL2NCFileHandler
 from satpy.tests.reader_tests._li_test_utils import (
-    FakeLIFileHandlerBase,
+    LE_EPOCH_TIME,
+    LE_MAX_TIME_OFFSET,
+    LE_SECTOR_EVENTS,
+    LEF_SECTOR_EVENTS,
+    NUM_FLASHES,
+    NUM_GROUPS,
+    NUM_PIXELS,
+    START_TIME,
     expected_product_dtype,
     extract_filetype_info,
     get_product_schema,
+    iter_schema_variables,
+    make_li_l2_filename,
     products_dict,
+    write_li_l2_file,
 )
 from satpy.tests.utils import make_dataid
 
@@ -38,200 +51,125 @@ def std_filetype_infos():
     return ftypes
 
 
-# Note: the helper class below has some missing abstract class implementation,
-# but that is not critical to us, so ignoring them for now.
-class TestLIL2():
+# Filename info given to the file handlers created directly in the tests:
+FILENAME_INFO = {
+    "start_time": "20101112131415",
+    "end_time": "20101112131416",
+    "mission_prefix": "MT",
+    "spacecraft_id": "1"
+}
+
+
+@pytest.fixture(scope="module")
+def li_l2_files(tmp_path_factory):
+    """Write one test file per LI L2 product type.
+
+    Returns:
+        Dictionary of (file path, written raw content) tuples, keyed by file type name.
+    """
+    data_dir = tmp_path_factory.mktemp("li_l2_nc")
+    files = {}
+    for ptype, pinfo in products_dict.items():
+        path = data_dir / make_li_l2_filename(ptype)
+        content = write_li_l2_file(path, ptype)
+        files[pinfo["ftype"]] = (os.fspath(path), content)
+    return files
+
+
+class TestLIL2:
     """Main test class for the LI L2 reader."""
 
-    @pytest.fixture(autouse=True, scope="class")
-    def fake_handler(self):
-        """Wrap NetCDF4 FileHandler with our own fake handler."""
-        patch_ctx = mock.patch.object(
-            LINCFileHandler,
-            "__bases__",
-            (FakeLIFileHandlerBase,))
+    @pytest.fixture(autouse=True)
+    def _store_test_files(self, li_l2_files, filetype_infos):
+        """Make the test files available to the test methods and close the created file handlers afterwards."""
+        self.li_l2_files = li_l2_files
+        self.filetype_infos = filetype_infos
+        self.handlers = []
+        yield
+        for handler in self.handlers:
+            handler.close()
 
-        with patch_ctx:
-            patch_ctx.is_local = True
-            yield patch_ctx
+    def filename_for(self, file_type):
+        """Get the test file name for the given file type."""
+        return self.li_l2_files[file_type][0]
 
-    def _test_dataset_single_variable(self, vname, desc, settings, handler):
-        """Check the validity of a given variable."""
-        dname = vname
+    def content_for(self, file_type):
+        """Get the raw content written to the test file of the given file type."""
+        return self.li_l2_files[file_type][1]
 
-        dims = settings.get("dimensions", {})
+    def make_handler(self, file_type, **kwargs):
+        """Create a file handler for the test file of the given file type."""
+        handler = LIL2NCFileHandler(self.filename_for(file_type), FILENAME_INFO,
+                                    extract_filetype_info(self.filetype_infos, file_type), **kwargs)
+        self.handlers.append(handler)
+        return handler
 
-        var_path = settings.get("variable_path", "")
-
-        # Compute shape from dimensions:
-        if desc["shape"] == ():
-            # scalar case, dim should have been added in the code by validate_array_dimensions
-            shape = (1,)
-        else:
-            shape = tuple([dims[dim_name] for dim_name in desc["shape"]])
-
-        dataset_info = {
-            "name": dname,
-            "variable_name": vname,
-            "use_rescaling": False,
-        }
-        var_params = [dataset_info, desc, dname, handler, shape, var_path]
-        self._test_dataset_variable(var_params)
-
-    def _test_dataset_variables(self, settings, ds_desc, handler):
-        """Check the loading of the non in sector variables."""
-        assert "variables" in ds_desc
-        all_vars = ds_desc["variables"]
-        variables = settings.get("variables")
-        for vname, desc in variables.items():
-            # variable should be in list of dataset:
-            assert vname in all_vars
-            self._test_dataset_single_variable(vname, desc, settings, handler)
-
-    def _test_dataset_single_sector_variable(self, names, desc, settings, handler):
-        """Check the validity of a given sector variable."""
-        sname, vname = names[0], names[1]
-
-        dname = f"{vname}_{sname}_sector"
-
-        dims = settings.get("dimensions", {})
-
-        var_path = settings.get("variable_path", "")
-
-        shape = tuple([dims[dim_name] for dim_name in desc["shape"]])
-
-        dataset_info = {
-            "name": dname,
-            "variable_name": vname,
-            "sector_name": sname,
-            "use_rescaling": False,
-        }
-        var_params = [dataset_info, desc, vname, handler, shape, var_path]
-        self._test_dataset_variable(var_params, sname=sname)
-
-    def _test_dataset_variable(self, var_params, sname=""):
+    def _test_dataset_variable(self, handler, content, full_name, vname, sname=""):
         """Test the validity of a given (sector) variable."""
-        dataset_info, desc, dname, handler, shape, var_path = var_params
+        dname = vname if sname == "" else f"{vname}_{sname}_sector"
+        dataset_info = {
+            "name": dname,
+            "variable_name": vname,
+            "use_rescaling": False,
+        }
+        if sname != "":
+            dataset_info["sector_name"] = sname
+
+        expected = content[full_name]
+        # scalar case, dim should have been added in the code by validate_array_dimensions:
+        shape = (1,) if expected.shape == () else expected.shape
+
         product_type = handler.ds_desc["product_type"]
-        res = self.get_variable_dataset(dataset_info, dname, handler)
-        resd = self.get_variable_dataset(None,dataset_info["name"], handler)
-        assert resd.dtype == expected_product_dtype[product_type][dname]
+        res = handler.get_dataset(make_dataid(name=vname), dataset_info)
+        resd = handler.get_dataset(make_dataid(name=dname), None)
+        assert resd.dtype == expected_product_dtype[product_type][vname]
         assert res.shape == shape
         assert res.dims[0] == "y"
-        assert isinstance(res.data,da.Array)
-        # Should retrieve content with fullname key:
-        full_name = self.create_fullname_key(desc, var_path, dname, sname=sname)
-        # Note: 'content' is not recognized as a valid member of the class below
-        # since it is silently injected in from our patching fake base netcdf4 file handler class.
-        # But for now, we don't need to actually extend the class itself as this is only
-        # needed for testing.
-        assert np.all(res.values == handler.content[full_name])  # pylint: disable=no-member
+        assert isinstance(res.data, da.Array)
+        assert np.all(res.values == expected)
 
-    def get_variable_dataset(self, dataset_info, dname, handler):
-        """Get the dataset of a given (sector) variable."""
-        dataset_id = make_dataid(name=dname)
-        res = handler.get_dataset(dataset_id, dataset_info)
-        return res
-
-    def create_fullname_key(self, desc, var_path, vname, sname=""):
-        """Create full name key for sector/non-sector content retrieval."""
-        vpath = desc.get("path", var_path)
-        if vpath != "" and vpath[-1] != "/":
-            vpath += "/"
-        if sname != "":
-            sname += "/"
-        full_name = f"{vpath}{sname}{vname}"
-        return full_name
-
-    def _test_dataset_sector_variables(self, settings, ds_desc, handler):
-        """Check the loading of the in sector variables."""
-        sector_vars = settings.get("sector_variables")
-        sectors = settings.get("sectors", ["north", "east", "south", "west"])
-
-        assert "sector_variables" in ds_desc
-        all_vars = ds_desc["sector_variables"]
-
-        for sname in sectors:
-            for vname, desc in sector_vars.items():
-                # variable should be in list of dataset:
-                assert vname in all_vars
-                self._test_dataset_single_sector_variable([sname, vname], desc, settings, handler)
-
-    def test_dataset_loading(self, filetype_infos):
+    def test_dataset_loading(self):
         """Test loading of all datasets from all products."""
         # Iterate on all the available product types:
         for ptype, pinfo in products_dict.items():
             ftype = pinfo["ftype"]
-            filename_info = {
-                "start_time": "0000",
-                "end_time": "1000",
-                "mission_prefix": "MT",
-                "spacecraft_id": "1"
-            }
-            handler = LIL2NCFileHandler("filename", filename_info, extract_filetype_info(filetype_infos, ftype),
-                                       with_area_definition=False)
+            handler = self.make_handler(ftype, with_area_definition=False)
             ds_desc = handler.ds_desc
+            content = self.content_for(ftype)
 
-            # retrieve the schema that what used to generate the content for that product:
-            settings = get_product_schema(ptype)
+            # Check all the variables registered by the reader against the written content:
+            for full_name, vname, sname, desc in iter_schema_variables(get_product_schema(ptype)):
+                if not desc.get("registered", True):
+                    continue
+                listed_vars = ds_desc["variables"] if sname == "" else ds_desc["sector_variables"]
+                assert vname in listed_vars
+                self._test_dataset_variable(handler, content, full_name, vname, sname=sname)
 
-            # Now we check all the variables are available:
-            if "variables" in settings:
-                self._test_dataset_variables(settings, ds_desc, handler)
-
-                # check the sector variables:
-            if "sector_variables" in settings:
-                self._test_dataset_sector_variables(settings, ds_desc, handler)
-
-    def test_unregistered_dataset_loading(self, filetype_infos):
+    def test_unregistered_dataset_loading(self):
         """Test loading of an unregistered dataset."""
-        filename_info = {
-            "start_time": "0000",
-            "end_time": "1000",
-            "mission_prefix": "MT",
-            "spacecraft_id": "1"
-        }
-        # Iterate on all the available product types:
-
-        handler = LIL2NCFileHandler("filename", filename_info, extract_filetype_info(filetype_infos, "li_l2_af_nc"))
+        handler = self.make_handler("li_l2_af_nc")
 
         dataset_id = make_dataid(name="test_dataset")
         with pytest.raises(KeyError):
             handler.get_dataset(dataset_id)
 
-    def test_dataset_not_in_provided_dataset(self, filetype_infos):
+    def test_dataset_not_in_provided_dataset(self):
         """Test loading of a dataset that is not provided."""
-        filename_info = {
-            "start_time": "0000",
-            "end_time": "1000",
-            "mission_prefix": "MT",
-            "spacecraft_id": "1"
-        }
-        # Iterate on all the available product types:
-
         dataset_dict = {"name": "test_dataset"}
 
-        handler = LIL2NCFileHandler("filename", filename_info, extract_filetype_info(filetype_infos, "li_l2_af_nc"))
+        handler = self.make_handler("li_l2_af_nc")
 
         dataset_id = make_dataid(name="test_dataset")
 
         assert handler.get_dataset(dataset_id, ds_info=dataset_dict) is None
 
-    def test_filename_infos(self, filetype_infos):
+    def test_filename_infos(self):
         """Test settings retrieved from filename."""
-        filename_info = {
-            "start_time": "20101112131415",
-            "end_time": "20101112131416",
-            "mission_prefix": "MT",
-            "spacecraft_id": "1"
-
-        }
-
-        handler = LIL2NCFileHandler("filename", filename_info, extract_filetype_info(filetype_infos, "li_l2_af_nc"))
+        handler = self.make_handler("li_l2_af_nc")
 
         # Start and end time should come from filename info:
-        assert handler.start_time == "20101112131415"
-        assert handler.end_time == "20101112131416"
+        assert handler.start_time == FILENAME_INFO["start_time"]
+        assert handler.end_time == FILENAME_INFO["end_time"]
 
         # internal vars should be initialized:
         assert handler.search_paths is not None
@@ -251,32 +189,17 @@ class TestLIL2():
         # check product type:
         assert handler.product_type == "2-AF"
 
-    def test_platform_name_and_sensor(self, filetype_infos):
+    def test_platform_name_and_sensor(self):
         """Test that plaform name and sensor attributes are set."""
-        filename_info = {
-            "start_time": "20101112131415",
-            "end_time": "20101112131416",
-            "mission_prefix": "MT",
-            "spacecraft_id": "1"
-
-        }
-
-        handler = LIL2NCFileHandler("filename", filename_info, extract_filetype_info(filetype_infos, "li_l2_lfl_nc"))
+        handler = self.make_handler("li_l2_lfl_nc")
         dsid = make_dataid(name="flash_duration")
         dset = handler.get_dataset(dsid)
         assert dset.attrs["platform_name"] == "Meteosat-12"
         assert dset.attrs["sensor"] == "li"
 
-    def test_var_path_exists(self, filetype_infos):
+    def test_var_path_exists(self):
         """Test variable_path_exists from li reader."""
-        filename_info = {
-            "start_time": "20101112131415",
-            "end_time": "20101112131416",
-            "mission_prefix": "MT",
-            "spacecraft_id": "1"
-        }
-
-        handler = LIL2NCFileHandler("filename", filename_info, extract_filetype_info(filetype_infos, "li_l2_lef_nc"))
+        handler = self.make_handler("li_l2_lef_nc")
 
         # Check variable paths:
         assert handler.variable_path_exists("dummy") is False
@@ -290,16 +213,9 @@ class TestLIL2():
         assert handler.variable_path_exists("data/l1b_geolocation_warning/shape") is False
         assert handler.variable_path_exists("data/l1b_geolocation_warning/dimensions") is False
 
-    def test_get_first_valid_variable(self, filetype_infos):
+    def test_get_first_valid_variable(self):
         """Test get_first_valid_variable from li reader."""
-        filename_info = {
-            "start_time": "20101112131415",
-            "end_time": "20101112131416",
-            "mission_prefix": "MT",
-            "spacecraft_id": "1"
-        }
-
-        handler = LIL2NCFileHandler("filename", filename_info, extract_filetype_info(filetype_infos, "li_l2_lef_nc"))
+        handler = self.make_handler("li_l2_lef_nc")
 
         # Check variable paths:
         var1 = handler.get_first_valid_variable(["dummy/path", "data/north/detector_column"])
@@ -344,29 +260,16 @@ class TestLIL2():
         assert var1.attrs.get("_FillValue") == 65535
         assert var2.attrs.get("_FillValue") == 65535
 
-    def test_get_first_valid_variable_not_found(self, filetype_infos):
+    def test_get_first_valid_variable_not_found(self):
         """Test get_first_valid_variable from li reader if the variable is not found."""
-        filename_info = {
-            "start_time": "20101112131415",
-            "end_time": "20101112131416",
-            "mission_prefix": "MT",
-            "spacecraft_id": "1"
-        }
-
-        handler = LIL2NCFileHandler("filename", filename_info, extract_filetype_info(filetype_infos, "li_l2_lef_nc"))
+        handler = self.make_handler("li_l2_lef_nc")
 
         with pytest.raises(KeyError):
             handler.get_first_valid_variable(["dummy/path", "data/test/test_var"])
 
-    def test_available_datasets(self, filetype_infos):
+    def test_available_datasets(self):
         """Test available_datasets from li reader."""
-        filename_info = {
-            "start_time": "20101112131415",
-            "end_time": "20101112131416",
-            "mission_prefix": "MT",
-            "spacecraft_id": "1"
-        }
-        handler = LIL2NCFileHandler("filename", filename_info, extract_filetype_info(filetype_infos, "li_l2_lef_nc"))
+        handler = self.make_handler("li_l2_lef_nc")
 
         # get current ds_infos. These should all be returned by the available_datasets
         ds_infos_to_compare = handler.dataset_infos.copy()
@@ -378,16 +281,9 @@ class TestLIL2():
 
         assert ds_infos_to_compare == [ds[1] for ds in handler.available_datasets(configured_datasets=conf_ds_dummy)]
 
-    def test_variable_scaling(self, filetype_infos):
+    def test_variable_scaling(self):
         """Test automatic rescaling with offset and scale attributes."""
-        filename_info = {
-            "start_time": "20101112131415",
-            "end_time": "20101112131416",
-            "mission_prefix": "MT",
-            "spacecraft_id": "1"
-        }
-
-        handler = LIL2NCFileHandler("filename", filename_info, extract_filetype_info(filetype_infos, "li_l2_lfl_nc"))
+        handler = self.make_handler("li_l2_lfl_nc")
 
         # Get the raw variable without rescaling:
         vname = "latitude"
@@ -412,15 +308,9 @@ class TestLIL2():
         assert abs(np.nanmax(lat_scaled.values) - 88.3) < 1e-2
         assert abs(np.nanmin(lat_scaled.values) + 88.3) < 1e-2
 
-    def test_swath_coordinates(self, filetype_infos):
+    def test_swath_coordinates(self):
         """Test that swath coordinates are used correctly to assign coordinates to some datasets."""
-        filename_info = {
-            "start_time": "20101112131415",
-            "end_time": "20101112131416",
-            "mission_prefix": "MT",
-            "spacecraft_id": "1"
-        }
-        handler = LIL2NCFileHandler("filename", filename_info, extract_filetype_info(filetype_infos, "li_l2_lfl_nc"))
+        handler = self.make_handler("li_l2_lfl_nc")
 
         # Check latitude:
         dsid = make_dataid(name="latitude")
@@ -441,35 +331,29 @@ class TestLIL2():
         with pytest.raises(NotImplementedError):
             handler.get_area_def(dsid)
 
-    def test_report_datetimes(self, filetype_infos):
+    def test_report_datetimes(self):
         """Should report time variables as numpy datetime64 type and time durations as timedelta64."""
-        filename_info = {
-            "start_time": "20101112131415",
-            "end_time": "20101112131416",
-            "mission_prefix": "MT",
-            "spacecraft_id": "1"
-        }
-        handler = LIL2NCFileHandler("filename", filename_info, extract_filetype_info(filetype_infos, "li_l2_le_nc"))
+        handler = self.make_handler("li_l2_le_nc")
 
         # Check epoch_time:
         dsid = make_dataid(name="epoch_time_north_sector")
         dset = handler.get_dataset(dsid)
         assert dset.values.dtype == np.dtype("datetime64[ns]")
 
-        # The default epoch_time should be 1.234 seconds after epoch:
-        ref_time = np.datetime64(dt.datetime(2000, 1, 1, 0, 0, 1, 234000))
-        assert np.all(dset.values == ref_time)
+        # Seconds since 2000 stored as float64 are only accurate to about 100 ns:
+        ref_time = np.datetime64(LE_EPOCH_TIME, "ns")
+        assert np.all(np.abs(dset.values - ref_time) < np.timedelta64(1, "us"))
 
         # Check time_offset:
         dsid = make_dataid(name="time_offset_east_sector")
         dset = handler.get_dataset(dsid)
         assert dset.values.dtype == np.dtype("timedelta64[ns]")
 
-        # The default time_offset should be: np.linspace(0.0, 1000.0, nobs)
+        # The default time_offset should be: np.linspace(0.0, LE_MAX_TIME_OFFSET, nobs)
         # but then we first multiply by 1e6 to generate us times:
         # Note that below no automatic transform to np.float64 is happening:
         nobs = dset.shape[0]
-        ref_data = np.linspace(0.0, 1000.0, nobs).astype(np.float32)
+        ref_data = np.linspace(0.0, LE_MAX_TIME_OFFSET, nobs).astype(np.float32)
         ref_data = (ref_data * 1e9).astype("timedelta64[ns]")
 
         # And not absolutely sure why, but we always get the timedelta in ns from the dataset:
@@ -477,15 +361,9 @@ class TestLIL2():
 
         assert np.all(dset.values == ref_data)
 
-    def test_milliseconds_to_timedelta(self, filetype_infos):
+    def test_milliseconds_to_timedelta(self):
         """Should covert milliseconds to timedelta."""
-        filename_info = {
-            "start_time": "20101112131415",
-            "end_time": "20101112131416",
-            "mission_prefix": "MT",
-            "spacecraft_id": "1"
-        }
-        handler = LIL2NCFileHandler("filename", filename_info, extract_filetype_info(filetype_infos, "li_l2_lfl_nc"))
+        handler = self.make_handler("li_l2_lfl_nc")
 
         # Check flash_duration:
         dsid = make_dataid(name="flash_duration")
@@ -498,15 +376,9 @@ class TestLIL2():
 
         assert np.all(dset.values == ref_data)
 
-    def test_apply_accumulate_index_offset(self, filetype_infos):
+    def test_apply_accumulate_index_offset(self):
         """Should accumulate index offsets."""
-        filename_info = {
-            "start_time": "20101112131415",
-            "end_time": "20101112131416",
-            "mission_prefix": "MT",
-            "spacecraft_id": "1"
-        }
-        handler = LIL2NCFileHandler("filename", filename_info, extract_filetype_info(filetype_infos, "li_l2_le_nc"))
+        handler = self.make_handler("li_l2_le_nc")
 
         # Check time offset:
         dsid = make_dataid(name="l1b_chunk_offsets_north_sector")
@@ -517,22 +389,16 @@ class TestLIL2():
         # check first execution without offset
         assert np.all(dset.values == ref_data)
         # check that the offset is being stored
-        assert handler.current_ds_info["__index_offset"] == 123
+        assert handler.current_ds_info["__index_offset"] == LE_SECTOR_EVENTS["north"]
 
         # check execution with offset value
         # this simulates the case where we are loading this variable from multiple files and concatenating it
         dset = handler.get_dataset(dsid, handler.current_ds_info)
-        assert np.all(dset.values == ref_data + 123)
+        assert np.all(dset.values == ref_data + LE_SECTOR_EVENTS["north"])
 
-    def test_combine_info(self, filetype_infos):
+    def test_combine_info(self):
         """Test overridden combine_info."""
-        filename_info = {
-            "start_time": "20101112131415",
-            "end_time": "20101112131416",
-            "mission_prefix": "MT",
-            "spacecraft_id": "1"
-        }
-        handler = LIL2NCFileHandler("filename", filename_info, extract_filetype_info(filetype_infos, "li_l2_le_nc"))
+        handler = self.make_handler("li_l2_le_nc")
 
         # get a dataset including the index_offset in the ds_info
         dsid = make_dataid(name="l1b_chunk_offsets_north_sector")
@@ -548,16 +414,9 @@ class TestLIL2():
         # and reset the current_ds_info dict, in order to avoid failures if we call combine_info again
         assert handler.current_ds_info is None
 
-    def test_coordinates_projection(self, filetype_infos):
+    def test_coordinates_projection(self):
         """Should automatically generate lat/lon coords from projection data."""
-        filename_info = {
-            "start_time": "20101112131415",
-            "end_time": "20101112131416",
-            "mission_prefix": "MT",
-            "spacecraft_id": "1"
-        }
-        handler = LIL2NCFileHandler("filename", filename_info, extract_filetype_info(filetype_infos, "li_l2_af_nc"),
-                                    with_area_definition=False)
+        handler = self.make_handler("li_l2_af_nc", with_area_definition=False)
 
         dsid = make_dataid(name="flash_accumulation")
         dset = handler.get_dataset(dsid)
@@ -569,8 +428,7 @@ class TestLIL2():
         with pytest.raises(NotImplementedError):
             handler.get_area_def(dsid)
 
-        handler = LIL2NCFileHandler("filename", filename_info, extract_filetype_info(filetype_infos, "li_l2_afr_nc"),
-                                    with_area_definition=False)
+        handler = self.make_handler("li_l2_afr_nc",with_area_definition=False)
 
         dsid = make_dataid(name="flash_radiance")
         dset = handler.get_dataset(dsid)
@@ -579,8 +437,7 @@ class TestLIL2():
         assert dset.attrs["coordinates"][0] == "longitude"
         assert dset.attrs["coordinates"][1] == "latitude"
 
-        handler = LIL2NCFileHandler("filename", filename_info, extract_filetype_info(filetype_infos, "li_l2_afa_nc"),
-                                    with_area_definition=False)
+        handler = self.make_handler("li_l2_afa_nc",with_area_definition=False)
 
         dsid = make_dataid(name="accumulated_flash_area")
         dset = handler.get_dataset(dsid)
@@ -589,21 +446,14 @@ class TestLIL2():
         assert dset.attrs["coordinates"][0] == "longitude"
         assert dset.attrs["coordinates"][1] == "latitude"
 
-    def test_generate_coords_on_accumulated_prods(self, filetype_infos):
+    def test_generate_coords_on_accumulated_prods(self):
         """Test daskified generation of coords."""
         accumulated_products = ["li_l2_af_nc", "li_l2_afr_nc", "li_l2_afa_nc"]
         coordinate_datasets = ["longitude", "latitude"]
-        filename_info = {
-            "start_time": "20101112131415",
-            "end_time": "20101112131416",
-            "mission_prefix": "MT",
-            "spacecraft_id": "1"
-        }
 
         for accum_prod in accumulated_products:
             for ds_name in coordinate_datasets:
-                handler = LIL2NCFileHandler("filename", filename_info,
-                                            extract_filetype_info(filetype_infos, accum_prod))
+                handler = self.make_handler(accum_prod)
                 dsid = make_dataid(name=ds_name)
                 dset = handler.get_dataset(dsid)
                 # Check dataset type
@@ -611,42 +461,28 @@ class TestLIL2():
                 vals = dset.values
                 assert vals is not None
 
-    def test_generate_coords_on_lon_lat(self, filetype_infos):
+    def test_generate_coords_on_lon_lat(self):
         """Test getting lon/lat dataset on accumulated product."""
         accumulated_products = ["li_l2_af_nc", "li_l2_afr_nc", "li_l2_afa_nc"]
         coordinate_datasets = ["longitude", "latitude"]
-        filename_info = {
-            "start_time": "20101112131415",
-            "end_time": "20101112131416",
-            "mission_prefix": "MT",
-            "spacecraft_id": "1"
-        }
 
         for accum_prod in accumulated_products:
             for ds_name in coordinate_datasets:
-                handler = LIL2NCFileHandler("filename", filename_info,
-                                            extract_filetype_info(filetype_infos, accum_prod))
+                handler = self.make_handler(accum_prod)
                 dsid = make_dataid(name=ds_name)
                 handler.generate_coords_from_scan_angles = mock.MagicMock(
                     side_effect=handler.generate_coords_from_scan_angles)
                 handler.get_dataset(dsid)
                 assert handler.generate_coords_from_scan_angles.called
 
-    def test_generate_coords_inverse_proj(self, filetype_infos):
+    def test_generate_coords_inverse_proj(self):
         """Test inverse_projection execution delayed until .values is called on the dataset."""
         accumulated_products = ["li_l2_af_nc", "li_l2_afr_nc", "li_l2_afa_nc"]
         coordinate_datasets = ["longitude", "latitude"]
-        filename_info = {
-            "start_time": "20101112131415",
-            "end_time": "20101112131416",
-            "mission_prefix": "MT",
-            "spacecraft_id": "1"
-        }
 
         for accum_prod in accumulated_products:
             for ds_name in coordinate_datasets:
-                handler = LIL2NCFileHandler("filename", filename_info,
-                                            extract_filetype_info(filetype_infos, accum_prod))
+                handler = self.make_handler(accum_prod)
                 dsid = make_dataid(name=ds_name)
                 handler.inverse_projection = mock.MagicMock(side_effect=handler.inverse_projection)
                 dset = handler.get_dataset(dsid)
@@ -655,40 +491,28 @@ class TestLIL2():
                 assert vals is not None
                 assert handler.inverse_projection.called
 
-    def test_generate_coords_not_called_on_non_coord_dataset(self, filetype_infos):
+    def test_generate_coords_not_called_on_non_coord_dataset(self):
         """Test that the method is not called when getting non-coord dataset."""
-        handler = self.generate_coords(filetype_infos, "li_l2_af_nc", "flash_accumulation")
+        handler = self.generate_coords("li_l2_af_nc", "flash_accumulation")
         assert not handler.generate_coords_from_scan_angles.called
 
-    def test_generate_coords_not_called_on_non_accum_dataset(self, filetype_infos):
+    def test_generate_coords_not_called_on_non_accum_dataset(self):
         """Test that the method is not called when getting non-accum dataset."""
-        handler = self.generate_coords(filetype_infos, "li_l2_lef_nc", "latitude_north_sector")
+        handler = self.generate_coords("li_l2_lef_nc", "latitude_north_sector")
         assert not handler.generate_coords_from_scan_angles.called
 
-    def generate_coords(self, filetype_infos, file_type_name, variable_name):
+    def generate_coords(self, file_type_name, variable_name):
         """Generate file handler and mimic coordinate generator call."""
-        filename_info = {
-            "start_time": "20101112131415",
-            "end_time": "20101112131416",
-            "mission_prefix": "MT",
-            "spacecraft_id": "1"
-        }
-        handler = LIL2NCFileHandler("filename", filename_info, extract_filetype_info(filetype_infos, file_type_name))
+        handler = self.make_handler(file_type_name)
         dsid = make_dataid(name=variable_name)
         handler.generate_coords_from_scan_angles = mock.MagicMock(
             side_effect=handler.generate_coords_from_scan_angles)
         handler.get_dataset(dsid)
         return handler
 
-    def test_generate_coords_called_once(Self, filetype_infos):
+    def test_generate_coords_called_once(self):
         """Test that the method is called only once."""
-        filename_info = {
-            "start_time": "20101112131415",
-            "end_time": "20101112131416",
-            "mission_prefix": "MT",
-            "spacecraft_id": "1"
-        }
-        handler = LIL2NCFileHandler("filename", filename_info, extract_filetype_info(filetype_infos, "li_l2_af_nc"))
+        handler = self.make_handler("li_l2_af_nc")
         # check internal variable is empty
         assert len(handler.internal_variables) == 0
         coordinate_datasets = ["longitude", "latitude"]
@@ -702,20 +526,14 @@ class TestLIL2():
             assert len(handler.internal_variables) == 2
             assert handler.generate_coords_from_scan_angles.called
 
-    def test_coords_generation(self, filetype_infos):
+    def test_coords_generation(self):
         """Compare daskified coords generation results with non-daskified."""
         products = ["li_l2_af_nc",
                     "li_l2_afr_nc",
                     "li_l2_afa_nc"]
 
-        filename_info = {
-            "start_time": "20101112131415",
-            "end_time": "20101112131416",
-            "mission_prefix": "MT",
-            "spacecraft_id": "1"
-        }
         for prod in products:
-            handler = LIL2NCFileHandler("filename", filename_info, extract_filetype_info(filetype_infos, prod))
+            handler = self.make_handler(prod)
 
             # Get azimuth/elevation arrays from handler
             azimuth = handler.get_measured_variable(handler.swath_coordinates["azimuth"])
@@ -758,16 +576,9 @@ class TestLIL2():
             np.testing.assert_equal(lon, lon_ref)
             np.testing.assert_equal(lat, lat_ref)
 
-    def test_coords_and_grid_consistency(self, filetype_infos):
+    def test_coords_and_grid_consistency(self):
         """Compare computed latlon coords for 1-d version with latlon from areadef as for the gridded version."""
-        filename_info = {
-            "start_time": "20101112131415",
-            "end_time": "20101112131416",
-            "mission_prefix": "MT",
-            "spacecraft_id": "1"
-        }
-        handler = LIL2NCFileHandler("filename", filename_info, extract_filetype_info(filetype_infos, "li_l2_af_nc"),
-                                    with_area_definition=True)
+        handler = self.make_handler("li_l2_af_nc", with_area_definition=True)
 
         # Get cols/rows arrays from handler
         x = handler.get_measured_variable(handler.swath_coordinates["azimuth"])
@@ -788,16 +599,9 @@ class TestLIL2():
         np.testing.assert_allclose(lon, lon_areadef, rtol=1e-3)
         np.testing.assert_allclose(lat, lat_areadef, rtol=1e-3)
 
-    def test_get_area_def_acc_products(self, filetype_infos):
+    def test_get_area_def_acc_products(self):
         """Test retrieval of area def for accumulated products."""
-        filename_info = {
-            "start_time": "20101112131415",
-            "end_time": "20101112131416",
-            "mission_prefix": "MT",
-            "spacecraft_id": "1"
-        }
-        handler = LIL2NCFileHandler("filename", filename_info, extract_filetype_info(filetype_infos, "li_l2_af_nc"),
-                                    with_area_definition=True)
+        handler = self.make_handler("li_l2_af_nc", with_area_definition=True)
 
         dsid = make_dataid(name="flash_accumulation")
 
@@ -808,121 +612,71 @@ class TestLIL2():
         with pytest.raises(NotImplementedError):
             handler.get_area_def(make_dataid(name="accumulation_offsets"))
 
-    def test_get_area_def_non_acc_products(self, filetype_infos):
+    def test_get_area_def_non_acc_products(self):
         """Test retrieval of area def for non-accumulated products."""
-        filename_info = {
-            "start_time": "20101112131415",
-            "end_time": "20101112131416",
-            "mission_prefix": "MT",
-            "spacecraft_id": "1"
-        }
-        handler = LIL2NCFileHandler("filename", filename_info, extract_filetype_info(filetype_infos, "li_l2_lgr_nc"),
-                                    with_area_definition=True)
+        handler = self.make_handler("li_l2_lgr_nc",with_area_definition=True)
         # Should throw for non-accum products:
         with pytest.raises(NotImplementedError):
             handler.get_area_def(make_dataid(name="radiance"))
 
-    @staticmethod
-    def param_provider(_filename, filename_info, _fileype_info):
-        """Provide parameters."""
-
-        def write_flash_accum(_vname, _ocname, _settings):
-            """Write the flash accumulation array."""
-            return np.arange(1234, dtype=np.float32) + 0.5
-
-        # We return the settings we want to use here to generate our custom/fixed product content:
-        return {
-            "num_obs": 1234,
-            "providers": {
-                "flash_accumulation": write_flash_accum,
-            }
-        }
-
-    def test_without_area_def(self, filetype_infos):
+    def test_without_area_def(self):
         """Test accumulated products data array without area definition."""
         # without area definition
-        filename_info = {
-            "start_time": "20101112131415",
-            "end_time": "20101112131416",
-            "mission_prefix": "MT",
-            "spacecraft_id": "1"
-        }
-        handler_without_area_def = LIL2NCFileHandler(
-            "filename", filename_info, extract_filetype_info(filetype_infos, "li_l2_af_nc"), with_area_definition=False)
+        handler_without_area_def = self.make_handler("li_l2_af_nc", with_area_definition=False)
 
         dsid = make_dataid(name="flash_accumulation")
 
         # Keep the data array:
         data = handler_without_area_def.get_dataset(dsid).values
-        assert data.shape == (1234,)
+        assert data.shape == (NUM_PIXELS,)
 
-    def test_with_area_def(self, filetype_infos):
+    def test_with_area_def(self):
         """Test accumulated products data array with area definition."""
-        handler = self.handler_with_area(filetype_infos, "li_l2_af_nc")
+        handler = self.handler_with_area("li_l2_af_nc")
         dsid = make_dataid(name="flash_accumulation")
         # Retrieve the 2D array:
         arr = handler.get_dataset(dsid).values
         assert arr.shape == LI_GRID_SHAPE
 
-    def test_get_on_fci_grid_exc(self, filetype_infos):
+    def test_get_on_fci_grid_exc(self):
         """Test the execution of the get_on_fci_grid function for an accumulated gridded variable."""
-        handler = self.handler_with_area(filetype_infos, "li_l2_af_nc")
+        handler = self.handler_with_area("li_l2_af_nc")
         handler.get_array_on_fci_grid = mock.MagicMock(side_effect=handler.get_array_on_fci_grid)
         dsid = make_dataid(name="flash_accumulation")
         handler.get_dataset(dsid)
         assert handler.get_array_on_fci_grid.called
 
-    def test_get_on_fci_grid_exc_non_grid(self, filetype_infos):
+    def test_get_on_fci_grid_exc_non_grid(self):
         """Test the non-execution of the get_on_fci_grid function for an accumulated non-gridded variable."""
-        handler = self.handler_with_area(filetype_infos, "li_l2_af_nc")
+        handler = self.handler_with_area("li_l2_af_nc")
         handler.get_array_on_fci_grid = mock.MagicMock(side_effect=handler.get_array_on_fci_grid)
         dsid = make_dataid(name="accumulation_offsets")
         handler.get_dataset(dsid)
         assert not handler.get_array_on_fci_grid.called
 
-    def test_get_on_fci_grid_exc_non_accum(self, filetype_infos):
+    def test_get_on_fci_grid_exc_non_accum(self):
         """Test the non-execution of the get_on_fci_grid function for a non-accumulated variable."""
-        handler = self.handler_with_area(filetype_infos, "li_l2_lef_nc")
+        handler = self.handler_with_area("li_l2_lef_nc")
         handler.get_array_on_fci_grid = mock.MagicMock(side_effect=handler.get_array_on_fci_grid)
         dsid = make_dataid(name="radiance_north_sector")
         handler.get_dataset(dsid)
         assert not handler.get_array_on_fci_grid.called
 
-    def test_with_area_def_vars_with_no_pattern(self, filetype_infos):
+    def test_with_area_def_vars_with_no_pattern(self):
         """Test accumulated products variable with no patterns and with area definition."""
-        handler = self.handler_with_area(filetype_infos, "li_l2_af_nc")
+        handler = self.handler_with_area("li_l2_af_nc")
         # variable with no patterns
         dsid = make_dataid(name="accumulation_offsets")
         assert handler.get_dataset(dsid).shape == (1,)
 
-    def handler_with_area(self, filetype_infos, product_name):
+    def handler_with_area(self, product_name):
         """Create handler with area definition."""
-        filename_info = {
-            "start_time": "20101112131415",
-            "end_time": "20101112131416",
-            "mission_prefix": "MT",
-            "spacecraft_id": "1"
-        }
-        # Note: we need a test param provider here to ensure we write the same values for both handlers below:
-        FakeLIFileHandlerBase.schema_parameters = TestLIL2.param_provider
-        # with area definition
-        handler = LIL2NCFileHandler("filename", filename_info, extract_filetype_info(filetype_infos, product_name),
-                                    with_area_definition=True)
-        return handler
+        return self.make_handler(product_name, with_area_definition=True)
 
-    def test_with_area_def_pixel_placement(self, filetype_infos):
+    def test_with_area_def_pixel_placement(self):
         """Test the placements of pixel value with area definition."""
-        filename_info = {
-            "start_time": "20101112131415",
-            "end_time": "20101112131416",
-            "mission_prefix": "MT",
-            "spacecraft_id": "1"
-        }
         # with area definition
-        FakeLIFileHandlerBase.schema_parameters = TestLIL2.param_provider
-
-        handler = LIL2NCFileHandler("filename", filename_info, extract_filetype_info(filetype_infos, "li_l2_af_nc"),
-                                    with_area_definition=True)
+        handler = self.make_handler("li_l2_af_nc", with_area_definition=True)
         dsid = make_dataid(name="flash_accumulation")
 
         # Retrieve the 2D array:a
@@ -932,10 +686,7 @@ class TestLIL2():
         xarr = handler.get_measured_variable("x").values.astype(int)
         yarr = handler.get_measured_variable("y").values.astype(int)
 
-        handler_without_area_def = LIL2NCFileHandler(
-            "filename", filename_info, extract_filetype_info(filetype_infos, "li_l2_af_nc"), with_area_definition=False)
-
-        FakeLIFileHandlerBase.schema_parameters = None
+        handler_without_area_def = self.make_handler("li_l2_af_nc", with_area_definition=False)
 
         # prepare reference array
         data = handler_without_area_def.get_dataset(dsid).values
@@ -952,3 +703,29 @@ class TestLIL2():
 
         # Check all finite values are the same:
         assert np.all(arr[np.isfinite(arr)] == ref_arr[np.isfinite(ref_arr)])
+
+
+@pytest.mark.parametrize(("file_type", "dataset_name", "with_area_definition", "shape"), [
+    ("li_l2_le_nc", "event_id_east_sector", False, (LE_SECTOR_EVENTS["east"],)),
+    ("li_l2_lef_nc", "radiance_south_sector", False, (LEF_SECTOR_EVENTS["south"],)),
+    ("li_l2_lgr_nc", "radiance", False, (NUM_GROUPS,)),
+    ("li_l2_lfl_nc", "flash_duration", False, (NUM_FLASHES,)),
+    ("li_l2_af_nc", "flash_accumulation", True, LI_GRID_SHAPE),
+    ("li_l2_afa_nc", "accumulated_flash_area", True, LI_GRID_SHAPE),
+    ("li_l2_afr_nc", "flash_radiance", False, (NUM_PIXELS,)),
+])
+def test_load_through_reader(li_l2_files, file_type, dataset_name, with_area_definition, shape):
+    """Test that the test files are found and loaded by the reader."""
+    filename = li_l2_files[file_type][0]
+    reader = load_readers([filename], "li_l2_nc",
+                          reader_kwargs={"with_area_definition": with_area_definition})["li_l2_nc"]
+    assert list(reader.file_handlers) == [file_type]
+    file_handler = reader.file_handlers[file_type][0]
+
+    datasets = reader.load([make_dataid(name=dataset_name)])
+    dset = datasets[dataset_name]
+    assert dset.shape == shape
+    assert dset.attrs["platform_name"] == "Meteosat-12"
+    assert dset.attrs["start_time"] == START_TIME
+
+    file_handler.close()
