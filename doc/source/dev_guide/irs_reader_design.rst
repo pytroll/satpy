@@ -149,15 +149,13 @@ The lookup must be version-specific: use the product's
 verified checksum. Never silently use the newest basis or a merely
 same-shaped file; that can produce plausible but scientifically incorrect
 radiances. Preserve a user override/local-file option for restricted access,
-new commissioning versions, mirrors, and operational deployments. The current
-version-specific EUMETSAT URL is stable; the IRS team expects a new basis and
-URL in spring 2027 for newer data.
+new commissioning versions, mirrors, and operational deployments.
 
 **TODO:** implement a source-controlled registry mapping each supported
 ``principal_components_version`` to its EUMETSAT URI, cache filename, and
-verified checksum. Add the spring 2027 version as a separate entry when
-released. Unknown versions must fail clearly or use an explicit user override,
-never fall back silently to another version.
+verified checksum. Add new entries as additional basis versions are released.
+Unknown versions must fail clearly or use an explicit user override, never fall
+back silently to another version.
 
 Basis loading should remain lazy with respect to image data. The small
 operator and mean spectrum may be loaded/cached as NumPy arrays, while PC

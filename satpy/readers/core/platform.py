@@ -1,31 +1,7 @@
-"""Shared satellite platform and sensor name mappings for readers."""
+"""Shared satellite platform code-to-name translations for readers."""
 
-SENSOR = {
-    "NOAA-19": "avhrr-3",
-    "NOAA-18": "avhrr-3",
-    "NOAA-15": "avhrr-3",
-    "Metop-A": "avhrr-3",
-    "Metop-B": "avhrr-3",
-    "Metop-C": "avhrr-3",
-    "EOS-Aqua": "modis",
-    "EOS-Terra": "modis",
-    "Suomi-NPP": "viirs",
-    "NOAA-20": "viirs",
-    "NOAA-21": "viirs",
-    "NOAA-22": "viirs",
-    "NOAA-23": "viirs",
-    "JPSS-1": "viirs",
-    "Metop-SG-A1": "metimage",
-    "Metop-SG-A2": "metimage",
-    "Metop-SG-A3": "metimage",
-    "GOES-16": "abi",
-    "GOES-17": "abi",
-    "Himawari-8": "ahi",
-    "Himawari-9": "ahi",
-    "Meteosat-12": "fci",
-    "Meteosat-13": "irs",
-}
-
+# MTG-I spacecraft codes and platform names follow the FCI L1 Product User
+# Guide (EUM/MTG/USR/13/719113). MTS1 is MTG-S1, operationally Meteosat-13.
 PLATFORM_NAMES = {
     "MSG1": "Meteosat-8",
     "MSG2": "Meteosat-9",

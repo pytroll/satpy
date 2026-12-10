@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from satpy.readers.core.platform import PLATFORM_NAMES
 
+# Keep the established name used by FCI and related readers.
 platform_name_translate = PLATFORM_NAMES
 
 

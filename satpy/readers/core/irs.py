@@ -17,7 +17,7 @@ import numpy as np
 import xarray as xr
 
 from satpy.readers.core.netcdf import NetCDF4FileHandler
-from satpy.readers.core.platform import PLATFORM_NAMES, SENSOR
+from satpy.readers.core.platform import PLATFORM_NAMES
 
 if TYPE_CHECKING:
     from satpy.dataset.dataid import DataID
@@ -38,9 +38,11 @@ class IRSNetCDFFileHandler(NetCDF4FileHandler):
     ) -> None:
         """Initialize the handler and discover spatial datasets."""
         super().__init__(filename, filename_info, filetype_info, auto_maskandscale=True, **kwargs)
-        spacecraft = filename_info.get("spacecraft", "MTS1")
-        self.platform_name = PLATFORM_NAMES.get(spacecraft, spacecraft)
-        self.sensor = SENSOR.get(self.platform_name, "irs")
+        spacecraft = filename_info["spacecraft"]
+        if spacecraft != "MTS1":
+            raise ValueError(f"Unsupported IRS spacecraft code: {spacecraft}")
+        self.platform_name = PLATFORM_NAMES[spacecraft]
+        self.sensor = "irs"
         self._datasets = self._find_datasets()
 
     @property
@@ -62,27 +64,25 @@ class IRSNetCDFFileHandler(NetCDF4FileHandler):
         """Discover spatial variables while avoiding scalar metadata and axes."""
         result: dict[str, dict[str, Any]] = {}
         for path in self.file_content:
-            if not self._is_spatial_variable(path):
+            if not self._is_variable(path):
                 continue
             dims = tuple(self.file_content[f"{path}/dimensions"])
             if not self._has_spatial_dimensions(dims):
                 continue
             info = self._get_dataset_info(path, dims)
-            result.setdefault(info["name"], info)
+            name = info["name"]
+            if name in result:
+                raise ValueError(
+                    f"Multiple IRS variables map to dataset name {name!r}: "
+                    f"{result[name]['location']!r} and {path!r}"
+                )
+            result[name] = info
         return result
-
-    def _is_spatial_variable(self, path: str) -> bool:
-        """Return whether a path is a candidate spatial variable."""
-        if path.startswith("/") or path.endswith(("/attrs", "/shape", "/dtype")):
-            return False
-        if "/attr/" in path or "/dimension/" in path:
-            return False
-        return self._is_variable(path)
 
     @staticmethod
     def _has_spatial_dimensions(dims: tuple[str, ...]) -> bool:
         """Return whether dimensions include a supported row and column grid."""
-        return len(dims) >= 2 and bool({"dwell_row", "Nlat"} & set(dims))
+        return {"dwell_row", "dwell_column"}.issubset(dims)
 
     def _get_dataset_info(self, path: str, dims: tuple[str, ...]) -> dict[str, Any]:
         """Create metadata for one discovered spatial variable."""
@@ -90,6 +90,8 @@ class IRSNetCDFFileHandler(NetCDF4FileHandler):
         # Drop the shared container group "data" in PC products.
         if parts[0] == "data":
             parts = parts[1:]
+        # The group identifies the representation in the file, not the dataset.
+        parts = [part for part in parts if part != "compressed"]
         name = re.sub(r"[^A-Za-z0-9_]+", "_", "_".join(parts)).strip("_").lower()
         attrs = {}
         for attr in ("long_name", "standard_name", "units"):
@@ -103,16 +105,13 @@ class IRSNetCDFFileHandler(NetCDF4FileHandler):
         # The first reader version supports only the 160 x 160 sample grid,
         # which has matching lon/lat arrays. Detector-level 480 x 480 data
         # are filtered out by _has_spatial_dimensions.
-        if {"dwell_row", "dwell_column"}.issubset(dims) or {"Nlat", "Nlon"}.issubset(dims):
+        if name not in {"latitude", "longitude"} and {"dwell_row", "dwell_column"}.issubset(dims):
             info["coordinates"] = ["longitude", "latitude"]
         return info
 
     def _is_variable(self, path: str) -> bool:
         """Return whether *path* points to a NetCDF variable."""
-        try:
-            return f"{path}/shape" in self.file_content
-        except (KeyError, TypeError):
-            return False
+        return f"{path}/shape" in self.file_content
 
     def available_datasets(
         self,
@@ -133,9 +132,11 @@ class IRSNetCDFFileHandler(NetCDF4FileHandler):
         if info is None:
             return None
         data = self[info["location"]]
-        dim_map = {"dwell_row": "y", "Nlat": "y", "dwell_column": "x", "Nlon": "x"}
+        dim_map = {"dwell_row": "y", "dwell_column": "x"}
         rename = {dim: dim_map[dim] for dim in data.dims if dim in dim_map}
         data = data.rename(rename)
+        extra_dims = [dim for dim in data.dims if dim not in {"y", "x"}]
+        data = data.transpose(*extra_dims, "y", "x")
         attrs = {key: _to_python_attribute(value) for key, value in data.attrs.items()}
         attrs.update({key: value for key, value in info.items()
                       if key not in {"location", "source_dims", "file_type", "coordinates"}})

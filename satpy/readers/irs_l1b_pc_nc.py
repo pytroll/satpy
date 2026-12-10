@@ -1,6 +1,6 @@
 """MTG IRS Level 1B principal-components NetCDF reader."""
 
-from satpy.readers.irs_base import IRSNetCDFFileHandler
+from satpy.readers.core.irs import IRSNetCDFFileHandler
 
 
 class IRSL1BFileHandler(IRSNetCDFFileHandler):
