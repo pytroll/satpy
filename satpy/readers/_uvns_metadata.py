@@ -363,6 +363,30 @@ class CoordinateResolver:
         )
 
     @staticmethod
+    def _axes_are_complementary(
+        source: VariableRecord,
+        longitude: VariableRecord,
+        latitude: VariableRecord,
+    ) -> bool:
+        """Return True for 1-D lon/lat axes spanning the source grid.
+
+        A complementary pair stores longitude along one source dimension
+        and latitude along another (regular grids saved as 1-D axes);
+        together they broadcast to the source variable's 2-D shape.
+        """
+        if len(longitude.dimensions) != 1 or len(latitude.dimensions) != 1:
+            return False
+        if longitude.dimensions == latitude.dimensions:
+            return False
+        lengths = dict(zip(source.dimensions, source.shape))
+        for axis in (longitude, latitude):
+            dim = axis.dimensions[0]
+            if dim not in lengths or lengths[dim] != axis.shape[0]:
+                return False
+        return True
+
+
+    @staticmethod
     def _coordinates_are_compatible(
         source: VariableRecord,
         longitude: VariableRecord,
@@ -370,46 +394,54 @@ class CoordinateResolver:
     ) -> bool:
         """Validate a geographic coordinate pair against a source variable."""
         if longitude.dimensions != latitude.dimensions:
-            logger.warning(
-                "Longitude %r and latitude %r have different dimensions: " "%r and %r",
-                longitude.path,
-                latitude.path,
-                longitude.dimensions,
-                latitude.dimensions,
-            )
-            return False
+            if not CoordinateResolver._axes_are_complementary(
+                source, longitude, latitude,
+            ):
+                logger.warning(
+                    "Longitude %r and latitude %r have different "
+                    "dimensions: %r and %r (not axes of %r)",
+                    longitude.path,
+                    latitude.path,
+                    longitude.dimensions,
+                    latitude.dimensions,
+                    source.path,
+                )
+                return False
+        else:
 
-        if longitude.shape != latitude.shape:
-            logger.warning(
-                "Longitude %r and latitude %r have different shapes: " "%r and %r",
-                longitude.path,
-                latitude.path,
-                longitude.shape,
-                latitude.shape,
-            )
-            return False
+            if longitude.shape != latitude.shape:
+                logger.warning(
+                    "Longitude %r and latitude %r have different shapes: " "%r and %r",
+                    longitude.path,
+                    latitude.path,
+                    longitude.shape,
+                    latitude.shape,
+                )
+                return False
 
-        source_dimensions = set(source.dimensions)
+            source_dimensions = set(source.dimensions)
 
-        for dim, size in zip(longitude.dimensions, longitude.shape):
-            if dim in source_dimensions:
-                continue
+            for dim, size in zip(longitude.dimensions, longitude.shape):
+                if dim in source_dimensions:
+                    continue
 
-            # Singleton dimensions (e.g. TROPOMI's leading time
-            # dimension) may exist only on the coordinate pair; they
-            # are squeezed when the coordinates are loaded.
-            if size == 1:
-                continue
+                # Singleton dimensions (e.g. TROPOMI's leading time
+                # dimension) may exist only on the coordinate pair; they
+                # are squeezed when the coordinates are loaded.
+                if size == 1:
+                    continue
 
-            logger.warning(
-                "Coordinate dimension %r (size %d) is not present in "
-                "dimensions %r for dataset %r",
-                dim,
-                size,
-                source.dimensions,
-                source.path,
-            )
-            return False
+                logger.warning(
+                    "Coordinate dimension %r (size %d) is not present in "
+                    "dimensions %r for dataset %r",
+                    dim,
+                    size,
+                    source.dimensions,
+                    source.path,
+                )
+                return False
+
+            return True
 
         return True
 

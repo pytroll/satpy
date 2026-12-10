@@ -585,6 +585,78 @@ class UVNSFileHandler(NetCDF4FileHandler):
 
         return val
 
+    def _broadcast_geographic_axis(self, key, data):
+        """Broadcast a 1-D geographic axis onto its complementary grid.
+
+        Regular grids store longitude along one dimension and latitude
+        along another; satpy needs both coordinate arrays on the source
+        variable's grid, so the 1-D axis is expanded to the shape of the
+        2-D record that spans both axes.
+        """
+        if not isinstance(key, str) or not isinstance(data, xr.DataArray):
+            return data
+        records = getattr(self, "_records", None) or {}
+        record = records.get(key)
+        if record is None or len(record.dimensions) != 1:
+            return data
+        partner_name = {
+            "longitude": "latitude",
+            "latitude": "longitude",
+        }.get(key.rsplit("/", 1)[-1])
+        if partner_name is None:
+            return data
+        group, sep, _ = key.rpartition("/")
+        partner_path = f"{group}/{partner_name}" if sep else partner_name
+        target = self._grid_record_for_axes(records, record,
+                                            records.get(partner_path))
+        if target is None:
+            return data
+        return self._expand_axis_to_grid(data, record, target)
+
+    @staticmethod
+    def _grid_record_for_axes(records, record, partner):
+        """Return the 2-D record spanning both axis dimensions, if any."""
+        if partner is None or len(partner.dimensions) != 1:
+            return None
+        if partner.dimensions == record.dimensions:
+            return None
+        wanted = {partner.dimensions[0], record.dimensions[0]}
+        return next(
+            (candidate for candidate in records.values()
+             if len(candidate.dimensions) == 2
+             and set(candidate.dimensions) == wanted),
+            None,
+        )
+
+    @staticmethod
+    def _expand_axis_to_grid(data, record, target):
+        """Reshape and broadcast a 1-D axis array onto the target grid."""
+        axis_dim = record.dimensions[0]
+        if axis_dim not in target.dimensions:
+            return data
+        if tuple(data.dims) == tuple(target.dimensions):
+            return data
+        if tuple(data.dims) != (axis_dim,):
+            return data
+        layout = [1] * len(target.dimensions)
+        layout[target.dimensions.index(axis_dim)] = data.shape[0]
+        arr = data.data.reshape(tuple(layout))
+        try:
+            import dask.array as da
+        except ImportError:
+            da = None
+        if da is not None and isinstance(arr, da.Array):
+            arr = da.broadcast_to(arr, tuple(target.shape))
+        else:
+            arr = np.broadcast_to(np.asanyarray(arr), tuple(target.shape))
+        return xr.DataArray(
+            data=arr,
+            dims=target.dimensions,
+            attrs=dict(data.attrs or {}),
+            name=data.name,
+        )
+
+
     def __getitem__(self, key):
         """Read keys via the base handler, muting netCDF4 compound noise.
 
@@ -594,7 +666,8 @@ class UVNSFileHandler(NetCDF4FileHandler):
         """
         with warnings.catch_warnings():
             warnings.filterwarnings("ignore", message=".*unsupported Compound.*")
-            return super().__getitem__(key)
+            data = super().__getitem__(key)
+        return self._broadcast_geographic_axis(key, data)
 
     def _open_root_store(self, *args, **kwargs):
         """Open the root store while muting netCDF4 compound noise.
