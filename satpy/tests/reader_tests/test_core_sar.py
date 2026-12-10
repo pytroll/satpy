@@ -121,14 +121,17 @@ def _make_tar_gz(tmp_path, tif_filename):
 
 @pytest.mark.parametrize("make_archive", [_make_zip, _make_tar_gz])
 def test_open_geotiff_reads_from_local_archive_without_copying_the_file(tmp_path, make_archive):
-    """Test that a geotiff in a local archive is read by gdal directly, not from a copy in memory."""
+    """Test that a geotiff in a local archive is read by gdal directly, without copies in memory or on disk."""
     expected = _write_geotiff(tmp_path / "image.tif")
-    fsfile = FSFile("product/image.tif", fs=make_archive(tmp_path, tmp_path / "image.tif"))
+    filesystem = make_archive(tmp_path, tmp_path / "image.tif")
+    archive_name = os.path.basename(filesystem.of.path)
+    fsfile = FSFile("product/image.tif", fs=filesystem)
     with mock.patch.object(rasterio.MemoryFile, "__init__", autospec=True,
                            side_effect=rasterio.MemoryFile.__init__) as memory_file:
         image = open_geotiff(fsfile)
         np.testing.assert_array_equal(image.compute(), expected)
     memory_file.assert_not_called()
+    assert sorted(path.name for path in tmp_path.iterdir()) == sorted(["image.tif", archive_name])
 
 
 def test_open_geotiff_reads_other_file_objects(tmp_path):

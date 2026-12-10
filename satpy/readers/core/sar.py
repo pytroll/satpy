@@ -118,6 +118,8 @@ def _get_gdal_filename(filename):
     archive = filename.fs.of
     if isinstance(archive.fs, LocalFileSystem):
         gdal_filename = f"/vsi{filename.fs.protocol}/{archive.path}/{os.fspath(filename)}"
+        # do not let GDAL write a file with the size of the archive next to it
+        rasterio.env.set_gdal_config("CPL_VSIL_GZIP_WRITE_PROPERTIES", "NO")
         with suppress(rasterio.errors.RasterioIOError):
             rasterio.open(gdal_filename).close()
             return gdal_filename
