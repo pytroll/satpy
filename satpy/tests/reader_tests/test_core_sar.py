@@ -1,14 +1,20 @@
 """Tests for the utilities shared by the SAR readers."""
 
 import datetime as dt
+import os
+import tarfile
+import zipfile
 from functools import partial
+from unittest import mock
 
+import fsspec
 import numpy as np
 import pytest
 
 pytest.importorskip("geotiepoints")
-pytest.importorskip("rasterio")
+rasterio = pytest.importorskip("rasterio")
 
+from satpy.readers.core.remote import FSFile  # noqa: E402
 from satpy.readers.core.sar import (  # noqa: E402
     ProductPartFileHandler,
     calibrate_with_factors,
@@ -16,6 +22,7 @@ from satpy.readers.core.sar import (  # noqa: E402
     full_width_chunks,
     get_units,
     grid_tie_points,
+    open_geotiff,
     parse_time,
 )
 
@@ -90,3 +97,55 @@ def test_grid_tie_points_fails_on_irregular_grids():
     tie_points = [(0, 0, 0, 60, 0), (0, 10, 1, 60, 0), (10, 0, 0, 61, 0), (10, 12, 1, 61, 0)]
     with pytest.raises(ValueError, match="not on a regular grid"):
         grid_tie_points(tie_points)
+
+
+def _write_geotiff(filename):
+    data = np.arange(60 * 40, dtype=np.uint16).reshape(60, 40)
+    with rasterio.open(filename, "w", driver="GTiff", height=60, width=40, count=1, dtype="uint16", blockysize=10,
+                       crs="EPSG:4326", transform=rasterio.transform.from_origin(10, 60, 0.01, 0.01)) as dst:
+        dst.write(data, 1)
+    return data
+
+
+def _make_zip(tmp_path, tif_filename):
+    with zipfile.ZipFile(tmp_path / "product.zip", "w") as archive:
+        archive.write(tif_filename, "product/image.tif")
+    return fsspec.filesystem("zip", fo=os.fspath(tmp_path / "product.zip"))
+
+
+def _make_tar_gz(tmp_path, tif_filename):
+    with tarfile.open(tmp_path / "product.tar.gz", "w:gz") as archive:
+        archive.add(tif_filename, "product/image.tif")
+    return fsspec.filesystem("tar", fo=os.fspath(tmp_path / "product.tar.gz"))
+
+
+@pytest.mark.parametrize("make_archive", [_make_zip, _make_tar_gz])
+def test_open_geotiff_reads_from_local_archive_without_copying_the_file(tmp_path, make_archive):
+    """Test that a geotiff in a local archive is read by gdal directly, not from a copy in memory."""
+    expected = _write_geotiff(tmp_path / "image.tif")
+    fsfile = FSFile("product/image.tif", fs=make_archive(tmp_path, tmp_path / "image.tif"))
+    with mock.patch.object(rasterio.MemoryFile, "__init__", autospec=True,
+                           side_effect=rasterio.MemoryFile.__init__) as memory_file:
+        image = open_geotiff(fsfile)
+        np.testing.assert_array_equal(image.compute(), expected)
+    memory_file.assert_not_called()
+
+
+def test_open_geotiff_reads_other_file_objects(tmp_path):
+    """Test that a geotiff that gdal can't reach by name is still read."""
+    expected = _write_geotiff(tmp_path / "image.tif")
+    filesystem = fsspec.filesystem("memory")
+    filesystem.put_file(os.fspath(tmp_path / "image.tif"), "/sar_test/image.tif")
+    image = open_geotiff(FSFile("/sar_test/image.tif", fs=filesystem), chunks=(30, 40))
+    np.testing.assert_array_equal(image.compute(), expected)
+    filesystem.rm("/sar_test", recursive=True)
+
+
+def test_open_geotiff_reads_from_archives_gdal_cannot_read(tmp_path):
+    """Test that a geotiff with a long name in a pax tar file, which gdal can't find, is still read."""
+    expected = _write_geotiff(tmp_path / "image.tif")
+    member = "product/" + "long_directory_name/" * 6 + "image.tif"
+    with tarfile.open(tmp_path / "product.tar", "w", format=tarfile.PAX_FORMAT) as archive:
+        archive.add(tmp_path / "image.tif", member)
+    fsfile = FSFile(member, fs=fsspec.filesystem("tar", fo=os.fspath(tmp_path / "product.tar")))
+    np.testing.assert_array_equal(open_geotiff(fsfile).compute(), expected)

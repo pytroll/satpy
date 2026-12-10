@@ -1,6 +1,5 @@
 """Helper functions for remote reading."""
 
-import io
 import os
 import pathlib
 import pickle  # nosec B403
@@ -165,32 +164,15 @@ def open_file_or_filename(unknown_file_thing, mode=None):
     open-able is provided then that object is passed along. In the case of
     fsspec OpenFiles their ``.open()`` method is called and the result returned.
 
-    If the opened file is a plain file on the local disk, eg from a local or a
-    caching filesystem (like fsspec's ``simplecache``), its filename is returned
-    instead, as reading libraries are more efficient with filenames than with
-    file objects.
-
     """
     if isinstance(unknown_file_thing, pathlib.Path):
-        return unknown_file_thing
-    try:
-        if mode is None:
-            f_obj = unknown_file_thing.open()
-        else:
-            f_obj = unknown_file_thing.open(mode=mode)
-    except AttributeError:
-        return unknown_file_thing
-    local_filename = _get_local_filename(f_obj)
-    if local_filename is None:
-        return f_obj
-    f_obj.close()
-    return local_filename
-
-
-def _get_local_filename(f_obj):
-    """Get the filename of a file object if it is just an uncompressed binary file open for reading on disk."""
-    # fsspec's local files wrap the actual file object
-    f_obj = getattr(f_obj, "f", f_obj)
-    if isinstance(f_obj, io.BufferedReader) and isinstance(f_obj.raw, io.FileIO) and isinstance(f_obj.name, str):
-        return f_obj.name
-    return None
+        f_obj = unknown_file_thing
+    else:
+        try:
+            if mode is None:
+                f_obj = unknown_file_thing.open()
+            else:
+                f_obj = unknown_file_thing.open(mode=mode)
+        except AttributeError:
+            f_obj = unknown_file_thing
+    return f_obj
