@@ -28,6 +28,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import warnings
 from collections import Counter
 from datetime import datetime, timezone
 from typing import Any, Mapping
@@ -54,6 +55,64 @@ from satpy.readers._uvns_wavelength import (  # noqa: F401 - re-exported for com
 from satpy.readers.core.netcdf import NetCDF4FileHandler
 
 logger = logging.getLogger(__name__)
+
+def _coerce_attribute(value):
+    """Convert attribute values netCDF4 refuses to decode into plain Python.
+
+    Compound (structured) attributes become dicts (scalar records) or lists
+    of dicts (array records); bytes are decoded to str.
+    """
+    import numpy as np
+
+    if isinstance(value, bytes):
+        return value.decode("utf-8", "replace")
+    if isinstance(value, str):
+        return value
+    if isinstance(value, np.ndarray):
+        if value.dtype.names:
+            if value.shape == ():
+                return {name: _coerce_attribute(value[name]) for name in value.dtype.names}
+            return [{name: _coerce_attribute(item[name]) for name in value.dtype.names}
+                    for item in value]
+        if value.dtype.kind in ("S", "O"):
+            return [_coerce_attribute(item) for item in value.tolist()]
+        return value.tolist()
+    if isinstance(value, np.void) and value.dtype.names:
+        return {name: _coerce_attribute(value[name]) for name in value.dtype.names}
+    if isinstance(value, np.generic):
+        item = value.item()
+        return item.decode("utf-8", "replace") if isinstance(item, bytes) else item
+    if isinstance(value, (list, tuple)):
+        return [_coerce_attribute(item) for item in value]
+    return value
+
+
+def _read_raw_attribute(filename, key, attr_name):
+    """Read an attribute netCDF4 reports as an unsupported datatype.
+
+    netCDF4 cannot decode compound (structured) attribute values; h5py can
+    read them at the HDF5 level. Returns a coerced plain-Python value, or
+    None when the attribute cannot be recovered.
+    """
+    try:
+        import h5py
+    except ImportError:
+        return None
+    parts = key.split("/")
+    group = "/".join(parts[:-1])
+    var_name = parts[-1]
+    try:
+        with h5py.File(filename, "r") as h5f:
+            node = h5f[group] if group else h5f
+            if var_name not in node:
+                return None
+            if attr_name not in node[var_name].attrs:
+                return None
+            raw = node[var_name].attrs[attr_name]
+        return _coerce_attribute(raw)
+    except Exception:
+        return None
+
 
 class UVNSFileHandler(NetCDF4FileHandler):
     """Dynamically discover and load UVNS-family file variables."""
@@ -526,6 +585,28 @@ class UVNSFileHandler(NetCDF4FileHandler):
 
         return val
 
+    def __getitem__(self, key):
+        """Read keys via the base handler, muting netCDF4 compound noise.
+
+        netCDF4 emits 'unsupported Compound type, skipping...' for structured
+        attributes it cannot decode; such values are recovered separately
+        via the h5py fallback.
+        """
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message=".*unsupported Compound.*")
+            return super().__getitem__(key)
+
+    def _open_root_store(self, *args, **kwargs):
+        """Open the root store while muting netCDF4 compound noise.
+
+        netCDF4 emits 'unsupported Compound type, skipping...' when it
+        encounters structured attribute values it cannot decode;
+        such values are recovered separately via the h5py fallback.
+        """
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message=".*unsupported Compound.*")
+            return super()._open_root_store(*args, **kwargs)
+
     def _netcdf4_fallback(self, key):
         """Read *key* eagerly with netCDF4 and cache the result."""
         val = self._read_via_netcdf4(key)
@@ -566,7 +647,9 @@ class UVNSFileHandler(NetCDF4FileHandler):
         group = "/".join(parts[:-1]) or None
         name = parts[-1]
 
-        ds = netCDF4.Dataset(self.filename)
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message=".*unsupported Compound.*")
+            ds = netCDF4.Dataset(self.filename)
         try:
             grp = ds if group is None else ds[group]
             var = grp.variables[name]
@@ -575,10 +658,19 @@ class UVNSFileHandler(NetCDF4FileHandler):
             attrs = {}
             for attr_name in var.ncattrs():
                 try:
-                    attrs[attr_name] = var.getncattr(attr_name)
+                    with warnings.catch_warnings(record=True) as caught:
+                        warnings.simplefilter("always")
+                        value = var.getncattr(attr_name)
+                    if any("unsupported Compound" in str(w.message) for w in caught):
+                        raise KeyError("unsupported Compound attribute")
+                    attrs[attr_name] = value
                 except Exception:
-                    logger.warning(
-                        "Skipping unreadable attribute %r on %r",
+                    raw = _read_raw_attribute(self.filename, key, attr_name)
+                    if raw is not None:
+                        attrs[attr_name] = raw
+                    else:
+                        logger.warning(
+                            "Skipping unreadable attribute %r on %r",
                         attr_name,
                         key,
                     )
