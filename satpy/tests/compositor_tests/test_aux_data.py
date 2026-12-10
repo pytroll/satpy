@@ -1,11 +1,17 @@
-
 """Tests for compositors using auxiliary data."""
 
+import errno
 import os
 import sys
+from pathlib import Path
 from unittest import mock
 
+import dask.array as da
+import numpy as np
 import pytest
+import rasterio
+import xarray as xr
+from pyresample.geometry import AreaDefinition
 
 import satpy
 
@@ -15,6 +21,7 @@ if sys.platform.startswith("win"):
 else:
     IMAGE_FILENAME = "/foo.tif"
     PATH_TO_IMAGE = "/path/to/image"
+
 
 class TestStaticImageCompositor:
     """Test case for the static compositor."""
@@ -62,8 +69,7 @@ class TestStaticImageCompositor:
         # absolute path to local file
         comp = StaticImageCompositor("name", filename=IMAGE_FILENAME, area="euro4")
         res = comp()
-        Scene.assert_called_once_with(reader="generic_image",
-                                      filenames=[IMAGE_FILENAME])
+        Scene.assert_called_once_with(reader="generic_image", filenames=[IMAGE_FILENAME])
         register.assert_not_called()
         retrieve.assert_not_called()
         assert res.attrs["sensor"] is None
@@ -76,8 +82,7 @@ class TestStaticImageCompositor:
         retrieve.return_value = os.path.join("data_dir", "foo.tif")
         comp = StaticImageCompositor("name", url=remote_tif, area="euro4")
         res = comp()
-        Scene.assert_called_once_with(reader="generic_image",
-                                      filenames=[os.path.join("data_dir", "foo.tif")])
+        Scene.assert_called_once_with(reader="generic_image", filenames=[os.path.join("data_dir", "foo.tif")])
         assert res.attrs["sensor"] is None
         assert "modifiers" not in res.attrs
         assert "calibration" not in res.attrs
@@ -109,3 +114,227 @@ class TestStaticImageCompositor:
             comp = StaticImageCompositor("name", filename="foo.tif")
             assert comp._url is None
             assert comp._cache_filename == os.path.join(PATH_TO_IMAGE, "foo.tif")
+
+
+@pytest.fixture
+def static_image_scene(tmp_path):
+    """Configure a composite using a local static GeoTIFF and a satellite band."""
+    source = AreaDefinition("source", "source", "", "EPSG:4326", 6, 6, (0, 0, 6, 6))
+    destination_slice = (slice(1, 5), slice(1, 5))
+    image_path = tmp_path / "20260101_0000mask.tif"
+    mask = _write_static_mask(image_path, source)
+    _write_static_composite_recipes(tmp_path, image_path)
+
+    scene = satpy.Scene()
+    scene["band"] = xr.DataArray(
+        da.arange(source.size, chunks=12, dtype=np.float32).reshape((1, *source.shape)),
+        dims=("bands", "y", "x"),
+        coords={"bands": ["L"]},
+        attrs={"area": source, "sensor": "test_static"},
+    )
+    with satpy.config.set(config_path=[str(tmp_path)], cache_dir=str(tmp_path / "cache")):
+        yield scene, source[destination_slice], mask[destination_slice]
+
+
+def _write_static_mask(image_path, area):
+    mask = np.arange(area.size, dtype=np.uint8).reshape(area.shape)
+    mask[2, 2] = 255
+    with rasterio.open(
+        image_path,
+        "w",
+        driver="GTiff",
+        dtype="uint8",
+        height=area.height,
+        width=area.width,
+        count=1,
+        nodata=255,
+        crs=area.crs,
+        transform=rasterio.transform.from_bounds(*area.area_extent, area.width, area.height),
+    ) as image:
+        image.write(mask, 1)
+    return mask
+
+
+def _write_static_composite_recipes(config_path, image_path):
+    composites_dir = config_path / "composites"
+    composites_dir.mkdir()
+    (composites_dir / "test_static.yaml").write_text(
+        f"""sensor_name: test_static
+composites:
+  mask:
+    compositor: !!python/name:satpy.composites.aux_data.StaticImageCompositor
+    filename: "{image_path.as_posix()}"
+  mask_override:
+    compositor: !!python/name:satpy.composites.aux_data.StaticImageCompositor
+    filename: "{image_path.as_posix()}"
+    resampler: kd_tree
+  result:
+    compositor: !!python/name:satpy.composites.core.GenericCompositor
+    prerequisites: [band, mask]
+""",
+        encoding="utf-8",
+    )
+
+
+class TestStaticImageCache:
+    """Tests for caching static images on destination grids."""
+
+    @pytest.mark.parametrize("request_order", ["deferred", "after_resampling"])
+    def test_static_image_projected_during_scene_resample(
+        self, static_image_scene, monkeypatch, tmp_path, request_order
+    ):
+        """Generate with one resample and lazily reuse a projected static image."""
+        from satpy.composites.aux_data import StaticImageCompositor
+
+        scene, destination, expected_mask = static_image_scene
+        if request_order == "deferred":
+            scene.load(["result"], generate=False)
+
+        projected = scene.resample(destination, resampler="nearest", unload=False)
+        if request_order == "after_resampling":
+            projected.load(["result"], unload=False)
+        assert projected["result"].attrs["area"] == destination
+        mask = projected["mask"]
+        assert isinstance(mask.data, da.Array)
+        assert mask.dtype == np.uint8
+        assert mask.attrs["_FillValue"] == 255
+        np.testing.assert_array_equal(mask.squeeze().compute(), expected_mask)
+        assert len(list((tmp_path / "cache" / "static_images").glob("*.zarr"))) == 1
+
+        load_source = mock.Mock(side_effect=AssertionError("The projected cache should supply the static image"))
+        monkeypatch.setattr(StaticImageCompositor, "_load_image", load_source)
+        fresh_scene = satpy.Scene()
+        fresh_scene["band"] = scene["band"]
+        fresh_scene.load(["result"], generate=False)
+        cached = fresh_scene.resample(destination, unload=False)
+        xr.testing.assert_identical(cached["mask"], mask)
+        load_source.assert_not_called()
+
+    def test_resample_preserves_edits_to_loaded_static_image(self, static_image_scene, monkeypatch, tmp_path):
+        """Resample the edited layer without reopening the static image."""
+        from satpy.composites.aux_data import StaticImageCompositor
+
+        scene, destination, expected_mask = static_image_scene
+        scene.load(["mask"])
+        mask = scene["mask"]
+        scene["mask"] = mask.copy(data=da.where(mask.data == 7, np.uint8(200), mask.data))
+        scene.load(["result"], generate=False)
+        load_source = mock.Mock(side_effect=AssertionError("The static image is already loaded"))
+        monkeypatch.setattr(StaticImageCompositor, "_load_image", load_source)
+
+        projected = scene.resample(destination, resampler="nearest", unload=False)
+
+        assert projected["result"].attrs["area"] == destination
+        expected = np.where(expected_mask == 7, 200, expected_mask)
+        np.testing.assert_array_equal(projected["mask"].squeeze().compute(), expected)
+        assert not (tmp_path / "cache" / "static_images").exists()
+        load_source.assert_not_called()
+
+    def test_static_image_cache_distinguishes_grid_and_resampler(self, static_image_scene, monkeypatch, tmp_path):
+        """Use the YAML resampler and distinguish grids with the same CRS and shape."""
+        from satpy.resample import base
+
+        scene, destination, _ = static_image_scene
+        alternate_grid = scene["band"].attrs["area"][:4, :4]
+        resample = mock.Mock(wraps=base.resample_dataset)
+        monkeypatch.setattr(base, "resample_dataset", resample)
+        scene.load(["mask", "mask_override"], generate=False)
+        scene.resample(destination)
+        scene.resample(alternate_grid)
+
+        static_calls = [call for call in resample.call_args_list if call.args[0].attrs["name"].startswith("mask")]
+        assert [call.kwargs["resampler"] for call in static_calls].count("nearest") == 2
+        assert [call.kwargs["resampler"] for call in static_calls].count("kd_tree") == 2
+        assert len(list((tmp_path / "cache" / "static_images").glob("*.zarr"))) == 4
+
+
+    def test_static_image_skips_cache_on_matching_grid(self, static_image_scene, monkeypatch, tmp_path):
+        """Use the source image directly when its grid is the destination grid."""
+        from satpy.resample import base
+
+        scene, _, expected_mask = static_image_scene
+        destination = scene["band"].attrs["area"]
+        resample = mock.Mock(wraps=base.resample_dataset)
+        monkeypatch.setattr(base, "resample_dataset", resample)
+        scene.load(["result"], generate=False)
+        projected = scene.resample(destination, unload=False)
+
+        assert projected["result"].attrs["area"] == destination
+        np.testing.assert_array_equal(projected["mask"].squeeze()[1:5, 1:5].compute(), expected_mask)
+        assert [call.args[0].attrs["name"] for call in resample.call_args_list] == ["band"]
+        assert not (tmp_path / "cache" / "static_images").exists()
+
+
+    @pytest.mark.parametrize("operation", ["slice", "crop", "aggregate"])
+    def test_static_image_loaded_after_grid_change(self, static_image_scene, operation):
+        """Project a newly requested static image to the scene's updated grid."""
+        scene, destination, _ = static_image_scene
+        projected = scene.resample(destination)
+        subset = (slice(1, 3), slice(1, 3))
+        if operation == "slice":
+            projected = projected[:, *subset]
+        elif operation == "crop":
+            projected = projected.crop(area=destination[subset])
+        else:
+            projected = projected.aggregate(y=2, x=2)
+
+        updated_area = projected["band"].attrs["area"]
+        assert updated_area != destination
+        projected.load(["result"], unload=False)
+
+        assert projected["result"].attrs["area"] == updated_area
+        assert projected["mask"].attrs["area"] == updated_area
+        assert projected["mask"].shape[-2:] == updated_area.shape
+
+
+    def test_static_image_cache_write_error(self, static_image_scene, monkeypatch, tmp_path):
+        """Report a failed cache write with the grid, resampler, and underlying error."""
+        scene, destination, _ = static_image_scene
+        scene.load(["mask"], generate=False)
+        error = OSError(errno.ENOSPC, "Disk full")
+        monkeypatch.setattr(xr.Dataset, "to_zarr", mock.Mock(side_effect=error))
+
+        with pytest.raises(RuntimeError, match="Could not write static image Zarr cache") as raised:
+            scene.resample(destination)
+
+        assert str(tmp_path / "cache" / "static_images") in str(raised.value)
+        assert f"destination area {destination.area_id!r} with resampler 'nearest'" in str(raised.value)
+        assert raised.value.__cause__ is error
+
+
+    @pytest.mark.parametrize("error_number", [errno.ENOTEMPTY, errno.EACCES])
+    def test_static_image_cache_publication_error(self, static_image_scene, monkeypatch, error_number):
+        """Use the winning store for a rename collision and surface other rename failures."""
+        scene, destination, _ = static_image_scene
+        scene.load(["mask"], generate=False)
+        rename = Path.rename
+        error = OSError(error_number, "Simulated rename failure")
+
+        def publish_then_fail(temporary_store, store):
+            rename(temporary_store, store)
+            raise error
+
+        monkeypatch.setattr(Path, "rename", publish_then_fail)
+        if error_number == errno.ENOTEMPTY:
+            assert scene.resample(destination)["mask"].attrs["area"] == destination
+        else:
+            with pytest.raises(RuntimeError, match="Could not write static image Zarr cache") as raised:
+                scene.resample(destination)
+            assert raised.value.__cause__ is error
+
+
+    def test_static_image_cache_open_error(self, static_image_scene, monkeypatch, tmp_path):
+        """Report an unreadable store and keep it in place."""
+        scene, destination, _ = static_image_scene
+        scene.load(["mask"], generate=False)
+        scene.resample(destination)
+        store, = (tmp_path / "cache" / "static_images").glob("*.zarr")
+        error = ValueError("Invalid Zarr metadata")
+        monkeypatch.setattr(xr, "open_zarr", mock.Mock(side_effect=error))
+
+        with pytest.raises(RuntimeError, match="Could not open static image Zarr cache") as raised:
+            scene.resample(destination)
+
+        assert str(store) in str(raised.value)
+        assert raised.value.__cause__ is error
+        assert store.is_dir()

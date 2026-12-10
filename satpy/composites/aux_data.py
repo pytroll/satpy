@@ -3,8 +3,14 @@
 
 from __future__ import annotations
 
+import errno
 import logging
 import os
+from datetime import datetime
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import xarray as xr
 
 import satpy
 from satpy.aux_download import DataDownloadMixin
@@ -21,7 +27,7 @@ class StaticImageCompositor(GenericCompositor, DataDownloadMixin):
 
     """
 
-    def __init__(self, name, filename=None, url=None, known_hash=None, area=None,  # noqa: D417
+    def __init__(self, name, filename=None, url=None, known_hash=None, area=None, resampler="nearest",  # noqa: D417
                  **kwargs):
         """Collect custom configuration values.
 
@@ -45,6 +51,7 @@ class StaticImageCompositor(GenericCompositor, DataDownloadMixin):
                 for more information.
             area (str): Name of area definition for the image.  Optional
                 for images with built-in area definitions (geotiff).
+            resampler (str): Resampler for projecting the image to a scene's destination grid.
 
         Use cases:
             1. url + no filename:
@@ -69,6 +76,7 @@ class StaticImageCompositor(GenericCompositor, DataDownloadMixin):
         self._cache_filename = filename
         self._url = url
         self._known_hash = known_hash
+        self._resampler = resampler
         self.area = None
         if area is not None:
             from satpy.area import get_area_def
@@ -125,10 +133,86 @@ class StaticImageCompositor(GenericCompositor, DataDownloadMixin):
             return self._cache_filename
         return retrieve(self._cache_key)
 
-    def __call__(self, *args, **kwargs):
-        """Call the compositor."""
+    def __call__(self, *args, destination_area=None, **kwargs):
+        """Load the static image, using the projected cache when a destination is provided."""
+        if destination_area is None:
+            return self._load_image(self._retrieve_data_file())
+
+        local_file = None
+        # A verified remote hash lets us check the cache before retrieving the source.
+        if os.path.isabs(self._cache_filename) or not self._known_hash:
+            local_file = self._retrieve_data_file()
+        store = self._projected_store(destination_area, local_file)
+        if not store.exists():
+            if local_file is None:
+                local_file = self._retrieve_data_file()
+            img = self._load_image(local_file)
+            if img.attrs["area"] == destination_area:
+                from satpy.coords import add_crs_xy_coords
+
+                img.attrs["area"] = destination_area
+                return add_crs_xy_coords(img, destination_area)
+            self._write_projected_store(store, img, destination_area)
+        return self._open_projected_store(store, destination_area)
+
+    def _projected_store(self, destination_area, local_file):
+        from satpy.resample.base import _hash_dict
+
+        source = {"url": self._url, "hash": self._known_hash}
+        if local_file is not None:
+            stat = os.stat(local_file)
+            source.update(path=os.path.realpath(local_file), size=stat.st_size, mtime=stat.st_mtime_ns)
+        key = _hash_dict({
+            "version": 1,
+            "source": source,
+            "source_area": self.area.update_hash().hexdigest() if self.area is not None else None,
+            "resampler": self._resampler,
+        }, destination_area.update_hash()).hexdigest()
+        return Path(satpy.config.get("cache_dir")) / "static_images" / f"{key}.zarr"
+
+    def _write_projected_store(self, store, img, destination_area):
+        from satpy.cf.attrs import encode_attrs_to_cf
+        from satpy.resample.base import resample_dataset
+
+        img = resample_dataset(img, destination_area, resampler=self._resampler)
+        img = img.drop_vars("crs", errors="ignore").drop_encoding()
+        attrs = {key: value for key, value in img.attrs.items()
+                 if key not in self.attrs and key not in ("area", "_satpy_id", "_satpy_id_keys")}
+        img.attrs = encode_attrs_to_cf(attrs)
+        try:
+            store.parent.mkdir(parents=True, exist_ok=True)
+            with TemporaryDirectory(dir=store.parent) as tmp_dir:
+                temporary_store = Path(tmp_dir) / store.name
+                img.chunk("auto").to_dataset(name="image").to_zarr(temporary_store, zarr_format=2)
+                # Publish the complete store so concurrent readers never see a partial write.
+                try:
+                    temporary_store.rename(store)
+                except OSError as exc:
+                    if exc.errno not in (errno.EEXIST, errno.ENOTEMPTY) or not store.is_dir():
+                        raise
+        except Exception as exc:
+            raise RuntimeError(
+                f"Could not write static image Zarr cache at {store} for destination area "
+                f"{destination_area.area_id!r} with resampler {self._resampler!r}: {exc}"
+            ) from exc
+
+    def _open_projected_store(self, store, destination_area):
+        from satpy.coords import add_crs_xy_coords
+
+        try:
+            img = xr.open_zarr(store, mask_and_scale=False)["image"]
+            for key in ("start_time", "end_time"):
+                if key in img.attrs:
+                    img.attrs[key] = datetime.fromisoformat(img.attrs[key])
+        except Exception as exc:
+            raise RuntimeError(f"Could not open static image Zarr cache at {store}: {exc}") from exc
+        img.attrs.update(self.attrs, area=destination_area, sensor=None)
+        img.attrs.pop("modifiers", None)
+        img.attrs.pop("calibration", None)
+        return add_crs_xy_coords(img, destination_area)
+
+    def _load_image(self, local_file):
         from satpy import Scene
-        local_file = self._retrieve_data_file()
         scn = Scene(reader="generic_image", filenames=[local_file])
         scn.load(["image"])
         img = scn["image"]

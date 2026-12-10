@@ -14,6 +14,7 @@ from xarray import DataArray
 
 import satpy
 from satpy.area import get_area_def
+from satpy.composites.aux_data import StaticImageCompositor
 from satpy.composites.config_loader import load_compositor_configs_for_sensors
 from satpy.composites.core import IncompatibleAreas
 from satpy.dataset import DataID, DataQuery, DatasetDict, combine_metadata, dataset_walker, replace_anc
@@ -155,6 +156,7 @@ class Scene:
         self._wishlist = set()
         self._dependency_tree = DependencyTree(self._readers)
         self._resamplers = {}
+        self._destination_area = None
 
     @property
     def wishlist(self):
@@ -612,6 +614,7 @@ class Scene:
         new_scn = self.__class__()
         new_scn.attrs = self.attrs.copy()
         new_scn._dependency_tree = self._dependency_tree.copy()
+        new_scn._destination_area = self._destination_area
         if datasets is None:
             datasets = self.keys()
         self._copy_datasets_and_wishlist(new_scn, datasets)
@@ -707,7 +710,19 @@ class Scene:
             else:
                 new_area = None
             new_scn._slice_datasets(dataset_ids, key, new_area)
+        new_scn._update_destination_area()
         return new_scn
+
+    def _update_destination_area(self):
+        """Update existing destination area with current area of an already resampled Scene.
+
+        Used when cropping, slicing, or otherwise modifying a Scene that has already been
+        resampled to a destination area.
+        """
+        if self._destination_area is None:
+            return
+        areas = [area for area, _ in self.iter_by_area() if area is not None]
+        self._destination_area = areas[0] if len(areas) == 1 else None
 
     def crop(
             self,
@@ -793,6 +808,7 @@ class Scene:
                     src_area, area, ll_bbox, xy_bbox
                 )
 
+        new_scn._update_destination_area()
         return new_scn
 
     def aggregate(self, dataset_ids=None, boundary="trim", side="left", func="mean", **dim_kwargs):
@@ -839,6 +855,7 @@ class Scene:
                 new_scn._datasets[ds_id].attrs = self[ds_id].attrs.copy()
                 new_scn._datasets[ds_id].attrs["area"] = target_area
                 new_scn._datasets[ds_id].attrs["resolution"] = resolution
+        new_scn._update_destination_area()
         return new_scn
 
     def get(self, key, default=None):
@@ -893,6 +910,7 @@ class Scene:
         new_datasets = {}
         datasets = list(new_scn._datasets.values())
         destination_area = self._get_finalized_destination_area(destination_area, new_scn)
+        new_scn._destination_area = destination_area
 
         resamplers = {}
         reductions = {}
@@ -1645,9 +1663,13 @@ class Scene:
             return
 
         try:
+            # Let static compositors use the destination grid when first generated after resampling.
+            compositor_kwargs = comp_node.name.to_dict()
+            if isinstance(compositor, StaticImageCompositor) and isinstance(self._destination_area, AreaDefinition):
+                compositor_kwargs["destination_area"] = self._destination_area
             composite = compositor(prereq_datasets,
                                    optional_datasets=optional_datasets,
-                                   **comp_node.name.to_dict())
+                                   **compositor_kwargs)
             cid = DataID.new_id_from_dataarray(composite)
             self._datasets[cid] = composite
 
