@@ -6,6 +6,7 @@ from enum import Enum
 from pathlib import Path
 from zipfile import ZipFile
 
+import dask
 import numpy as np
 import pytest
 import yaml
@@ -20,6 +21,7 @@ from satpy._config import PACKAGE_CONFIG_PATH  # noqa: E402
 from satpy.dataset import DataQuery  # noqa: E402
 from satpy.dataset.dataid import DataID  # noqa: E402
 from satpy.readers.sar_c_safe import Calibrator, Denoiser, SAFEXMLAnnotation  # noqa: E402
+from satpy.tests.utils import CustomScheduler  # noqa: E402
 
 rasterio = pytest.importorskip("rasterio")
 
@@ -253,7 +255,7 @@ class TestSAFEGRD:
         calibration = Calibration.sigma_nought
         xarr = measurement_filehandler.get_dataset(DataQuery(name="measurement", polarization="vv",
                                                    calibration=calibration, quantity="natural"), info=dict())
-        expected = np.array([[np.nan, 0.02707529], [2.55858416, 3.27611055]], dtype=np.float32)
+        expected = np.array([[np.nan, 0.02707470], [2.55858345, 3.27610993]], dtype=np.float32)
         np.testing.assert_allclose(xarr.values[:2, :2], expected, rtol=2e-7)
         assert xarr.dtype == np.float32
         assert xarr.compute().dtype == np.float32
@@ -263,10 +265,18 @@ class TestSAFEGRD:
         calibration = Calibration.sigma_nought
         xarr = measurement_filehandler.get_dataset(DataQuery(name="measurement", polarization="vv",
                                                    calibration=calibration, quantity="dB"), info=dict())
-        expected = np.array([[np.nan, -15.674268], [4.079997, 5.153585]], dtype=np.float32)
+        expected = np.array([[np.nan, -15.674363], [4.079996, 5.153585]], dtype=np.float32)
         np.testing.assert_allclose(xarr.values[:2, :2], expected, rtol=1e-6)
         assert xarr.dtype == np.float32
         assert xarr.compute().dtype == np.float32
+
+    def test_reading_is_lazy(self, measurement_filehandler):
+        """Test that nothing is computed when getting the dataset."""
+        query = DataQuery(name="measurement", polarization="vv", calibration=Calibration.gamma, quantity="dB")
+        with dask.config.set(scheduler=CustomScheduler(max_computes=0)):
+            xarr = measurement_filehandler.get_dataset(query, info=dict())
+        assert xarr.attrs["units"] == "dB"
+        assert xarr.chunks == ((10,), (10,))
 
     def test_read_lon_lats(self, measurement_filehandler):
         """Test reading lons and lats."""
@@ -400,13 +410,13 @@ noise_xml = b"""<?xml version="1.0" encoding="UTF-8"?>
       <noiseRangeLut count="6">0.00000e+00 2.00000e+00 4.00000e+00 6.00000e+00 8.00000e+00 9.00000e+00</noiseRangeLut>
     </noiseRangeVector>
     <noiseRangeVector>
-      <azimuthTime>2020-03-15T05:04:28.137817</azimuthTime>
+      <azimuthTime>2020-03-15T05:04:28.167809</azimuthTime>
       <line>5</line>
       <pixel count="6">0 2 4 7 8 9</pixel>
       <noiseRangeLut count="6">0.00000e+00 2.00000e+00 4.00000e+00 7.00000e+00 8.00000e+00 9.00000e+00</noiseRangeLut>
     </noiseRangeVector>
     <noiseRangeVector>
-      <azimuthTime>2020-03-15T05:04:28.137817</azimuthTime>
+      <azimuthTime>2020-03-15T05:04:28.191802</azimuthTime>
       <line>9</line>
       <pixel count="6">0 2 5 7 8 9</pixel>
       <noiseRangeLut count="6">0.00000e+00 2.00000e+00 5.00000e+00 7.00000e+00 8.00000e+00 9.00000e+00</noiseRangeLut>
@@ -499,13 +509,13 @@ noise_xml_with_holes = b"""<?xml version="1.0" encoding="UTF-8"?>
       <noiseRangeLut count="6">0.00000e+00 2.00000e+00 4.00000e+00 6.00000e+00 8.00000e+00 9.00000e+00</noiseRangeLut>
     </noiseRangeVector>
     <noiseRangeVector>
-      <azimuthTime>2020-03-15T05:04:28.137817</azimuthTime>
+      <azimuthTime>2020-03-15T05:04:28.167809</azimuthTime>
       <line>5</line>
       <pixel count="6">0 2 4 7 8 9</pixel>
       <noiseRangeLut count="6">0.00000e+00 2.00000e+00 4.00000e+00 7.00000e+00 8.00000e+00 9.00000e+00</noiseRangeLut>
     </noiseRangeVector>
     <noiseRangeVector>
-      <azimuthTime>2020-03-15T05:04:28.137817</azimuthTime>
+      <azimuthTime>2020-03-15T05:04:28.191802</azimuthTime>
       <line>9</line>
       <pixel count="6">0 2 5 7 8 9</pixel>
       <noiseRangeLut count="6">0.00000e+00 2.00000e+00 5.00000e+00 7.00000e+00 8.00000e+00 9.00000e+00</noiseRangeLut>
@@ -684,76 +694,134 @@ calibration_xml = b"""<?xml version="1.0" encoding="UTF-8"?>
 """
 
 
+legacy_noise_xml = b"""<?xml version="1.0" encoding="UTF-8"?>
+<noise>
+  <noiseVectorList count="3">
+    <noiseVector>
+      <azimuthTime>2017-02-10T10:12:47.526515</azimuthTime>
+      <line>0</line>
+      <pixel count="4">0 3 6 9</pixel>
+      <noiseLut count="4">1.00000e+00 4.00000e+00 0.00000e+00 0.00000e+00</noiseLut>
+    </noiseVector>
+    <noiseVector>
+      <azimuthTime>2017-02-10T10:12:48.526515</azimuthTime>
+      <line>4</line>
+      <pixel count="4">0 3 6 9</pixel>
+      <noiseLut count="4">3.00000e+00 6.00000e+00 9.00000e+00 1.20000e+01</noiseLut>
+    </noiseVector>
+    <noiseVector>
+      <azimuthTime>2017-02-10T10:12:49.526515</azimuthTime>
+      <line>8</line>
+      <pixel count="4">0 3 6 9</pixel>
+      <noiseLut count="4">3.00000e+00 6.00000e+00 9.00000e+00 1.20000e+01</noiseLut>
+    </noiseVector>
+  </noiseVectorList>
+</noise>
+"""
+
+
+@pytest.fixture(scope="module")
+def legacy_noise_filehandler(annotation_filehandler, tmp_path_factory):
+  """Create a noise filehandler from data with range noise vectors only."""
+  filename_info = dict(start_time=START_TIME, end_time=END_TIME, polarization="vv")
+  noise_xml_file = tmp_path_factory.mktemp("data") / "legacy_noise.xml"
+  with open(noise_xml_file, "wb") as fd:
+    fd.write(legacy_noise_xml)
+  return Denoiser(noise_xml_file, filename_info, None, image_shape=annotation_filehandler.image_shape)
+
+
 class TestSAFEXMLNoise:
     """Test the SAFE XML Noise file handler."""
 
     def setup_method(self):
         """Set up the test case."""
-        self.expected_azimuth_noise = np.array([[np.nan, 1, 1, 1, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan],
-                                                [np.nan, 1, 1, 1, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan],
-                                                [2, 2, 3, 3, 3, 4, 4, 4, 4, np.nan],
-                                                [2, 2, 3, 3, 3, 4, 4, 4, 4, np.nan],
-                                                [2, 2, 3, 3, 3, 4, 4, 4, 4, np.nan],
-                                                [2, 2, 5, 5, 5, 5, 6, 6, 6, 6],
-                                                [2, 2, 5, 5, 5, 5, 6, 6, 6, 6],
-                                                [2, 2, 5, 5, 5, 5, 6, 6, 6, 6],
-                                                [2, 2, 7, 7, 7, 7, 7, 8, 8, 8],
-                                                [2, 2, 7, 7, 7, 7, 7, 8, 8, 8],
-                                                ])
+        # The noise values of 0 (first sample of the range vectors) are not used.
+        # The blocks of the subswaths IW2 and IW3 on lines 2 to 4 do not contain any range vector, so the one on
+        # line 5 is used, and only its samples within the same subswath.
+        self.expected_noise = np.array([[np.nan, 2, 2, 2, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan],
+                                        [np.nan, 2, 2, 2, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan],
+                                        [4, 4, 6, 9, 12, 28, 28, 28, 32, np.nan],
+                                        [4, 4, 6, 9, 12, 28, 28, 28, 32, np.nan],
+                                        [4, 4, 6, 9, 12, 28, 28, 28, 32, np.nan],
+                                        [4, 4, 10, 15, 20, 20, 42, 42, 48, 54],
+                                        [4, 4, 10, 15, 20, 20, 42, 42, 48, 54],
+                                        [4, 4, 10, 15, 20, 20, 42, 42, 48, 54],
+                                        [4, 4, 14, 21, 28, 35, 35, 56, 64, 72],
+                                        [4, 4, 14, 21, 28, 35, 35, 56, 64, 72],
+                                        ])
 
-        self.expected_range_noise = np.array([[0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
-                                              [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
-                                              [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
-                                              [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
-                                              [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
-                                              [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
-                                              [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
-                                              [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
-                                              [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
-                                              [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
-                                              ])
-
-        self.expected_azimuth_noise_with_holes = np.array(
-            [[np.nan, np.nan, np.nan, 1, 1, 1, np.nan, np.nan, np.nan, np.nan],
-             [2, 2, np.nan, 1, 1, 1, np.nan, np.nan, np.nan, np.nan],
-             [2, 2, np.nan, 1, 1, 1, np.nan, np.nan, 3, 3],
-             [2, 2, 4, 4, 5, 5, np.nan, np.nan, 3, 3],
-             [2, 2, 4, 4, 5, 5, 6, 6, 3, 3],
-             [2, 2, 4, 4, 7, 7, 7, 8, 8, 8],
-             [9, 9, 9, 9, 7, 7, 7, 8, 8, 8],
-             [9, 9, 9, 9, 7, 7, 7, 8, 8, 8],
-             [10, np.nan, 11, 11, 12, 12, np.nan, np.nan, np.nan, np.nan],
-             [10, np.nan, 11, 11, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan]
+        self.expected_noise_with_holes = np.array(
+            [[np.nan, np.nan, np.nan, 4, 4, 4, np.nan, np.nan, np.nan, np.nan],
+             [4, 4, np.nan, 4, 4, 4, np.nan, np.nan, np.nan, np.nan],
+             [4, 4, np.nan, 4, 4, 4, np.nan, np.nan, 24, 27],
+             [4, 4, 8, 8, 20, 20, np.nan, np.nan, 24, 27],
+             [4, 4, 8, 8, 20, 20, 42, 42, 24, 27],
+             [4, 4, 8, 8, 28, 28, 28, 56, 64, 72],
+             [18, 18, 18, 18, 28, 28, 28, 56, 64, 72],
+             [18, 18, 18, 18, 28, 28, 28, 56, 64, 72],
+             [20, np.nan, 22, 22, 48, 60, np.nan, np.nan, np.nan, np.nan],
+             [20, np.nan, 22, 22, np.nan, np.nan, np.nan, np.nan, np.nan, np.nan]
              ])
 
-    def test_azimuth_noise_array(self, noise_filehandler):
-        """Test reading the azimuth-noise array."""
-        res = noise_filehandler.azimuth_noise_reader.read_azimuth_noise_array()
-        np.testing.assert_array_equal(res, self.expected_azimuth_noise)
-
-    def test_azimuth_noise_array_with_holes(self, noise_with_holes_filehandler):
-        """Test reading the azimuth-noise array."""
-        res = noise_with_holes_filehandler.azimuth_noise_reader.read_azimuth_noise_array()
-        np.testing.assert_array_equal(res, self.expected_azimuth_noise_with_holes)
-
-    def test_range_noise_array(self, noise_filehandler):
-        """Test reading the range-noise array."""
-        res = noise_filehandler.read_range_noise_array(chunks=5)
-        np.testing.assert_allclose(res, self.expected_range_noise)
+        # The first vector has no noise for the last samples, so the following vector is used there.
+        self.expected_legacy_noise = np.array([[1, 2, 3, 4, 4, 4, 4, 4, 4, 4],
+                                               [1.5, 2.5, 3.5, 4.5, 4.75, 5, 5.25, 5.5, 5.75, 6],
+                                               [2, 3, 4, 5, 5.5, 6, 6.5, 7, 7.5, 8],
+                                               [2.5, 3.5, 4.5, 5.5, 6.25, 7, 7.75, 8.5, 9.25, 10],
+                                               [3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+                                               [3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+                                               [3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+                                               [3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+                                               [3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+                                               [3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+                                               ])
 
     def test_get_noise_dataset(self, noise_filehandler):
         """Test using get_dataset for the noise."""
         query = DataQuery(name="noise", polarization="vv")
         res = noise_filehandler.get_dataset(query, {})
-        np.testing.assert_allclose(res, self.expected_azimuth_noise * self.expected_range_noise)
+        np.testing.assert_allclose(res, self.expected_noise)
         assert res.dtype == np.float32
         assert res.compute().dtype == np.float32
 
-    def test_get_noise_dataset_has_right_chunk_size(self, noise_filehandler):
+    def test_get_noise_dataset_with_holes(self, noise_with_holes_filehandler):
+        """Test getting the noise when the blocks do not cover the image."""
+        query = DataQuery(name="noise", polarization="vv")
+        res = noise_with_holes_filehandler.get_dataset(query, {})
+        np.testing.assert_allclose(res, self.expected_noise_with_holes)
+
+    def test_get_legacy_noise_dataset(self, legacy_noise_filehandler):
+        """Test getting the noise when only range noise vectors are provided."""
+        query = DataQuery(name="noise", polarization="vv")
+        res = legacy_noise_filehandler.get_dataset(query, {})
+        np.testing.assert_allclose(res, self.expected_legacy_noise)
+        assert res.dtype == np.float32
+
+    def test_noise_vector_lines_are_computed_from_their_time(self, annotation_filehandler, tmp_path):
+        """Test that the time of the noise vectors is used for their line when the line times are available."""
+        # shift the line numbers of the range vectors, that are on lines 0, 5 and 9 according to their time
+        shifted_noise_xml = (noise_xml.replace(b"<line>5</line>", b"<line>7</line>")
+                             .replace(b"<line>9</line>", b"<line>12</line>"))
+        assert shifted_noise_xml != noise_xml
+        noise_file = tmp_path / "shifted_noise.xml"
+        noise_file.write_bytes(shifted_noise_xml)
+        filename_info = dict(start_time=START_TIME, end_time=END_TIME, polarization="vv")
+        query = DataQuery(name="noise", polarization="vv")
+
+        shifted = Denoiser(noise_file, filename_info, None, image_shape=annotation_filehandler.image_shape)
+        assert not np.allclose(shifted.get_dataset(query, {}), self.expected_noise, equal_nan=True)
+
+        timed = Denoiser(noise_file, filename_info, None, image_shape=annotation_filehandler.image_shape,
+                         line_times=annotation_filehandler.line_times)
+        np.testing.assert_allclose(timed.get_dataset(query, {}), self.expected_noise)
+
+    @pytest.mark.parametrize("chunks", [3, (4, 7)])
+    def test_get_noise_dataset_has_right_chunk_size(self, noise_filehandler, chunks):
         """Test using get_dataset for the noise has right chunk size in result."""
         query = DataQuery(name="noise", polarization="vv")
-        res = noise_filehandler.get_dataset(query, {}, chunks=3)
-        assert res.data.chunksize == (3, 3)
+        res = noise_filehandler.get_dataset(query, {}, chunks=chunks)
+        assert res.data.chunksize == ((chunks, chunks) if isinstance(chunks, int) else chunks)
+        np.testing.assert_allclose(res, self.expected_noise)
 
 
 class TestSAFEXMLCalibration:
@@ -852,7 +920,7 @@ def test_reading_from_reader(measurement_file, calibration_file, noise_file, ann
   dataset_dict = reader.load([query])
   array = dataset_dict["measurement"]
   np.testing.assert_allclose(array.attrs["area"].lons, expected_longitudes)
-  expected_db = np.array([[np.nan, -15.674268], [4.079997, 5.153585]])
+  expected_db = np.array([[np.nan, -15.674363], [4.079996, 5.153585]])
   np.testing.assert_allclose(array.values[:2, :2], expected_db, rtol=1e-6)
   assert array.dtype == np.float32
   assert array.compute().dtype == np.float32
