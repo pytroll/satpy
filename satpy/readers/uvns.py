@@ -562,7 +562,7 @@ class UVNSFileHandler(NetCDF4FileHandler):
         if record is not None and record.is_compound:
             if key in self.cached_variables:
                 return self.cached_variables[key]
-            logger.warning(
+            logger.debug(
                 "Reading compound-dtype variable via netCDF4 fallback: %s",
                 key,
             )
@@ -571,7 +571,7 @@ class UVNSFileHandler(NetCDF4FileHandler):
         try:
             val = super()._get_item(key, always_cache)
         except Exception:
-            logger.warning(
+            logger.debug(
                 "Standard read failed for %s; trying netCDF4 fallback",
                 key,
                 exc_info=True,
@@ -748,7 +748,7 @@ class UVNSFileHandler(NetCDF4FileHandler):
                         key,
                     )
 
-            logger.warning(
+            logger.debug(
                 "Loaded variable via netCDF4 fallback: %s (dtype=%s)",
                 key,
                 data.dtype,
