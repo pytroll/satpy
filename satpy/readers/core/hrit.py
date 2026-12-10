@@ -154,6 +154,10 @@ def parse_header_dict(
 class HRITFileHandler(BaseFileHandler):
     """HRIT standard format reader."""
 
+    # Count used for pixels missing from the end of a truncated file. If None,
+    # reading a truncated file is an error.
+    _truncated_fill_value: int | None = None
+
     def __init__(self, filename, filename_info, filetype_info, hdr_info):
         """Initialize the reader."""
         super().__init__(filename, filename_info, filetype_info)
@@ -279,7 +283,7 @@ class HRITFileHandler(BaseFileHandler):
     def read_band(self, key, info):
         """Read the data."""
         output_dtype, output_shape = self._get_output_info()
-        return da.from_delayed(_read_data(self.filename, self.mda),
+        return da.from_delayed(_read_data(self.filename, self.mda, self._truncated_fill_value),
                                shape=output_shape,
                                dtype=output_dtype)
 
@@ -296,17 +300,27 @@ class HRITFileHandler(BaseFileHandler):
 
 
 @dask.delayed
-def _read_data(filename, mda):
-    return HRITSegment(filename, mda).read_data()
+def _read_data(filename, mda, truncated_fill_value=None):
+    return HRITSegment(filename, mda, truncated_fill_value=truncated_fill_value).read_data()
 
 
 class HRITSegment:
-    """An HRIT segment with data."""
+    """An HRIT segment with data.
 
-    def __init__(self, filename, mda):
+    Args:
+        filename: File to read the segment from.
+        mda: Header metadata of the file.
+        truncated_fill_value: Count to use for pixels missing from the end of
+            a truncated file. Only supported for 16-bit data. If None
+            (default), reading a truncated file raises a ValueError.
+
+    """
+
+    def __init__(self, filename, mda, truncated_fill_value=None):
         """Set up the segment."""
         self.filename = filename
         self.mda = mda
+        self.truncated_fill_value = truncated_fill_value
         self.lines = mda["number_of_lines"]
         self.cols = mda["number_of_columns"]
         self.bpp = mda["number_of_bits_per_pixel"]
@@ -315,11 +329,27 @@ class HRITSegment:
 
     def read_data(self):
         """Read the data."""
-        data = self._read_data_from_file()
+        data = self._fill_truncated(self._read_data_from_file())
         if self.bpp == 10:
             data = dec10216(data)
         data = data.reshape((self.lines, self.cols))
         return data
+
+    def _fill_truncated(self, data):
+        """Fill in data missing from the end of the file or raise an error if not allowed to."""
+        _, (expected_size,) = self._get_input_info()
+        if data.size >= expected_size:
+            return data
+
+        msg = (f"HRIT file is truncated, only {data.nbytes} of {expected_size * data.itemsize} "
+               f"bytes of image data found: {self.filename}")
+        if self.truncated_fill_value is None or self.bpp != 16:
+            raise ValueError(msg)
+
+        logger.warning("%s. Missing pixels will be filled.", msg)
+        filled = np.full(expected_size, self.truncated_fill_value, dtype=data.dtype)
+        filled[:data.size] = data
+        return filled
 
     def _read_data_from_file(self):
         if self._is_file_like():
@@ -335,12 +365,7 @@ class HRITSegment:
         with utils.unzip_context(self.filename) as fn:
 
             if self.compressed:
-                return np.frombuffer(
-                    decompress_file(fn),
-                    offset=self.offset,
-                    dtype=dtype,
-                    count=np.prod(shape)
-                )
+                return self._read_buffer(decompress_file(fn))
             else:
                 return np.fromfile(
                     fn,
@@ -351,18 +376,25 @@ class HRITSegment:
 
     def _read_file_like(self):
         # filename is likely to be a file-like object, already in memory
-        dtype, shape = self._get_input_info()
         with utils.generic_open(self.filename, mode="rb") as fp:
             decompressed_buffer = fp.read()
             if self.compressed:
                 decompressed_buffer = decompress_buffer(decompressed_buffer)
-            no_elements = np.prod(shape)
-            return np.frombuffer(
-                decompressed_buffer,
-                dtype=np.dtype(dtype),
-                count=no_elements.item(),
-                offset=self.offset
-            ).reshape(shape)
+            return self._read_buffer(decompressed_buffer)
+
+    def _read_buffer(self, buffer):
+        """Get the image data from the buffer, which is less than expected if the file is truncated."""
+        dtype, (expected_size,) = self._get_input_info()
+        dtype = np.dtype(dtype)
+        available_size = max(len(buffer) - int(self.offset), 0) // dtype.itemsize
+        if available_size == 0:
+            return np.empty(0, dtype=dtype)
+        return np.frombuffer(
+            buffer,
+            dtype=dtype,
+            count=min(expected_size, available_size),
+            offset=self.offset
+        )
 
     def _get_input_info(self):
         total_bits = int(self.lines) * int(self.cols) * int(self.bpp)
