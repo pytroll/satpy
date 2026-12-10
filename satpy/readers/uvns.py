@@ -117,6 +117,26 @@ def _read_raw_attribute(filename, key, attr_name):
 class UVNSFileHandler(NetCDF4FileHandler):
     """Dynamically discover and load UVNS-family file variables."""
 
+    def read_variable(self, *args, **kwargs):
+        """Read a variable with the duplicate-dimension notice muted."""
+        with warnings.catch_warnings():
+            warnings.filterwarnings(
+                "ignore",
+                message="Duplicate dimension names present",
+                category=UserWarning,
+            )
+            return super().read_variable(*args, **kwargs)
+
+    def _get_dataset(self, *args, **kwargs):
+        """Open the dataset with the duplicate-dimension notice muted."""
+        with warnings.catch_warnings():
+            warnings.filterwarnings(
+                "ignore",
+                message="Duplicate dimension names present",
+                category=UserWarning,
+            )
+            return super()._get_dataset(*args, **kwargs)
+
     def __init__(
         self,
         filename,
@@ -559,7 +579,10 @@ class UVNSFileHandler(NetCDF4FileHandler):
         """
         record = self._uvns_record(key)
 
-        if record is not None and record.is_compound:
+        if record is not None and (
+            record.is_compound
+            or len(set(record.dimensions)) != len(record.dimensions)
+        ):
             if key in self.cached_variables:
                 return self.cached_variables[key]
             logger.debug(
@@ -665,6 +688,11 @@ class UVNSFileHandler(NetCDF4FileHandler):
         via the h5py fallback.
         """
         with warnings.catch_warnings():
+            warnings.filterwarnings(
+                "ignore",
+                message="Duplicate dimension names present",
+                category=UserWarning,
+            )
             warnings.filterwarnings("ignore", message=".*unsupported Compound.*")
             data = super().__getitem__(key)
         return self._broadcast_geographic_axis(key, data)
@@ -677,6 +705,11 @@ class UVNSFileHandler(NetCDF4FileHandler):
         such values are recovered separately via the h5py fallback.
         """
         with warnings.catch_warnings():
+            warnings.filterwarnings(
+                "ignore",
+                message="Duplicate dimension names present",
+                category=UserWarning,
+            )
             warnings.filterwarnings("ignore", message=".*unsupported Compound.*")
             return super()._open_root_store(*args, **kwargs)
 
@@ -708,6 +741,7 @@ class UVNSFileHandler(NetCDF4FileHandler):
             return None
         return records.get(DatasetNameRegistry.normalise_path(key))
 
+
     def _read_via_netcdf4(self, key):
         """Read a variable directly with netCDF4.
 
@@ -721,6 +755,11 @@ class UVNSFileHandler(NetCDF4FileHandler):
         name = parts[-1]
 
         with warnings.catch_warnings():
+            warnings.filterwarnings(
+                "ignore",
+                message="Duplicate dimension names present",
+                category=UserWarning,
+            )
             warnings.filterwarnings("ignore", message=".*unsupported Compound.*")
             ds = netCDF4.Dataset(self.filename)
         try:
@@ -755,7 +794,7 @@ class UVNSFileHandler(NetCDF4FileHandler):
             )
             return xr.DataArray(
                 data=data,
-                dims=var.dimensions,
+                dims=self._deduplicate_dimension_names(var.dimensions),
                 attrs=attrs,
                 name=name,
             )
@@ -941,7 +980,7 @@ class UVNSFileHandler(NetCDF4FileHandler):
         if new_dims == tuple(data.dims):
             return data
 
-        logger.warning(
+        logger.debug(
             "Normalising duplicate dimensions %r -> %r",
             data.dims,
             new_dims,
