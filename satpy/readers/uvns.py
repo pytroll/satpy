@@ -579,7 +579,7 @@ class UVNSFileHandler(NetCDF4FileHandler):
             return self._netcdf4_fallback(key)
 
         if self._requires_eager_load(record, val):
-            logger.warning("Opening VLEN string variable eagerly: %s", key)
+            logger.debug("Opening VLEN string variable eagerly: %s", key)
             val = val.load()
             self.cached_variables[key] = val
 
