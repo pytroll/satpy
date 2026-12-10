@@ -526,7 +526,7 @@ def test_resolve_variable_reference_ambiguous(caplog):
         "b/quality": make_record("b/quality"),
     }
 
-    with caplog.at_level(logging.WARNING):
+    with caplog.at_level(logging.DEBUG):
         record, status = resolve_variable_reference(
             records, "quality", "radiance",
         )

@@ -42,6 +42,12 @@ def _resolver(records):
         return None
 
     resolver._resolve_coordinate_reference = _lookup
+
+    def _lookup_with_status(reference, source_record):
+        found = _lookup(reference, source_record)
+        return (found, "resolved") if found else (None, "missing")
+
+    resolver._resolve_coordinate_reference_with_status = _lookup_with_status
     return resolver
 
 

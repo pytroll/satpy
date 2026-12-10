@@ -283,7 +283,7 @@ def resolve_variable_reference(
     if len(matches) == 1:
         return matches[0], "resolved"
     if len(matches) > 1:
-        logger.warning(
+        logger.debug(
             "Variable reference %r is ambiguous: %r",
             reference,
             [match.path for match in matches],
@@ -644,17 +644,29 @@ class CoordinateResolver:
         geographic_records: dict[str, VariableRecord] = {}
 
         for coordinate_reference in coordinate_paths:
-            coordinate_record = self._resolve_coordinate_reference(
-                coordinate_reference,
-                record,
+            coordinate_record, ref_status = (
+                self._resolve_coordinate_reference_with_status(
+                    coordinate_reference,
+                    record,
+                )
             )
 
             if coordinate_record is None:
-                logger.warning(
-                    "Dataset %r references missing coordinate variable %r",
-                    record.path,
-                    coordinate_reference,
-                )
+                if ref_status == "missing":
+                    logger.warning(
+                        "Dataset %r references missing coordinate "
+                        "variable %r",
+                        record.path,
+                        coordinate_reference,
+                    )
+                else:
+                    logger.debug(
+                        "Dataset %r: coordinate variable %r not attached "
+                        "(%s)",
+                        record.path,
+                        coordinate_reference,
+                        ref_status,
+                    )
                 continue
 
             role = self.geographic_role(coordinate_record.attrs)
@@ -704,6 +716,24 @@ class CoordinateResolver:
             )
 
         return None
+
+    def _resolve_coordinate_reference_with_status(
+        self,
+        reference: str,
+        source_record: VariableRecord,
+    ) -> tuple[VariableRecord | None, str]:
+        """Resolve a reference and keep its resolution status.
+
+        The status is ``"resolved"``, ``"missing"`` or ``"ambiguous"``
+        (see :func:`resolve_variable_reference`), letting callers tell a
+        genuinely absent reference - worth a warning - from an
+        ambiguous one, whose detail is already logged.
+        """
+        return resolve_variable_reference(
+            self._records,
+            reference,
+            source_record.path,
+        )
 
     def _resolve_coordinate_reference(
         self,
