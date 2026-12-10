@@ -272,7 +272,7 @@ class TestStaticImageCache:
         projected = scene.resample(destination)
         subset = (slice(1, 3), slice(1, 3))
         if operation == "slice":
-            projected = projected[:, *subset]
+            projected = projected[(slice(None),) + subset]
         elif operation == "crop":
             projected = projected.crop(area=destination[subset])
         else:
