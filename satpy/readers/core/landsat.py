@@ -49,8 +49,6 @@ PLATFORMS = {"01": "Landsat-1",
              "08": "Landsat-8",
              "09": "Landsat-9"}
 
-PAN_BANDLIST = ["B8"]
-
 ANGLIST = ["satellite_azimuth_angle",
            "satellite_zenith_angle",
            "solar_azimuth_angle",
@@ -58,6 +56,11 @@ ANGLIST = ["satellite_azimuth_angle",
 
 ANGLIST_CHAN = ["sza", "saa", "vaa", "vza"]
 QALIST_CHAN = ["qa", "qa_radsat", "qa_aerosol", "qa_atmos_opacity", "qa_cloud", "qa_st"]
+
+# EPSG code and name of the polar stereographic projections used in the Antarctic and the Arctic instead of UTM, by
+# their latitude of true scale (TRUE_SCALE_LAT). These are the only two values allowed by the DFCB.
+POLAR_STEREOGRAPHIC = {-71.0: (3031, "Antarctic Polar Stereographic"),
+                       71.0: (3995, "Arctic Polar Stereographic")}
 
 
 class BaseLandsatReader(BaseFileHandler):
@@ -239,7 +242,7 @@ class BaseLandsatReader(BaseFileHandler):
 
     def get_area_def(self, dsid):
         """Get area definition of the image from the metadata."""
-        return self._mda.build_area_def(dsid["name"])
+        return self._mda.build_area_def(dsid["resolution"])
 
 
 class BaseLandsatL1Reader(BaseLandsatReader):
@@ -571,50 +574,52 @@ class BaseLandsatMDReader(BaseFileHandler):
         """Return Earth-Sun distance."""
         return float(self.root.find(".//IMAGE_ATTRIBUTES/EARTH_SUN_DISTANCE").text)
 
-    def build_area_def(self, bname):
-        """Build area definition from metadata."""
+    def build_area_def(self, resolution):
+        """Build the area definition of the datasets with the given resolution (in meters) from the metadata.
+
+        The datasets at the resolution of the panchromatic band (B8, and the ETM+ gap mask B8_GM) are on the
+        panchromatic grid, all others on the reflective grid, as the thermal bands are resampled to it in the files.
+        """
         from pyresample.geometry import AreaDefinition
 
-        # Here we assume that the thermal bands have the same resolution as the reflective bands,
-        # with only the panchromatic band (b08) having a different resolution.
-        if bname in PAN_BANDLIST and self.platform_name in ["Landsat-7", "Landsat-8", "Landsat-9"]:
-            pixoff = float(self.root.find(".//PROJECTION_ATTRIBUTES/GRID_CELL_SIZE_PANCHROMATIC").text) / 2.
-            x_size = float(self.root.find(".//PROJECTION_ATTRIBUTES/PANCHROMATIC_SAMPLES").text)
-            y_size = float(self.root.find(".//PROJECTION_ATTRIBUTES/PANCHROMATIC_LINES").text)
-        else:
-            pixoff = float(self.root.find(".//PROJECTION_ATTRIBUTES/GRID_CELL_SIZE_REFLECTIVE").text) / 2.
-            x_size = float(self.root.find(".//PROJECTION_ATTRIBUTES/REFLECTIVE_SAMPLES").text)
-            y_size = float(self.root.find(".//PROJECTION_ATTRIBUTES/REFLECTIVE_LINES").text)
+        # Products without a panchromatic band (MSS and level 2) have no panchromatic grid
+        pan_cell_size = self._projection_attribute("GRID_CELL_SIZE_PANCHROMATIC")
+        grid = "PANCHROMATIC" if pan_cell_size is not None and resolution == float(pan_cell_size) else "REFLECTIVE"
+        pixoff = float(self._projection_attribute(f"GRID_CELL_SIZE_{grid}")) / 2.
+        x_size = float(self._projection_attribute(f"{grid}_SAMPLES"))
+        y_size = float(self._projection_attribute(f"{grid}_LINES"))
 
         # Get remaining geoinfo from file
-        datum = self.root.find(".//PROJECTION_ATTRIBUTES/DATUM").text
+        datum = self._projection_attribute("DATUM")
 
         # Reading utm zone or get specific crs for arctic and antarctic
-        if self.root.find(".//PROJECTION_ATTRIBUTES/UTM_ZONE") is not None:
-            utm_zone = self.root.find(".//PROJECTION_ATTRIBUTES/UTM_ZONE").text
-            pcs_id = f"{datum} / UTM zone {utm_zone}N"
-            proj_code = f"EPSG:326{utm_zone.zfill(2)}"
+        utm_zone = self._projection_attribute("UTM_ZONE")
+        if utm_zone is not None:
+            epsg, pcs_name = f"326{utm_zone.zfill(2)}", f"UTM zone {utm_zone}N"
         else:
-            lat_ts = self.root.find(".//PROJECTION_ATTRIBUTES/TRUE_SCALE_LAT").text
-            if lat_ts == "-71.00000":
-                # Antarctic
-                proj_code = "EPSG:3031"
-            if lat_ts == "71.00000":
-                # Arctic
-                proj_code = "EPSG:3995"
-            pcs_id = f"{datum} / EPSG: {proj_code[5:]}N"
+            true_scale_lat = float(self._projection_attribute("TRUE_SCALE_LAT"))
+            if true_scale_lat not in POLAR_STEREOGRAPHIC:
+                raise ValueError(f"Unsupported polar stereographic projection with TRUE_SCALE_LAT = {true_scale_lat}")
+            epsg, pcs_name = POLAR_STEREOGRAPHIC[true_scale_lat]
+        pcs_id = f"{datum} / {pcs_name}"
+        proj_code = f"EPSG:{epsg}"
 
         # We need to subtract / add half a pixel from the corner to get the correct extent (pixel centers)
-        ext_p1 = float(self.root.find(".//PROJECTION_ATTRIBUTES/CORNER_UL_PROJECTION_X_PRODUCT").text) - pixoff
-        ext_p2 = float(self.root.find(".//PROJECTION_ATTRIBUTES/CORNER_LR_PROJECTION_Y_PRODUCT").text) - pixoff
-        ext_p3 = float(self.root.find(".//PROJECTION_ATTRIBUTES/CORNER_LR_PROJECTION_X_PRODUCT").text) + pixoff
-        ext_p4 = float(self.root.find(".//PROJECTION_ATTRIBUTES/CORNER_UL_PROJECTION_Y_PRODUCT").text) + pixoff
+        ext_p1 = float(self._projection_attribute("CORNER_UL_PROJECTION_X_PRODUCT")) - pixoff
+        ext_p2 = float(self._projection_attribute("CORNER_LR_PROJECTION_Y_PRODUCT")) - pixoff
+        ext_p3 = float(self._projection_attribute("CORNER_LR_PROJECTION_X_PRODUCT")) + pixoff
+        ext_p4 = float(self._projection_attribute("CORNER_UL_PROJECTION_Y_PRODUCT")) + pixoff
 
         # Create area definition
         area_extent = (ext_p1, ext_p2, ext_p3, ext_p4)
 
         # Return the area extent
-        return AreaDefinition(f"EPSG_{proj_code[5:]}", pcs_id, pcs_id, proj_code, x_size, y_size, area_extent)
+        return AreaDefinition(f"EPSG_{epsg}", pcs_id, pcs_id, proj_code, x_size, y_size, area_extent)
+
+    def _projection_attribute(self, name):
+        # The text of a field of the PROJECTION_ATTRIBUTES group, or None if the product doesn't have the field
+        element = self.root.find(f".//PROJECTION_ATTRIBUTES/{name}")
+        return None if element is None else element.text
 
 
 def _parse_band_num(elem, key):

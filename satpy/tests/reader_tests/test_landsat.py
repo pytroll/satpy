@@ -509,8 +509,8 @@ l2_reader_params = [
 ]
 
 
-# Reader, filename prefix and metadata file of the products used in the fill value tests
-fill_value_products = {
+# Reader, filename prefix and metadata file of the products whose datasets are written one at a time by load_dataset
+product_files = {
     "oli_tirs_l1": ("oli_tirs_l1_tif", "LC08_L1TP_026200_20240502_20240513_02_T2", "oli_tirs_l1_metadata.xml"),
     "oli_tirs_l2": ("oli_tirs_l2_tif", "LC09_L2SP_029030_20240616_20240617_02_T1", "oli_tirs_l2_metadata.xml"),
     "etm_l1": ("etm_l1_tif", "LE07_L1TP_230080_20231208_20240103_02_T1", "etm_l1_metadata.xml"),
@@ -519,6 +519,11 @@ fill_value_products = {
 # The reader takes the area from the metadata file, this one is only needed to write the GeoTIFF
 fill_value_file_area = AreaDefinition("geotiff_area", "WGS84 / UTM zone 15N", "WGS84 / UTM zone 15N", "EPSG:32615",
                                       x_size, y_size, (0.0, 0.0, 30.0 * x_size, 30.0 * y_size))
+# The panchromatic grid of the ETM+ L1 test metadata file, twice as fine as the reflective grid
+etm_l1_pan_area = AreaDefinition("geotiff_area", "WGS84 / UTM zone 20N", "WGS84 / UTM zone 20N",
+                                 {"proj": "utm", "zone": 20, "datum": "WGS84", "units": "m", "no_defs": None,
+                                  "type": "crs"},
+                                 2 * x_size, 2 * y_size, etm_l1_pan_extent)
 
 
 class FillValueCase(NamedTuple):
@@ -560,19 +565,37 @@ def load_fill_value_case(directory, case):
     The data contain the fill value in the first row and valid zeros elsewhere, so wrongly masked values show up.
     Return the written data and the loaded dataset.
     """
-    reader, prefix, mtl = fill_value_products[case.product]
     data = (np.arange(y_size * x_size) % 100).reshape(y_size, x_size).astype(case.dtype)
     if case.fill_value is not None:
         data[0] = case.fill_value
-    tif_file = directory / f"{prefix}_{case.file_suffix}.TIF"
-    create_tif_file(da.from_array(data, chunks=50), case.name, fill_value_file_area, tif_file, oli_tirs_l1_date)
+    return data, load_dataset(directory, case.product, case.file_suffix, case.name, case.calibration, data,
+                              fill_value_file_area)
+
+
+def load_dataset(directory, product, file_suffix, name, calibration, data, area):
+    """Write the file of dataset ``name`` with ``data`` and the metadata file of ``product``, then load the dataset.
+
+    The reader takes the area from the metadata file, ``area`` is only needed to write the GeoTIFF.
+    """
+    reader, prefix, mtl = product_files[product]
+    tif_file = directory / f"{prefix}_{file_suffix}.TIF"
+    create_tif_file(da.from_array(data, chunks=50), name, area, tif_file, oli_tirs_l1_date)
     mtl_file = directory / f"{prefix}_MTL.xml"
     shutil.copyfile(os.path.join(ETC_DIR, mtl), mtl_file)
 
     scn = Scene(reader=reader, filenames=[os.fspath(tif_file), os.fspath(mtl_file)])
-    calibration = {} if case.calibration is None else {"calibration": case.calibration}
-    scn.load([case.name], **calibration)
-    return data, scn[case.name]
+    scn.load([name], **({} if calibration is None else {"calibration": calibration}))
+    return scn[name]
+
+
+def make_polar_mda(directory, true_scale_lat):
+    """Write the Antarctic metadata file with the latitude of true scale ``true_scale_lat`` and open it."""
+    # There is no Arctic test file, it is made from the Antarctic one by changing the sign of the latitude, which keeps
+    # the extents the same
+    mtl_file = directory / "LC08_L1GT_132122_20220301_20220308_02_T2_MTL.xml"
+    with open(os.path.join(ETC_DIR, "antarctic_metadata.xml")) as antarctic_mtl:
+        mtl_file.write_text(antarctic_mtl.read().replace("-71.00000", true_scale_lat))
+    return LandsatL1MDReader(os.fspath(mtl_file), get_filename_info(oli_tirs_l1_date, "L1GT", "08", "C"), {})
 
 
 class TestLandsat:
@@ -1341,12 +1364,44 @@ class TestLandsat:
     ):
         """Check we can get the area defs properly."""
         mda = MD_reader_class(mda_file, filename_info, {})
-        standard_area = mda.build_area_def("B4")
+        # Every resolution other than the panchromatic one (15 m) gets the reflective grid
+        standard_area = mda.build_area_def(30)
         assert standard_area.area_extent == extent
 
         if pan_extent is not None:
-            pan_area = mda.build_area_def("B8")
+            pan_area = mda.build_area_def(15)
             assert pan_area.area_extent == pan_extent
+
+    @pytest.mark.parametrize(("file_suffix", "name", "calibration"), [
+        pytest.param("B8", "B8", "counts", id="B8"),
+        pytest.param("GM_B8", "B8_GM", None, id="B8_GM"),
+    ])
+    def test_pan_area(self, tmp_path, file_suffix, name, calibration):
+        """Test the panchromatic band and its ETM+ gap mask get the panchromatic area, matching their data."""
+        # The area of the datasets is chosen by their resolution, B8_GM used to get the reflective area
+        data = (np.arange(4 * y_size * x_size) % 100).reshape(etm_l1_pan_area.shape).astype(np.uint8)
+        data_arr = load_dataset(tmp_path, "etm_l1", file_suffix, name, calibration, data, etm_l1_pan_area)
+
+        assert (data_arr.shape, data_arr.attrs["area"]) == (etm_l1_pan_area.shape, etm_l1_pan_area)
+
+    @pytest.mark.parametrize(("true_scale_lat", "epsg", "description"), [
+        pytest.param("-71.00000", 3031, "WGS84 / Antarctic Polar Stereographic", id="antarctic"),
+        pytest.param("71.00000", 3995, "WGS84 / Arctic Polar Stereographic", id="arctic"),
+        # The value is compared as a number, not as text
+        pytest.param("-71.0", 3031, "WGS84 / Antarctic Polar Stereographic", id="antarctic-short"),
+    ])
+    def test_polar_area_def(self, tmp_path, true_scale_lat, epsg, description):
+        """Test the polar stereographic areas used instead of UTM in the Antarctic and the Arctic."""
+        area = make_polar_mda(tmp_path, true_scale_lat).build_area_def(30)
+
+        assert (area.crs.to_epsg(), area.description, area.area_extent) == (epsg, description, antarctic_extent)
+
+    def test_polar_area_def_unsupported(self, tmp_path):
+        """Test a latitude of true scale other than the two allowed by the format raises a clear error."""
+        mda = make_polar_mda(tmp_path, "-70.00000")
+
+        with pytest.raises(ValueError, match="Unsupported polar stereographic projection with TRUE_SCALE_LAT = -70.0"):
+            mda.build_area_def(30)
 
     @pytest.mark.parametrize("case", integer_cases)
     def test_integer_datasets(self, tmp_path, case):
