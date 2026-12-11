@@ -56,8 +56,13 @@ SHAPE = (100, 100)
 PAN_SHAPE = (200, 200)
 # The spectral band used in the tests, present in all products
 SPECTRAL = "B4"
-# Level-2 datasets stored as int16 with a fill value of -9999, all others use a fill value of 0
-FILL_9999_DATASETS = {"TRAD", "DRAD", "URAD", "ATRAN", "EMIS", "EMSD", "CDIST", "qa_st", "qa_atmos_opacity"}
+# Level-2 datasets stored as int16, all others are uint16
+INT16_DATASETS = {"TRAD", "DRAD", "URAD", "ATRAN", "EMIS", "EMSD", "CDIST", "qa_st", "qa_atmos_opacity"}
+# Fill values from the USGS product guides, independent of the reader YAML files: -9999 for the int16 datasets, 1 for
+# the QA bands flagging fill pixels with bit 0, none for the bit-field QA bands where all values are valid, else 0
+FILL_VALUES = {name: -9999 for name in INT16_DATASETS} | {"qa": 1, "qa_aerosol": 1, "qa_radsat": None, "qa_cloud": None}
+# Attributes rioxarray copies from the GeoTIFF files, which the reader replaces with its own
+FILE_ATTRS = {"_FillValue", "scale_factor", "add_offset"}
 # Angle dataset names and their standard names
 ANGLES = {"solar_zenith_angle": "solar_zenith_angle",
           "solar_azimuth_angle": "solar_azimuth_angle",
@@ -65,6 +70,10 @@ ANGLES = {"solar_zenith_angle": "solar_zenith_angle",
           "satellite_azimuth_angle": "viewing_azimuth_angle"}
 RADIANCE_UNITS = "W m-2 um-1 sr-1"
 TOA_RADIANCE = "toa_outgoing_radiance_per_unit_wavelength"
+
+
+def _fill_value(name):
+    return FILL_VALUES.get(name, 0)
 
 
 # ----------------------------------------------------
@@ -254,7 +263,8 @@ PRODUCTS = [
 # Calibration cases ----------------------------------
 # ----------------------------------------------------
 # The calibrations tested for each product: which dataset is loaded with which calibration, the expected units and
-# standard name, and the formula for the expected values.
+# standard name, and the formula for the expected values. The counts are not calibrated values, they are tested with
+# the other integer datasets.
 
 @dataclass(frozen=True)
 class CalibrationCase:
@@ -275,10 +285,6 @@ class CalibrationCase:
 
 # Functions computing the expected calibrated values, see ``LandsatProduct.calibration`` for the coefficients.
 # They are applied to the counts as float64, so they are an independent reference for the float32 reader output.
-
-def _counts(counts, coefs):
-    return counts
-
 
 def _linear(counts, coefs):
     # Level-1 radiance, level-2 brightness temperature
@@ -309,12 +315,10 @@ def _scaled(factor):
 # when the product doesn't have it.
 
 def _spectral_cases(product):
-    cases = [CalibrationCase(SPECTRAL, "counts", "1", "counts", _counts)]
     if product.level == 2:
-        return cases + [CalibrationCase(SPECTRAL, "reflectance", "%", "surface_bidirectional_reflectance",
-                                        _l2_reflectance)]
+        return [CalibrationCase(SPECTRAL, "reflectance", "%", "surface_bidirectional_reflectance", _l2_reflectance)]
     # Level-1 reflectance is not normalized by the solar zenith angle, unlike the level-2 surface reflectance
-    return cases + [
+    return [
         CalibrationCase(SPECTRAL, "radiance", RADIANCE_UNITS, TOA_RADIANCE, _linear),
         CalibrationCase(SPECTRAL, "unnormalized_reflectance", "%",
                         "product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance", _l1_reflectance),
@@ -328,11 +332,9 @@ def _spectral_cases(product):
 def _thermal_cases(product):
     if product.thermal is None:
         return []
-    cases = [CalibrationCase(product.thermal, "counts", "1", "counts", _counts)]
     if product.level == 2:
-        return cases + [CalibrationCase(product.thermal, "brightness_temperature", "K", "brightness_temperature",
-                                        _linear)]
-    return cases + [
+        return [CalibrationCase(product.thermal, "brightness_temperature", "K", "brightness_temperature", _linear)]
+    return [
         CalibrationCase(product.thermal, "radiance", RADIANCE_UNITS, TOA_RADIANCE, _linear),
         CalibrationCase(product.thermal, "brightness_temperature", "K", "brightness_temperature",
                         _l1_brightness_temperature),
@@ -407,21 +409,25 @@ def _filename_info(reader, filename):
     return parse(pattern, os.path.basename(filename))
 
 
-def _write_tif(filename, data, area):
-    # Georeferenced like the real files, although the reader takes the area from the metadata file
+def _write_tif(filename, data, area, fill_value):
+    # Georeferenced like the real files, although the reader takes the area from the metadata file. The fill value is
+    # written as nodata tag, so rioxarray reads it into the attributes the reader has to replace.
     x, y = area.get_proj_vectors()
     data_array = xr.DataArray(data, dims=("y", "x"), coords={"y": y, "x": x})
-    data_array.rio.write_crs(area.crs).rio.to_raster(filename)
+    data_array.rio.write_crs(area.crs).rio.write_nodata(fill_value).rio.to_raster(filename)
 
 
 def _make_counts(name, shape, rng):
     # Random counts, different for each dataset so that loading the wrong file is detected
-    if name in FILL_9999_DATASETS:
-        data, fill_value = rng.integers(1, 10000, shape, dtype=np.int16), -9999
+    if name in INT16_DATASETS:
+        data = rng.integers(1, 10000, shape, dtype=np.int16)
     else:
-        data, fill_value = rng.integers(1000, 16000, shape, dtype=np.uint16), 0
-    # The first row holds fill values only
-    data[0] = fill_value
+        data = rng.integers(1000, 16000, shape, dtype=np.uint16)
+    # The second row holds zeros, which are valid values unless 0 is the fill value
+    data[1] = 0
+    # The first row holds fill values, if the dataset has one
+    if _fill_value(name) is not None:
+        data[0] = _fill_value(name)
     return data
 
 
@@ -458,7 +464,7 @@ class LandsatFiles:
         pattern = self.config["file_types"][file_type]["file_patterns"][0]
         self.paths[name] = os.fspath(directory / compose(pattern, self.filename_info))
         self.counts[name] = _make_counts(name, area.shape, rng)
-        _write_tif(self.paths[name], self.counts[name], area)
+        _write_tif(self.paths[name], self.counts[name], area, _fill_value(name))
 
     @property
     def all_paths(self):
@@ -467,7 +473,7 @@ class LandsatFiles:
 
     @property
     def uncalibrated_names(self):
-        """Names of the QA and gap mask datasets which are returned as stored in the file."""
+        """Names of the QA and gap mask datasets, which have no calibration."""
         return [name for name in self.paths
                 if "calibration" not in self.config["datasets"][name] and name not in ANGLES]
 
@@ -483,10 +489,9 @@ class LandsatFiles:
 
     def counts_with_nan(self, name):
         """Get the counts of dataset ``name`` as float, with fill values replaced by NaN."""
-        # This is what the reader returns for the counts, and the input for computing calibrated values
-        counts = self.counts[name].astype(np.float64)
-        counts[0] = np.nan
-        return counts
+        # The input for computing the calibrated values, which are float with the fill values masked as NaN
+        counts = self.counts[name]
+        return np.where(counts == _fill_value(name), np.nan, counts.astype(np.float64))
 
     # The file handlers are created directly, without a Scene, to test their errors.
     # ``info_overrides`` replace values of the filename info, e.g. ``platform_type="B"`` for a non-Landsat file.
@@ -606,7 +611,8 @@ def test_basic_load(product, landsat_files, to_filenames):
 # ----------------------------------------------------
 # Calibration tests ----------------------------------
 # ----------------------------------------------------
-# The values of the loaded datasets: calibrated bands, angles, and QA and gap mask datasets returned as stored.
+# The values of the loaded datasets. The calibrated bands and the angles are float32 with the fill values masked as
+# NaN, the counts, QA and gap mask datasets keep the integer values of the file with the fill value as '_FillValue'.
 
 def _expect_deprecation(deprecated):
     if deprecated:
@@ -629,30 +635,56 @@ def test_calibration(product, case, landsat_files):
     with _expect_deprecation(case.deprecated):
         data_arr = landsat_files.load([case.dataset], calibration=case.calibration)[case.dataset]
 
-    assert (data_arr.dtype, data_arr.attrs["units"], data_arr.attrs["standard_name"]) == (
-        np.float32, case.units, case.standard_name)
+    # The attributes of the file describe the counts, not the calibrated values
+    assert (data_arr.dtype, data_arr.attrs["units"], data_arr.attrs["standard_name"], FILE_ATTRS & data_arr.attrs.keys()
+            ) == (np.float32, case.units, case.standard_name, set())
     # absolute tolerance for the float32 rounding of values close to zero
     np.testing.assert_allclose(data_arr.values, expected, rtol=1e-5, atol=1e-4)
 
 
 @pytest.mark.parametrize(("product", "angle"), product_case_params(_angle_cases), indirect=["product"])
 def test_angles(angle, landsat_files):
-    """Test the angles are scaled to degrees."""
+    """Test the angles are scaled to degrees, with fill values masked."""
     # Angles have no calibration, the files store hundredths of a degree
     data_arr = landsat_files.load([angle])[angle]
 
-    assert (data_arr.attrs["units"], data_arr.attrs["standard_name"]) == ("degrees", ANGLES[angle])
+    assert (data_arr.dtype, data_arr.attrs["units"], data_arr.attrs["standard_name"], FILE_ATTRS & data_arr.attrs.keys()
+            ) == (np.float32, "degrees", ANGLES[angle], set())
     np.testing.assert_allclose(data_arr.values, landsat_files.counts_with_nan(angle) * 0.01, rtol=1e-5)
 
 
-@pytest.mark.parametrize("product", product_params(), indirect=True)
-def test_uncalibrated_datasets(landsat_files):
-    """Test the QA and gap mask datasets are returned as stored in the file, with fill values masked."""
-    names = landsat_files.uncalibrated_names
-    scn = landsat_files.load(names)
+def _integer_attrs(data_arr):
+    # The type of '_FillValue' is compared too, it must be a Python int and not the numpy scalar read from the file
+    fill_value = data_arr.attrs.get("_FillValue")
+    return {"dtype": data_arr.dtype, "_FillValue": fill_value, "type": type(fill_value),
+            "scale": {"scale_factor", "add_offset"} & data_arr.attrs.keys()}
 
-    for name in names:
-        np.testing.assert_array_equal(scn[name].values, landsat_files.counts_with_nan(name), err_msg=name)
+
+@pytest.mark.parametrize("product", product_params(), indirect=True)
+def test_integer_datasets(product, landsat_files):
+    """Test the counts, QA and gap mask datasets keep the values and type of the file, with fill values as attribute."""
+    # Valid zeros of the QA bands were masked as NaN before #3567
+    qa_names = landsat_files.uncalibrated_names
+    scn = Scene(reader=product.reader, filenames=landsat_files.select(*qa_names, *product.band_names))
+    scn.load(qa_names)
+    scn.load(product.band_names, calibration="counts")
+
+    for name in qa_names + product.band_names:
+        counts = landsat_files.counts[name]
+        expected = {"dtype": counts.dtype, "_FillValue": _fill_value(name), "type": type(_fill_value(name)),
+                    "scale": set()}
+        assert _integer_attrs(scn[name]) == expected, name
+        np.testing.assert_array_equal(scn[name].values, counts, err_msg=name)
+
+
+@pytest.mark.parametrize("reader", sorted({product.reader for product in PRODUCTS}))
+def test_fill_values_configured(reader):
+    """Test every dataset of the reader YAML file has the fill value from the product guide."""
+    # The reader takes the fill values from its YAML file, a dataset without one fails to load
+    datasets = _reader_config(reader)["datasets"]
+
+    assert {name: info.get("fill_value", "missing") for name, info in datasets.items()} == {
+        name: _fill_value(name) for name in datasets}
 
 
 # ----------------------------------------------------

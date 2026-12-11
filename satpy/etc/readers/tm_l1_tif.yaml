@@ -121,6 +121,7 @@ datasets:
         standard_name: counts
         units: "1"
     file_type: granule_B1
+    fill_value: 0
 
   B2:
     name: B2
@@ -143,6 +144,7 @@ datasets:
         standard_name: counts
         units: "1"
     file_type: granule_B2
+    fill_value: 0
 
   B3:
     name: B3
@@ -165,6 +167,7 @@ datasets:
         standard_name: counts
         units: "1"
     file_type: granule_B3
+    fill_value: 0
 
   B4:
     name: B4
@@ -187,6 +190,7 @@ datasets:
         standard_name: counts
         units: "1"
     file_type: granule_B4
+    fill_value: 0
 
   B5:
     name: B5
@@ -209,6 +213,7 @@ datasets:
         standard_name: counts
         units: "1"
     file_type: granule_B5
+    fill_value: 0
 
   B7:
     name: B7
@@ -231,6 +236,7 @@ datasets:
         standard_name: counts
         units: "1"
     file_type: granule_B7
+    fill_value: 0
 
   # Thermal bands
   B6:
@@ -249,6 +255,7 @@ datasets:
         standard_name: counts
         units: "1"
     file_type: granule_B6
+    fill_value: 0
 
   # QA Variables
   qa:
@@ -256,12 +263,14 @@ datasets:
     sensor: tm
     resolution: 30
     file_type: granule_qa
+    fill_value: 1
 
   qa_radsat:
     name: qa_radsat
     sensor: tm
     resolution: 30
     file_type: granule_qa_radsat
+    fill_value: null
 
   # Angles datasets
   solar_zenith_angle:
@@ -271,6 +280,7 @@ datasets:
     resolution: 30
     units: "degrees"
     file_type: granule_sza
+    fill_value: 0
 
   solar_azimuth_angle:
     name: solar_azimuth_angle
@@ -279,6 +289,7 @@ datasets:
     resolution: 30
     units: "degrees"
     file_type: granule_saa
+    fill_value: 0
 
   satellite_zenith_angle:
     name: satellite_zenith_angle
@@ -287,6 +298,7 @@ datasets:
     resolution: 30
     units: "degrees"
     file_type: granule_vza
+    fill_value: 0
 
   satellite_azimuth_angle:
     name: satellite_azimuth_angle
@@ -295,3 +307,4 @@ datasets:
     resolution: 30
     units: "degrees"
     file_type: granule_vaa
+    fill_value: 0
