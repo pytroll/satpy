@@ -444,7 +444,7 @@ class LowCloudCompositor(CloudCompositor):
     """
     def __init__(self, name, values_land=(1,), values_water=(0,),  # noqa: D417
                  threshold_land=1.5,
-                 threshold_water=0.0,
+                 threshold_water=1.0,
                  thresholds_bare_soil=(2.5, 1.8),
                  transition_min=0,
                  transition_max=5.0,
