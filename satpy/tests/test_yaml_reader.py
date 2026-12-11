@@ -4,6 +4,7 @@
 import datetime as dt
 import os
 import random
+import warnings
 from tempfile import mkdtemp
 from unittest.mock import MagicMock, call, patch
 
@@ -1064,11 +1065,11 @@ class TestGEOSegmentYAMLReader:
         # Projectable is None
         mss.return_value = [0, 0, 0, False, None]
         with pytest.raises(KeyError):
-            res = reader._load_dataset(None, None, None)
+            res = reader._load_dataset(None, None, None, pad_data=True)
         # Failure is True
         mss.return_value = [0, 0, 0, True, 0]
         with pytest.raises(KeyError):
-            res = reader._load_dataset(None, None, None)
+            res = reader._load_dataset(None, None, None, pad_data=True)
 
         # Setup input, and output of mocked functions
         counter = 9
@@ -1086,6 +1087,7 @@ class TestGEOSegmentYAMLReader:
         dataid = MagicMock()
         ds_info = MagicMock()
         file_handlers = MagicMock()
+        file_handlers[0].filetype_info = {"file_type": "filetype1", "expected_segments": expected_segments}
 
         # No missing segments
         res = reader._load_dataset(dataid, ds_info, file_handlers)
@@ -1157,6 +1159,7 @@ class TestGEOSegmentYAMLReader:
 
         dataid = MagicMock()
         file_handlers = MagicMock()
+        file_handlers[0].filetype_info = {"file_type": "filetype1", "expected_segments": 2}
         reader._load_area_def(dataid, file_handlers)
         pesa.assert_called_once()
         plsa.assert_called_once()
@@ -1522,3 +1525,213 @@ class TestGEOVariableSegmentYAMLReader:
         new_empty_segment = geswh(empty_segment, new_height, "y")
         assert new_empty_segment.shape == (new_height, 5568)
         assert (new_empty_segment == empty_segment[0,0]).all()
+
+
+class TestCoveragePadding:
+    """Test the pad_data="coverage" padding mode, which pads only the segments within the files' coverage.
+
+    The setup mimics an FCI FDHSI Q4 (RSS) case on the 2km grid: 40 expected segments, of which only segments
+    29 to 40 are covered, starting at row 3929 and ending at row 5568 (i.e. 1640 rows).
+    Segments 30 and 40 are available, while the first segment of the coverage (29), as well as segments 31 to 39,
+    are missing.
+    """
+
+    expected_segments = 40
+    segment_range = (29, 40)
+    coverage_rows = (3929, 5568)
+    grid_width = 5568
+    available_rows = {30: (4069, 4205), 40: (5432, 5568)}
+
+    def _seg_info(self, start, end):
+        return {"2km": {"start_position_row": start,
+                        "end_position_row": end,
+                        "segment_height": end - start + 1,
+                        "grid_width": self.grid_width}}
+
+    def _coverage_info(self):
+        return {"segment_range": list(self.segment_range), "rows": {"2km": list(self.coverage_rows)}}
+
+    def _make_area(self, start_row, end_row):
+        from pyresample.geometry import AreaDefinition
+
+        # one projection unit per pixel; extent[1] > extent[3] as for FCI in native orientation
+        return AreaDefinition("seg", "seg", "seg", "EPSG:4087", self.grid_width, end_row - start_row + 1,
+                              (0, end_row, self.grid_width, start_row - 1))
+
+    def _make_fh(self, segment, with_coverage_info=True):
+        start, end = self.available_rows[segment]
+        fh = MagicMock()
+        fh.filetype_info = {"expected_segments": self.expected_segments, "file_type": "filetype1"}
+        fh.filename_info = {"segment": segment}
+        if with_coverage_info:
+            fh.filename_info["coverage"] = "Q4"
+            fh.filetype_info["coverages"] = {"filename_field": "coverage",
+                                             "values": {"Q4": self._coverage_info()}}
+        # return a new dict at each call, as the reader updates it
+        fh.get_segment_position_info.side_effect = lambda: self._seg_info(start, end)
+        fh.get_area_def.return_value = self._make_area(start, end)
+        fh.get_dataset.return_value = xr.DataArray(da.ones((end - start + 1, self.grid_width)), dims=["y", "x"])
+        fh.combine_info.return_value = {}
+        return fh
+
+    @pytest.fixture
+    def reader(self, GVSYReader):
+        """Get a GEOVariableSegmentYAMLReader with the Q4-like file handlers."""
+        GVSYReader.file_handlers = {"filetype1": [self._make_fh(30), self._make_fh(40)]}
+        return GVSYReader
+
+    def test_get_padding_segment_range(self):
+        """Test the selection of the padding range from the pad_data argument."""
+        from satpy.readers.core.yaml_reader import _get_padding_segment_range
+
+        fh_cov = self._make_fh(30)
+        fh_no_cov = self._make_fh(30, with_coverage_info=False)
+        assert _get_padding_segment_range([fh_cov], True) is None
+        assert _get_padding_segment_range([fh_cov], "coverage") == (29, 40)
+        assert _get_padding_segment_range([fh_no_cov], "coverage") == (1, 40)
+        fh_other_cov = self._make_fh(30)
+        fh_other_cov.filename_info["coverage"] = "FD"
+        assert _get_padding_segment_range([fh_other_cov], "coverage") == (1, 40)
+        for invalid in ("something", 1, 0, None):
+            with pytest.raises(ValueError, match="Unknown padding mode"):
+                _get_padding_segment_range([fh_cov], invalid)
+
+    def test_find_missing_segments_in_range(self):
+        """Test _find_missing_segments() restricted to a segment range."""
+        from satpy.readers.core.yaml_reader import _find_missing_segments as fms
+
+        fh_30, fh_32 = self._make_fh(30), self._make_fh(30)
+        fh_32.filename_info["segment"] = 32
+        counter, expected_segments, slice_list, failure, _ = fms([fh_30, fh_32], {"file_type": "filetype1"},
+                                                                  "dataid", segment_range=(29, 33))
+        assert counter == 33
+        assert expected_segments == 33
+        assert [s is None for s in slice_list] == [True, False, True, False, True]
+        assert failure is False
+
+    def test_compute_heights_first_segment_missing(self):
+        """Test that the first missing segment of the coverage gets its correct height."""
+        from satpy.readers.core.yaml_reader import (
+            _compute_optimal_missing_segment_heights,
+            split_integer_in_most_equal_parts,
+        )
+
+        seg_infos = {"expected_segments": self.expected_segments,
+                     "available_segment_infos": [dict(self._seg_info(*self.available_rows[seg]), segment_nr=seg - 1)
+                                                 for seg in (30, 40)]}
+        # without the coverage position, the first gap goes from row 1, giving a wrong height for segment 29
+        heights_no_cov = _compute_optimal_missing_segment_heights(seg_infos, "2km", self.grid_width)
+        assert heights_no_cov[28] != 4069 - 3929
+        assert heights_no_cov.sum() == self.grid_width
+
+        seg_infos["coverage_info"] = self._coverage_info()
+        heights = _compute_optimal_missing_segment_heights(seg_infos, "2km", self.grid_width)
+        # segment 29 spans from the coverage start row to the row before segment 30
+        assert heights[28] == 4069 - 3929
+        # segments 1 to 28 fill the full-disk rows before the coverage
+        np.testing.assert_array_equal(heights[:28], split_integer_in_most_equal_parts(3928, 28))
+        # segments 31 to 39 fill the gap between segments 30 and 40
+        np.testing.assert_array_equal(heights[30:39], split_integer_in_most_equal_parts(5431 - 4206 + 1, 9))
+        assert heights[28:].sum() == 1640
+        assert heights.sum() == self.grid_width
+
+    def test_load_dataset_coverage(self, reader):
+        """Test that the dataset is padded only within the coverage, with the correct size."""
+        res = reader._load_dataset("dataid", {"file_type": "filetype1"}, reader.file_handlers["filetype1"],
+                                   pad_data="coverage")
+        assert res.shape == (1640, self.grid_width)
+        # rows of segment 29 (padded) are NaN, then segment 30 (available) starts at row 4069
+        assert np.isnan(res[:140].values).all()
+        assert (res[140:140 + 137].values == 1).all()
+
+    def test_load_dataset_full_disk_unchanged(self, reader):
+        """Test that the default padding still pads to the full disk, warning about the future default."""
+        with pytest.warns(FutureWarning, match="Satpy v1.0"):
+            res = reader._load_dataset("dataid", {"file_type": "filetype1"}, reader.file_handlers["filetype1"])
+        assert res.shape == (self.grid_width, self.grid_width)
+
+    def test_load_area_def_coverage(self, reader):
+        """Test that the area is padded only within the coverage, with the correct extent."""
+        area = reader._load_area_def("dataid", reader.file_handlers["filetype1"], pad_data="coverage")
+        assert area.shape == (1640, self.grid_width)
+        # the coverage starts exactly at row 3929 (extent 3928) and ends at row 5568
+        np.testing.assert_allclose(area.area_extent, (0, 5568, self.grid_width, 3928))
+
+    def test_load_area_def_full_disk_unchanged(self, reader):
+        """Test that the default padding still pads the area to the full disk, warning about the future default."""
+        with pytest.warns(FutureWarning, match="Satpy v1.0"):
+            area = reader._load_area_def("dataid", reader.file_handlers["filetype1"])
+        assert area.shape == (self.grid_width, self.grid_width)
+        np.testing.assert_allclose(area.area_extent, (0, 5568, self.grid_width, 0))
+
+
+class TestCoveragePaddingFixedSegments:
+    """Test the pad_data="coverage" padding mode for segments of fixed height, e.g. SEVIRI HRIT RSS.
+
+    The setup has 8 expected segments of 10 rows each, of which only segments 6 to 8 are covered,
+    and only segment 7 is available.
+    """
+
+    seg_height = 10
+    grid_width = 20
+
+    def _make_fh(self, segment):
+        from pyresample.geometry import AreaDefinition
+
+        fh = MagicMock()
+        fh.filetype_info = {"expected_segments": 8, "file_type": "filetype1",
+                            "coverages": {"filename_field": "service",
+                                          "values": {"RSS": {"segment_range": [6, 8]}}}}
+        fh.filename_info = {"segment": segment, "service": "RSS"}
+        # one projection unit per pixel; extent[1] > extent[3] as for SEVIRI in native orientation
+        fh.get_area_def.return_value = AreaDefinition(
+            "seg", "seg", "seg", "EPSG:4087", self.grid_width, self.seg_height,
+            (0, segment * self.seg_height, self.grid_width, (segment - 1) * self.seg_height))
+        fh.get_dataset.return_value = xr.DataArray(da.ones((self.seg_height, self.grid_width)), dims=["y", "x"])
+        fh.combine_info.return_value = {}
+        return fh
+
+    @pytest.fixture
+    def reader(self):
+        """Get a GEOSegmentYAMLReader."""
+        from satpy.readers.core.yaml_reader import GEOSegmentYAMLReader
+
+        with patch.object(yr.FileYAMLReader, "__init__", lambda x: None):
+            return GEOSegmentYAMLReader()
+
+    def test_load_dataset_coverage(self, reader):
+        """Test that the dataset is padded only within the coverage."""
+        res = reader._load_dataset("dataid", {"file_type": "filetype1"}, [self._make_fh(7)], pad_data="coverage")
+        assert res.shape == (3 * self.seg_height, self.grid_width)
+        assert np.isnan(res[:self.seg_height].values).all()
+        assert (res[self.seg_height:2 * self.seg_height].values == 1).all()
+        assert np.isnan(res[2 * self.seg_height:].values).all()
+
+    def test_load_area_def_coverage(self, reader):
+        """Test that the area is padded only within the coverage."""
+        area = reader._load_area_def("dataid", [self._make_fh(7)], pad_data="coverage")
+        assert area.shape == (3 * self.seg_height, self.grid_width)
+        np.testing.assert_allclose(area.area_extent, (0, 80, self.grid_width, 50))
+
+    def test_load_area_def_full_disk_unchanged(self, reader):
+        """Test that the default padding still pads the area to the full disk, warning about the future default."""
+        with pytest.warns(FutureWarning, match="Satpy v1.0"):
+            area = reader._load_area_def("dataid", [self._make_fh(7)])
+        assert area.shape == (8 * self.seg_height, self.grid_width)
+        np.testing.assert_allclose(area.area_extent, (0, 80, self.grid_width, 0))
+
+    def test_no_future_warning_if_pad_data_given(self, reader):
+        """Test that no warning about the future default is emitted if pad_data is given."""
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", FutureWarning)
+            area = reader._load_area_def("dataid", [self._make_fh(7)], pad_data=True)
+        assert area.shape == (8 * self.seg_height, self.grid_width)
+
+    def test_no_future_warning_without_coverage(self, reader):
+        """Test that no warning about the future default is emitted for files without partial coverage."""
+        fh = self._make_fh(7)
+        fh.filename_info["service"] = ""
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", FutureWarning)
+            area = reader._load_area_def("dataid", [fh])
+        assert area.shape == (8 * self.seg_height, self.grid_width)
