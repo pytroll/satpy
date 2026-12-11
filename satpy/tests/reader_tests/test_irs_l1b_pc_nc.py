@@ -5,6 +5,7 @@
 # - caplog
 # - tmp_path
 
+import fsspec
 import netCDF4
 import numpy as np
 import pytest
@@ -12,6 +13,7 @@ from pyresample.geometry import AreaDefinition, SwathDefinition
 
 from satpy import Scene
 from satpy.readers.core.irs import _to_python_attribute
+from satpy.readers.core.remote import FSFile
 from satpy.readers.irs_l1b_pc_nc import IRSL1BFileHandler
 
 
@@ -122,6 +124,15 @@ def test_irs_reader_loads_realistic_body_filenames_and_combines_dwells(tmp_path,
     resampled = scene.resample(target_area)["lwir_global_pc_scores"]
     assert resampled.dims == ("global_pc", "y", "x")
     assert resampled.shape == (4, 1, 1)
+
+    remote_path = "/" + filenames[0].rsplit("/", maxsplit=1)[-1]
+    memory_fs = fsspec.filesystem("memory")
+    with open(filenames[0], "rb") as local_file:
+        memory_fs.pipe(remote_path, local_file.read())
+    remote_file = FSFile(memory_fs.open(remote_path))
+    remote_scene = Scene(filenames=[remote_file], reader="irs_l1b_pc_nc")
+    remote_scene.load(["lwir_global_pc_scores"])
+    assert remote_scene["lwir_global_pc_scores"].shape == (4, 2, 3)
 
 
 def test_irs_reader_rejects_dataset_name_collisions(tmp_path):

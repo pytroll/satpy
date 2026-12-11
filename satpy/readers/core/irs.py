@@ -18,10 +18,10 @@ import xarray as xr
 
 from satpy.readers.core.netcdf import NetCDF4FileHandler
 from satpy.readers.core.platform import PLATFORM_NAMES
+from satpy.readers.core.remote import FSFile
 
 if TYPE_CHECKING:
     from satpy.dataset.dataid import DataID
-    from satpy.readers.core.remote import FSFile
 
 
 class IRSNetCDFFileHandler(NetCDF4FileHandler):
@@ -37,6 +37,8 @@ class IRSNetCDFFileHandler(NetCDF4FileHandler):
         **kwargs: Any,
     ) -> None:
         """Initialize the handler and discover spatial datasets."""
+        if isinstance(filename, FSFile):
+            kwargs.setdefault("engine", "h5netcdf")
         super().__init__(filename, filename_info, filetype_info, auto_maskandscale=True, **kwargs)
         spacecraft = filename_info["spacecraft"]
         if spacecraft != "MTS1":

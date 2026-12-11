@@ -10,7 +10,7 @@ reader:
   sensors: [irs]
   reader: !!python/name:satpy.readers.core.yaml_reader.FileYAMLReader
   status: Beta
-  supports_fsspec: false
+  supports_fsspec: true
 
 file_types:
   irs_l1b_pc:
