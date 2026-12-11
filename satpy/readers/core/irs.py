@@ -90,14 +90,29 @@ class IRSNetCDFFileHandler(NetCDF4FileHandler):
         return path in {"data/lwir/wavenumber", "data/mwir/wavenumber"} and dims == ("wavenumber",)
 
     def _get_dataset_info(self, path: str, dims: tuple[str, ...]) -> dict[str, Any]:
-        """Create metadata for one discovered spatial variable."""
+        """Create metadata for one discovered IRS dataset."""
+        name = self._get_dataset_name(path)
+        attrs = self._get_variable_attrs(path, name)
+        info = {"name": name, "sensor": "irs", "file_type": self.filetype_info["file_type"],
+                "location": path, "source_dims": dims, **attrs}
+        coordinates = self._get_dataset_coordinates(name, dims)
+        if coordinates:
+            info["coordinates"] = coordinates
+        return info
+
+    @staticmethod
+    def _get_dataset_name(path: str) -> str:
+        """Generate a stable public name from an IRS NetCDF variable path."""
         parts = path.strip("/").split("/")
         # Drop the shared container group "data" in PC products.
         if parts[0] == "data":
             parts = parts[1:]
         # The group identifies the representation in the file, not the dataset.
         parts = [part for part in parts if part != "compressed"]
-        name = re.sub(r"[^A-Za-z0-9_]+", "_", "_".join(parts)).strip("_").lower()
+        return re.sub(r"[^A-Za-z0-9_]+", "_", "_".join(parts)).strip("_").lower()
+
+    def _get_variable_attrs(self, path: str, name: str) -> dict[str, Any]:
+        """Read selected NetCDF attributes and add known IRS coordinate metadata."""
         attrs = {}
         for attr in ("long_name", "standard_name", "units"):
             attr_path = f"{path}/attr/{attr}"
@@ -107,14 +122,14 @@ class IRSNetCDFFileHandler(NetCDF4FileHandler):
             attrs.setdefault("standard_name", name)
         if name in {"lwir_wavenumber", "mwir_wavenumber"}:
             attrs.setdefault("units", "m-1")
-        info = {"name": name, "sensor": "irs", "file_type": self.filetype_info["file_type"],
-                "location": path, "source_dims": dims, **attrs}
-        # The first reader version supports only the 160 x 160 sample grid,
-        # which has matching lon/lat arrays. Detector-level 480 x 480 data
-        # are filtered out by _has_spatial_dimensions.
+        return attrs
+
+    @staticmethod
+    def _get_dataset_coordinates(name: str, dims: tuple[str, ...]) -> list[str]:
+        """Return geolocation dependencies for spatial variables, not geolocation itself."""
         if name not in {"latitude", "longitude"} and {"dwell_row", "dwell_column"}.issubset(dims):
-            info["coordinates"] = ["longitude", "latitude"]
-        return info
+            return ["longitude", "latitude"]
+        return []
 
     def _is_variable(self, path: str) -> bool:
         """Return whether *path* points to a NetCDF variable."""
@@ -138,21 +153,30 @@ class IRSNetCDFFileHandler(NetCDF4FileHandler):
         info = dataset_info or self._datasets.get(dataset_id["name"])
         if info is None:
             return None
-        data = self[info["location"]]
+        data = self._normalize_dimensions(self[info["location"]])
+        data.attrs = self._get_dataset_attrs(data, info)
+        return data
+
+    @staticmethod
+    def _normalize_dimensions(data: xr.DataArray) -> xr.DataArray:
+        """Rename Satpy spatial dimensions and put them last for array operations."""
         dim_map = {"dwell_row": "y", "dwell_column": "x"}
         rename = {dim: dim_map[dim] for dim in data.dims if dim in dim_map}
         data = data.rename(rename)
         if {"y", "x"}.issubset(data.dims):
             extra_dims = [dim for dim in data.dims if dim not in {"y", "x"}]
             data = data.transpose(*extra_dims, "y", "x")
+        return data
+
+    def _get_dataset_attrs(self, data: xr.DataArray, info: dict[str, Any]) -> dict[str, Any]:
+        """Combine decoded NetCDF attributes, discovered metadata, and Satpy metadata."""
         attrs = {key: _to_python_attribute(value) for key, value in data.attrs.items()}
         attrs.update({key: value for key, value in info.items()
                       if key not in {"location", "source_dims", "file_type", "coordinates"}})
         attrs.update(platform_name=self.platform_name, sensor=self.sensor)
         if self.product_type is not None:
             attrs["product_type"] = self.product_type
-        data.attrs = attrs
-        return data
+        return attrs
 
 
 def _to_python_attribute(value: Any) -> Any:
