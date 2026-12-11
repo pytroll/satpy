@@ -3,6 +3,7 @@
 import os
 import shutil
 from datetime import datetime, timezone
+from typing import NamedTuple
 
 import dask.array as da
 import numpy as np
@@ -12,6 +13,7 @@ from pyresample.geometry import AreaDefinition
 from pytest_lazy_fixtures.lazy_fixture import lf
 
 from satpy import Scene
+from satpy.readers.core.config import configs_for_reader
 from satpy.readers.core.landsat import (
     ETMCHReader,
     ETML2CHReader,
@@ -23,6 +25,7 @@ from satpy.readers.core.landsat import (
     TMCHReader,
     TML2CHReader,
 )
+from satpy.readers.core.loading import load_reader
 
 ETC_DIR = os.path.join(os.path.dirname(__file__), "landsat_metadata")
 
@@ -506,6 +509,72 @@ l2_reader_params = [
 ]
 
 
+# Reader, filename prefix and metadata file of the products used in the fill value tests
+fill_value_products = {
+    "oli_tirs_l1": ("oli_tirs_l1_tif", "LC08_L1TP_026200_20240502_20240513_02_T2", "oli_tirs_l1_metadata.xml"),
+    "oli_tirs_l2": ("oli_tirs_l2_tif", "LC09_L2SP_029030_20240616_20240617_02_T1", "oli_tirs_l2_metadata.xml"),
+    "etm_l1": ("etm_l1_tif", "LE07_L1TP_230080_20231208_20240103_02_T1", "etm_l1_metadata.xml"),
+    "etm_l2": ("etm_l2_tif", "LE07_L2SP_028030_20230817_20230912_02_T1", "etm_l2_metadata.xml"),
+}
+# The reader takes the area from the metadata file, this one is only needed to write the GeoTIFF
+fill_value_file_area = AreaDefinition("geotiff_area", "WGS84 / UTM zone 15N", "WGS84 / UTM zone 15N", "EPSG:32615",
+                                      x_size, y_size, (0.0, 0.0, 30.0 * x_size, 30.0 * y_size))
+
+
+class FillValueCase(NamedTuple):
+    """A dataset written with fill values, and the fill value expected from the reader YAML file."""
+
+    product: str
+    file_suffix: str
+    name: str
+    calibration: str | None
+    dtype: type
+    fill_value: int | None
+
+
+integer_cases = [
+    pytest.param(FillValueCase("oli_tirs_l1", "QA_PIXEL", "qa", None, np.uint16, 1), id="oli_tirs_l1-qa"),
+    pytest.param(FillValueCase("oli_tirs_l1", "QA_RADSAT", "qa_radsat", None, np.uint16, None),
+                 id="oli_tirs_l1-qa_radsat"),
+    pytest.param(FillValueCase("oli_tirs_l2", "SR_QA_AEROSOL", "qa_aerosol", None, np.uint8, 1),
+                 id="oli_tirs_l2-qa_aerosol"),
+    pytest.param(FillValueCase("etm_l2", "SR_CLOUD_QA", "qa_cloud", None, np.uint8, None), id="etm_l2-qa_cloud"),
+    pytest.param(FillValueCase("etm_l2", "SR_ATMOS_OPACITY", "qa_atmos_opacity", None, np.int16, -9999),
+                 id="etm_l2-qa_atmos_opacity"),
+    pytest.param(FillValueCase("etm_l1", "GM_B4", "B4_GM", None, np.uint8, 0), id="etm_l1-B4_GM"),
+    pytest.param(FillValueCase("oli_tirs_l1", "B4", "B4", "counts", np.uint16, 0), id="oli_tirs_l1-B4-counts"),
+    pytest.param(FillValueCase("etm_l2", "ST_TRAD", "TRAD", "counts", np.int16, -9999), id="etm_l2-TRAD-counts"),
+]
+float_cases = [
+    pytest.param(FillValueCase("oli_tirs_l1", "B4", "B4", "unnormalized_reflectance", np.uint16, 0),
+                 id="oli_tirs_l1-B4-unnormalized_reflectance"),
+    pytest.param(FillValueCase("oli_tirs_l1", "SZA", "solar_zenith_angle", None, np.int16, 0),
+                 id="oli_tirs_l1-solar_zenith_angle"),
+    pytest.param(FillValueCase("etm_l2", "ST_TRAD", "TRAD", "radiance", np.int16, -9999), id="etm_l2-TRAD-radiance"),
+]
+
+
+def load_fill_value_case(directory, case):
+    """Write the dataset file of the case and the product metadata file, then load the dataset.
+
+    The data contain the fill value in the first row and valid zeros elsewhere, so wrongly masked values show up.
+    Return the written data and the loaded dataset.
+    """
+    reader, prefix, mtl = fill_value_products[case.product]
+    data = (np.arange(y_size * x_size) % 100).reshape(y_size, x_size).astype(case.dtype)
+    if case.fill_value is not None:
+        data[0] = case.fill_value
+    tif_file = directory / f"{prefix}_{case.file_suffix}.TIF"
+    create_tif_file(da.from_array(data, chunks=50), case.name, fill_value_file_area, tif_file, oli_tirs_l1_date)
+    mtl_file = directory / f"{prefix}_MTL.xml"
+    shutil.copyfile(os.path.join(ETC_DIR, mtl), mtl_file)
+
+    scn = Scene(reader=reader, filenames=[os.fspath(tif_file), os.fspath(mtl_file)])
+    calibration = {} if case.calibration is None else {"calibration": case.calibration}
+    scn.load([case.name], **calibration)
+    return data, scn[case.name]
+
+
 class TestLandsat:
     """Test Landsat image readers."""
 
@@ -669,7 +738,8 @@ class TestLandsat:
         rdr = CH_reader_class(spectral_file, filename_info, self.ftype_info, good_mda)
 
         # Check case with good file data and load request
-        rdr.get_dataset({"name": "B4", "calibration": "counts"}, {"standard_name": "test_data", "units": "test_units"})
+        rdr.get_dataset({"name": "B4", "calibration": "counts"},
+                        {"standard_name": "test_data", "units": "test_units", "fill_value": 0})
 
     @pytest.mark.parametrize(
         (
@@ -886,11 +956,14 @@ class TestLandsat:
         np.testing.assert_allclose(scn[spectral_name].values, spectral_data)
         assert scn[spectral_name].attrs["units"] == "1"
         assert scn[spectral_name].attrs["standard_name"] == "counts"
+        # Counts keep the integer type of the file
+        assert (scn[spectral_name].dtype, scn[spectral_name].attrs["_FillValue"]) == (np.uint16, 0)
 
         if thermal_name is not None:
             np.testing.assert_allclose(scn[thermal_name].values, thermal_data)
             assert scn[thermal_name].attrs["units"] == "1"
             assert scn[thermal_name].attrs["standard_name"] == "counts"
+            assert (scn[thermal_name].dtype, scn[thermal_name].attrs["_FillValue"]) == (np.uint16, 0)
 
     @pytest.mark.parametrize(
         ("reader", "spectral_name", "thermal_name", "all_files", "cal_spectral_params", "cal_thermal_params"),
@@ -1014,12 +1087,15 @@ class TestLandsat:
             assert scn[spectral_name].attrs["standard_name"] == \
                 "product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance"
         np.testing.assert_allclose(np.array(scn[spectral_name].values), np.array(exp_spectral), rtol=1e-4)
+        # The test files have a nodata tag, which rioxarray turns into a '_FillValue' that doesn't apply to floats
+        self._check_no_file_attrs(scn[spectral_name], ["_FillValue", "scale_factor", "add_offset"])
 
         if thermal_name is not None:
             self._check_thermal_highlevel(scn, thermal_name, exp_thermal)
             self._check_thermal_l2_highlevel(reader, scn, sza_rad_name, exp_rad)
 
         self._check_unnormalized_reflectance_availability(reader, scn)
+        self._check_fill_values_configured(reader)
 
     @staticmethod
     def _get_expected_highlevel_spectral(reader, spectral_data, cal_spectral_params):
@@ -1083,6 +1159,12 @@ class TestLandsat:
                                 TestLandsat._bands_with_calibration(scn, "brightness_temperature"))
             assert reflective_bands
             assert unnormalized_bands == reflective_bands
+
+    @staticmethod
+    def _check_fill_values_configured(reader):
+        # The calibration masks the fill value set for each dataset in the reader YAML file, so every dataset needs one
+        yaml_reader = load_reader(next(configs_for_reader(reader)))
+        assert all("fill_value" in info for info in yaml_reader.all_ids.values())
 
     @staticmethod
     def _bands_with_calibration(scn, calibration):
@@ -1265,3 +1347,29 @@ class TestLandsat:
         if pan_extent is not None:
             pan_area = mda.build_area_def("B8")
             assert pan_area.area_extent == pan_extent
+
+    @pytest.mark.parametrize("case", integer_cases)
+    def test_integer_datasets(self, tmp_path, case):
+        """Test counts, QA bands and gap masks keep the type and values of the file, and the fill value attribute."""
+        data, data_arr = load_fill_value_case(tmp_path, case)
+
+        assert data_arr.dtype == case.dtype
+        np.testing.assert_array_equal(data_arr.values, data)
+        # A Python int, or no attribute for the bit-field QA bands which have no fill value
+        assert data_arr.attrs.get("_FillValue") == case.fill_value
+        assert type(data_arr.attrs.get("_FillValue")) is type(case.fill_value)
+        self._check_no_file_attrs(data_arr, ["scale_factor", "add_offset"])
+
+    @pytest.mark.parametrize("case", float_cases)
+    def test_float_datasets_mask_fill_value(self, tmp_path, case):
+        """Test only the fill value of the dataset is masked with NaN in calibrated and angle datasets."""
+        data, data_arr = load_fill_value_case(tmp_path, case)
+
+        assert data_arr.dtype == np.float32
+        np.testing.assert_array_equal(np.isnan(data_arr.values), data == case.fill_value)
+        self._check_no_file_attrs(data_arr, ["_FillValue", "scale_factor", "add_offset"])
+
+    @staticmethod
+    def _check_no_file_attrs(data_arr, names):
+        # rioxarray adds these attributes from the GeoTIFF, they don't apply to the loaded data
+        assert not set(names) & set(data_arr.attrs)

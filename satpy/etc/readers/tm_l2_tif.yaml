@@ -143,6 +143,7 @@ datasets:
         standard_name: counts
         units: "1"
     file_type: granule_B1
+    fill_value: 0
 
   B2:
     name: B2
@@ -157,6 +158,7 @@ datasets:
         standard_name: counts
         units: "1"
     file_type: granule_B2
+    fill_value: 0
 
   B3:
     name: B3
@@ -171,6 +173,7 @@ datasets:
         standard_name: counts
         units: "1"
     file_type: granule_B3
+    fill_value: 0
 
   B4:
     name: B4
@@ -185,6 +188,7 @@ datasets:
         standard_name: counts
         units: "1"
     file_type: granule_B4
+    fill_value: 0
 
   B5:
     name: B5
@@ -199,6 +203,7 @@ datasets:
         standard_name: counts
         units: "1"
     file_type: granule_B5
+    fill_value: 0
 
   B7:
     name: B7
@@ -213,6 +218,7 @@ datasets:
         standard_name: counts
         units: "1"
     file_type: granule_B7
+    fill_value: 0
 
   # Thermal bands
   B6:
@@ -228,6 +234,7 @@ datasets:
         standard_name: counts
         units: "1"
     file_type: granule_B6
+    fill_value: 0
 
   TRAD:
     name: TRAD
@@ -241,6 +248,7 @@ datasets:
         standard_name: counts
         units: "1"
     file_type: granule_TRAD
+    fill_value: -9999
 
   DRAD:
     name: DRAD
@@ -254,6 +262,7 @@ datasets:
         standard_name: counts
         units: "1"
     file_type: granule_DRAD
+    fill_value: -9999
 
   URAD:
     name: URAD
@@ -267,6 +276,7 @@ datasets:
         standard_name: counts
         units: "1"
     file_type: granule_URAD
+    fill_value: -9999
 
   ATRAN:
     name: ATRAN
@@ -280,6 +290,7 @@ datasets:
         standard_name: counts
         units: "1"
     file_type: granule_ATRAN
+    fill_value: -9999
 
   EMIS:
     name: EMIS
@@ -293,6 +304,7 @@ datasets:
         standard_name: counts
         units: "1"
     file_type: granule_EMIS
+    fill_value: -9999
 
   EMSD:
     name: EMSD
@@ -306,6 +318,7 @@ datasets:
         standard_name: counts
         units: "1"
     file_type: granule_EMSD
+    fill_value: -9999
 
   CDIST:
     name: CDIST
@@ -319,6 +332,7 @@ datasets:
         standard_name: counts
         units: "1"
     file_type: granule_CDIST
+    fill_value: -9999
 
   # QA Variables
   qa:
@@ -326,24 +340,28 @@ datasets:
     sensor: tm
     resolution: 30
     file_type: granule_qa
+    fill_value: 1
 
   qa_radsat:
     name: qa_radsat
     sensor: tm
     resolution: 30
     file_type: granule_qa_radsat
+    fill_value: null
 
   qa_atmos_opacity:
     name: qa_atmos_opacity
     sensor: tm
     resolution: 30
     file_type: granule_qa_atmos_opacity
+    fill_value: -9999
 
   qa_cloud:
     name: qa_cloud
     sensor: tm
     resolution: 30
     file_type: granule_qa_cloud
+    fill_value: null
 
   qa_st:
     name: qa_st
@@ -357,3 +375,4 @@ datasets:
         standard_name: counts
         units: "1"
     file_type: granule_qa_st
+    fill_value: -9999
