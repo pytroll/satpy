@@ -78,6 +78,8 @@ class PSPRayleighReflectance(ModifierBase):
         ssadiff = compute_relative_azimuth(sata, suna)
         del sata, suna
 
+        sunz_eff = self._get_effective_sunz(vis, sunz)
+
         atmosphere = self.attrs.get("atmosphere", "us-standard")
         aerosol_type = self.attrs.get("aerosol_type", "marine_clean_aerosol")
         reduce_lim_low = abs(self.attrs.get("reduce_lim_low", 70))
@@ -92,13 +94,13 @@ class PSPRayleighReflectance(ModifierBase):
                              aerosol_type=aerosol_type)
 
         try:
-            refl_cor_band = corrector.get_reflectance(sunz, satz, ssadiff,
+            refl_cor_band = corrector.get_reflectance(sunz_eff, satz, ssadiff,
                                                       vis.attrs["name"],
                                                       red.data)
         except (KeyError, IOError):
             logger.warning("Could not get the reflectance correction using band name: %s", vis.attrs["name"])
             logger.warning("Will try use the wavelength, however, this may be ambiguous!")
-            refl_cor_band = corrector.get_reflectance(sunz, satz, ssadiff,
+            refl_cor_band = corrector.get_reflectance(sunz_eff, satz, ssadiff,
                                                       vis.attrs["wavelength"][1],
                                                       red.data)
 
@@ -112,6 +114,48 @@ class PSPRayleighReflectance(ModifierBase):
         proj.attrs = vis.attrs
         self.apply_modifier_info(vis, proj)
         return proj
+
+    def _get_effective_sunz(self, vis, sunz):
+        """Get an effective solar zenith angle for Rayleigh correction.
+
+        When the input reflectance has been normalized using the Li and
+        Shibata atmospheric path-length parameterization
+        (``effective_solar_pathlength_corrected`` modifier), transform the
+        solar zenith angle to an effective angle that provides an equivalent
+        atmospheric path-length factor.
+
+        This ensures that the Rayleigh correction calculated by PySpectral
+        uses a solar path length consistent with the normalization applied
+        to the input reflectance. The transformation is obtained by
+        inverting the Li and Shibata parameterization:
+
+            sunz_eff = acos(1 / correction_factor(sunz))
+
+        Note:
+            The effective angle is also used by PySpectral to determine the
+            scattering geometry. Consequently, this transformation modifies
+            both the solar path length and the scattering geometry used in
+            the Rayleigh lookup table.
+
+        Args:
+            vis: Input reflectance dataset, used to check whether Li and
+                Shibata normalization has been applied.
+            sunz: Actual solar zenith angle in degrees.
+
+        Returns:
+            Effective solar zenith angle in degrees if Li and Shibata
+            normalization has been applied, otherwise the original solar
+            zenith angle.
+        """
+        if "effective_solar_pathlength_corrected" in vis.attrs.get("modifiers", ()):
+            logger.debug("Transforming solar zenith angle to effective angle for Rayleigh correction "
+                         "following Li and Shibata normalization used to compute the input reflectance.")
+            cos_sunz = np.cos(np.deg2rad(sunz))
+            corr = 24.35 / (2. * cos_sunz + np.sqrt(498.5225 * cos_sunz**2 + 1))
+            sunz_eff = np.rad2deg(np.arccos(1. / corr))
+            return sunz_eff
+
+        return sunz
 
 
 def _call_mapped_correction(satz, band_data, corrector, band_name):

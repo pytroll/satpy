@@ -150,6 +150,32 @@ class TestPSPRayleighReflectance:
             prereqs += angles
         return prereqs, opt_prereqs
 
+    @pytest.mark.parametrize("dtype", [np.float32, np.float64])
+    @pytest.mark.parametrize("modifiers", [("effective_solar_pathlength_corrected",), ("sunz_corrected",), None])
+    def test_get_effective_sunz(self, modifiers, dtype):
+        """Test effective SZA transformation depending on reflectance modifiers."""
+        from satpy.modifiers.atmosphere import PSPRayleighReflectance
+
+        ray_corr = PSPRayleighReflectance(name="B01", atmosphere="us-standard")
+        sunz = da.from_array(np.array([[0., 60., 80.], [85., 89., 90.]], dtype=dtype), chunks=2)
+
+        attrs = {}
+        if modifiers is not None:
+            attrs["modifiers"] = modifiers
+
+        vis = xr.DataArray(np.zeros_like(sunz), dims=("y", "x"), attrs=attrs)
+        result = ray_corr._get_effective_sunz(vis, sunz)
+
+        if modifiers == ("effective_solar_pathlength_corrected",):
+            expected = np.array([[0.0, 59.908916, 79.70598], [84.43297, 87.391624, 87.64633]], dtype=dtype)
+            np.testing.assert_allclose(result.compute(), expected, atol=1e-05)
+        else:
+            expected = sunz.compute()
+            np.testing.assert_array_equal(result.compute(), expected)
+
+        assert result.shape == sunz.shape
+        assert result.dtype == dtype
+
 
 class TestPSPAtmosphericalCorrection:
     """Test the pyspectral-based atmospheric correction modifier."""
