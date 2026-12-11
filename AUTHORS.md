@@ -127,3 +127,4 @@ The following people have made contributions to this project:
 - [sapunyangkut](https://github.com/sapunyangkut)
 - [Tamon-James](https://github.com/Tamon-James)
 - [Mehmet Yağız Maktav (myagizmaktav)](https://github.com/myagizmaktav)
+- [maoji-y](https://github.com/maoji-y)

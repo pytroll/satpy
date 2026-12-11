@@ -120,20 +120,21 @@ converted to units of radiance per unit wavelength (W m-2 um-1 sr-1) by multiply
 Auxiliary Datasets
 ==================
 
-For each channel, the reader also supports a number of auxiliary datasets, such as the pixel quality,
-the index map and the related geometric and acquisition parameters: time,
-subsatellite latitude, subsatellite longitude, platform altitude, subsolar latitude, subsolar longitude,
-earth-sun distance, sun-satellite distance,  swath number, and swath direction.
+For each channel, the reader also supports a number of auxiliary datasets, such as the ``pixel_quality``,
+the ``index_map`` and the related geometric and acquisition parameters: ``time`` (the pixel-wise acquisition time),
+``subsatellite_latitude``, ``subsatellite_longitude``, ``platform_altitude``, ``subsolar_latitude``,
+``subsolar_longitude``, ``earth_sun_distance``, ``sun_satellite_distance``,
+``swath_number``, and ``swath_direction``.
 
 All auxiliary data can be obtained by prepending the channel name such as
-``"vis_04_pixel_quality"``.
+``"vis_04_time"`` or ``"vis_04_subsolar_latitude"``, and using this as a dataset to load alongside the actual channel.
 
-.. warning::
-    The API for the direct reading of pixel quality is temporary and likely to
-    change.  Currently, for each channel, the pixel quality is available by
-    ``<chan>_pixel_quality``.  In the future, they will likely all be called
-    ``pixel_quality`` and disambiguated by a to-be-decided property in the
-    `DataID`.
+.. note::
+    The pixel quality is included in the ``ancillary_variables`` attribute for ``effective_radiance``
+    variables inside the L1c NetCDF files. The reader, however, since satpy>0.60
+    will drop this attribute to avoid the overhead of automatically loading the pixel quality each time for
+    each channel. Users that need a channel pixel quality can load it explicitly
+    as a dataset in the ``load`` call with e.g. ``vis_04_pixel_quality``.
 
 Memory Footprint
 ================
@@ -419,31 +420,18 @@ class FCIL1cNCFileHandler(NetCDF4FsspecFileHandler):
         return res
 
     def _set_calibrated_data_attributes(self, resattrs, attrs, key):
-        # For each channel, the effective_radiance contains in the
-        # "ancillary_variables" attribute the value "pixel_quality".  In
-        # FileYAMLReader._load_ancillary_variables, satpy will try to load
-        # "pixel_quality" but is lacking the context from what group to load
-        # it: in the FCI format, each channel group (data/<channel>/measured) has
-        # its own data variable 'pixel_quality'.
-        # Until we can have multiple pixel_quality variables defined (for
-        # example, with https://github.com/pytroll/satpy/pull/1088), rewrite
-        # the ancillary variable to include the channel. See also
-        # https://github.com/pytroll/satpy/issues/1171.
-        if "pixel_quality" in attrs["ancillary_variables"]:
-            attrs["ancillary_variables"] = attrs["ancillary_variables"].replace(
-                "pixel_quality", key["name"] + "_pixel_quality")
-        else:
-            raise ValueError(
-                "Unexpected value for attribute ancillary_variables, "
-                "which the FCI file handler intends to rewrite (see "
-                "https://github.com/pytroll/satpy/issues/1171 for why). "
-                f"Expected 'pixel_quality', got {attrs['ancillary_variables']:s}")
-
         resattrs.update(key.to_dict())
 
         # pre-calibration units no longer apply
         attrs.pop("units")
         resattrs.update(attrs)
+
+        # The file's "ancillary_variables" attribute only contains
+        # "pixel_quality": drop it so that satpy does not try to load it
+        # automatically, as this is unnecessary overhead and 2-d arrays
+        # in ancillary_variables are not properly supported.
+        # It can be loaded explicitly as "<channel>_pixel_quality".
+        resattrs.pop("ancillary_variables", None)
 
         # remove unpacking parameters for calibrated data
         if key["calibration"] in ["brightness_temperature",
@@ -457,6 +445,8 @@ class FCIL1cNCFileHandler(NetCDF4FsspecFileHandler):
             resattrs.pop("scale_factor")
             resattrs.pop("warm_scale_factor")
             resattrs.pop("valid_range")
+            resattrs.pop("valid_cold_range")
+            resattrs.pop("comment", None)
             # Some xarray versions can propagate _FillValue too:
             resattrs.pop("_FillValue", None)
 
