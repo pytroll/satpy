@@ -478,15 +478,18 @@ class LowCloudCompositor(CloudCompositor):
         if range_land is not None:
             warnings.warn(
                 "'range_land' is deprecated and will be removed in a future version. "
-                "Please use 'limit_land' instead as low-level cloud detection threshold over land.",
+                "Please use 'limit_land' instead as low-level cloud detection threshold "
+                "over land and 'transition_min'/'transition_max' for the transparency range.",
                 UserWarning,
                 stacklevel=2,
             )
 
+
         if range_water is not None:
             warnings.warn(
                 "'range_water' is deprecated and will be removed in a future version. "
-                "Please use 'limit_water' instead as low-level cloud detection threshold over water.",
+                "Please use 'limit_water' instead as low-level cloud detection threshold "
+                "over water and 'transition_min'/'transition_max' for the transparency range.",
                 UserWarning,
                 stacklevel=2,
             )
