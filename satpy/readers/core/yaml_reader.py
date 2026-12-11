@@ -650,8 +650,6 @@ class FileYAMLReader(GenericYAMLReader, DataDownloadMixin):
         for fh in flat_fhs:
             # chain the 'available_datasets' methods together by calling the
             # current file handler's method with the previous ones result.
-            # Consume each result right away: nesting one generator per file
-            # handler makes the call stack grow with the number of files.
             configured_datasets = list(fh.available_datasets(configured_datasets=configured_datasets))
         return configured_datasets
 
