@@ -19,6 +19,7 @@ from pyproj import CRS
 from pyresample.geometry import AreaDefinition
 
 from satpy.readers.core.file_handlers import BaseFileHandler
+from satpy.readers.core.platform import PLATFORM_NAMES
 from satpy.readers.core.utils import unzip_file
 from satpy.utils import get_chunk_size_limit
 
@@ -52,18 +53,6 @@ SENSOR = {
     "Himawari-9": "ahi",
     "Meteosat-12": "fci",
 }
-
-
-PLATFORM_NAMES = {
-    "MSG1": "Meteosat-8",
-    "MSG2": "Meteosat-9",
-    "MSG3": "Meteosat-10",
-    "MSG4": "Meteosat-11",
-    "MTI1": "Meteosat-12",
-    "GOES16": "GOES-16",
-    "GOES17": "GOES-17",
-}
-
 
 class NcNWCSAF(BaseFileHandler):
     """NWCSAF PPS&MSG NetCDF reader."""
