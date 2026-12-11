@@ -4,9 +4,12 @@ reader:
   long_name: MTG IRS Level 1B Principal Components (NetCDF)
   description: >
     Reader for the MTG IRS Level 1B Principal Components (PC) product
-    (EO:EUM:DAT:0737), not the Level 1B Spectral Sounding Samples (SSS)
-    product (EO:EUM:DAT:0741). PC score vectors are returned as stored;
-    spectral reconstruction requires the associated global PC basis data.
+    (EO:EUM:DAT:0737).
+    PC score vectors are returned as stored;
+    spectral reconstruction requires the associated global PC basis data
+    and is not performed by this reader.
+    The Level 1B Spectral Sounding Samples (SSS) are a different product
+    (EO:EUM:DAT:0741) and not supported by this reader.
   sensors: [irs]
   reader: !!python/name:satpy.readers.core.yaml_reader.FileYAMLReader
   status: Beta

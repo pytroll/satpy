@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 
 
 class IRSNetCDFFileHandler(NetCDF4FileHandler):
-    """Dynamically expose spatial variables in IRS NetCDF products."""
+    """Base class for MTG Infrared Sounder readers."""
 
     product_type: str | None = None
 
@@ -42,7 +42,8 @@ class IRSNetCDFFileHandler(NetCDF4FileHandler):
         super().__init__(filename, filename_info, filetype_info, auto_maskandscale=True, **kwargs)
         spacecraft = filename_info["spacecraft"]
         if spacecraft != "MTS1":
-            raise ValueError(f"Unsupported IRS spacecraft code: {spacecraft}")
+            raise ValueError(f"Unsupported IRS spacecraft: {spacecraft}.  Only "
+                             "MTS1 (Meteosat-13) is supported.")
         self.platform_name = PLATFORM_NAMES[spacecraft]
         self.sensor = "irs"
         self._datasets = self._find_datasets()
@@ -141,7 +142,7 @@ class IRSNetCDFFileHandler(NetCDF4FileHandler):
         self,
         configured_datasets: Iterable[tuple[bool, dict[str, Any]]] | None = None,
     ) -> Iterator[tuple[bool, dict[str, Any]]]:
-        """Yield configured entries and datasets found in this file."""
+        """Yield datasets found in this file and exposed by the reader."""
         yield from configured_datasets or []
         for info in self._datasets.values():
             yield True, info
@@ -151,7 +152,7 @@ class IRSNetCDFFileHandler(NetCDF4FileHandler):
         dataset_id: DataID,
         dataset_info: dict[str, Any] | None = None,
     ) -> xr.DataArray | None:
-        """Read a spatial product variable lazily and normalize Satpy dimensions."""
+        """Read a data variable lazily and normalize Satpy dimensions."""
         info = dataset_info or self._datasets.get(dataset_id["name"])
         if info is None:
             return None
