@@ -22,7 +22,12 @@ def _create_pc_dwell_file(filename, dwell_index=0, include_detector=False, inclu
         data.createDimension("dwell_row", 2)
         data.createDimension("dwell_column", 3)
         data.createDimension("global_pc", 4)
-        group = data.createGroup("lwir").createGroup("compressed")
+        data.createDimension("wavenumber", 4)
+        band = data.createGroup("lwir")
+        wavenumber = band.createVariable("wavenumber", "f4", ("wavenumber",))
+        wavenumber.long_name = "Wavenumbers for band spectra"
+        wavenumber[:] = [67949.57, 80000, 100000, 121001.11]
+        group = band.createGroup("compressed")
         var = group.createVariable("global_pc_scores", "i2", ("dwell_row", "dwell_column", "global_pc"))
         var.long_name = "global principal component scores"
         var.units = "1"
@@ -62,6 +67,7 @@ def test_irs_pc_score_dataset_is_exposed_with_spatial_dimensions(tmp_path):
 
     dataset_info = available["lwir_global_pc_scores"]
     dataset = handler.get_dataset({"name": "lwir_global_pc_scores"}, dataset_info)
+    wavenumber = handler.get_dataset({"name": "lwir_wavenumber"}, available["lwir_wavenumber"])
     comp_err = handler.get_dataset(
         {"name": "lwir_global_pc_comp_err"}, available["lwir_global_pc_comp_err"]
     )
@@ -74,6 +80,9 @@ def test_irs_pc_score_dataset_is_exposed_with_spatial_dimensions(tmp_path):
     assert dataset.attrs["long_name"] == "global principal component scores"
     assert dataset.attrs["units"] == "1"
     assert comp_err.dtype == np.uint8
+    assert wavenumber.dims == ("wavenumber",)
+    assert wavenumber.shape == (4,)
+    assert wavenumber.attrs["units"] == "m-1"
     assert handler.start_time == start_time
     assert handler.end_time == end_time
     assert handler.sensor_names == {"irs"}
@@ -95,13 +104,16 @@ def test_irs_reader_loads_realistic_body_filenames_and_combines_dwells(tmp_path,
 
     scene = Scene(filenames=filenames, reader="irs_l1b_pc_nc")
     with caplog.at_level("WARNING"):
-        scene.load(["lwir_global_pc_scores"])
+        scene.load(["lwir_global_pc_scores", "lwir_wavenumber"])
 
     scores = scene["lwir_global_pc_scores"]
+    wavenumber = scene["lwir_wavenumber"]
     assert scores.dims == ("global_pc", "y", "x")
     assert scores.shape == (4, 4, 3)
     assert isinstance(scores.attrs["area"], SwathDefinition)
     assert scores.attrs["area"].shape == (4, 3)
+    assert wavenumber.dims == ("wavenumber",)
+    assert wavenumber.attrs["units"] == "m-1"
     assert not any("Failed to load coordinates" in record.message for record in caplog.records)
 
     target_area = AreaDefinition(

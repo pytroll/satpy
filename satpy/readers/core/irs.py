@@ -67,7 +67,7 @@ class IRSNetCDFFileHandler(NetCDF4FileHandler):
             if not self._is_variable(path):
                 continue
             dims = tuple(self.file_content[f"{path}/dimensions"])
-            if not self._has_spatial_dimensions(dims):
+            if not self._has_spatial_dimensions(dims) and not self._is_wavenumber_grid(path, dims):
                 continue
             info = self._get_dataset_info(path, dims)
             name = info["name"]
@@ -83,6 +83,11 @@ class IRSNetCDFFileHandler(NetCDF4FileHandler):
     def _has_spatial_dimensions(dims: tuple[str, ...]) -> bool:
         """Return whether dimensions include a supported row and column grid."""
         return {"dwell_row", "dwell_column"}.issubset(dims)
+
+    @staticmethod
+    def _is_wavenumber_grid(path: str, dims: tuple[str, ...]) -> bool:
+        """Return whether *path* identifies an IRS band spectral grid."""
+        return path in {"data/lwir/wavenumber", "data/mwir/wavenumber"} and dims == ("wavenumber",)
 
     def _get_dataset_info(self, path: str, dims: tuple[str, ...]) -> dict[str, Any]:
         """Create metadata for one discovered spatial variable."""
@@ -100,6 +105,8 @@ class IRSNetCDFFileHandler(NetCDF4FileHandler):
                 attrs[attr] = self.file_content[attr_path]
         if name in {"latitude", "longitude"}:
             attrs.setdefault("standard_name", name)
+        if name in {"lwir_wavenumber", "mwir_wavenumber"}:
+            attrs.setdefault("units", "m-1")
         info = {"name": name, "sensor": "irs", "file_type": self.filetype_info["file_type"],
                 "location": path, "source_dims": dims, **attrs}
         # The first reader version supports only the 160 x 160 sample grid,
@@ -135,8 +142,9 @@ class IRSNetCDFFileHandler(NetCDF4FileHandler):
         dim_map = {"dwell_row": "y", "dwell_column": "x"}
         rename = {dim: dim_map[dim] for dim in data.dims if dim in dim_map}
         data = data.rename(rename)
-        extra_dims = [dim for dim in data.dims if dim not in {"y", "x"}]
-        data = data.transpose(*extra_dims, "y", "x")
+        if {"y", "x"}.issubset(data.dims):
+            extra_dims = [dim for dim in data.dims if dim not in {"y", "x"}]
+            data = data.transpose(*extra_dims, "y", "x")
         attrs = {key: _to_python_attribute(value) for key, value in data.attrs.items()}
         attrs.update({key: value for key, value in info.items()
                       if key not in {"location", "source_dims", "file_type", "coordinates"}})
