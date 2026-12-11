@@ -22,6 +22,11 @@ file_types:
       - "{rate:1s}-000-{hrit_format:_<6s}-{platform_shortname:4s}_{service:_<7s}-HRV______-{segment:06d}___-{start_time:%Y%m%d%H%M}-__.bz2"
     requires: [HRIT_PRO, HRIT_EPI]
     expected_segments: 24
+    # nominal segment range of partial coverages (rapid scan, RSS), used by pad_data="coverage"
+    coverages: &rss-coverage-hrv
+      filename_field: service
+      values:
+        RSS: {segment_range: [16, 24]}
 
   HRIT_IR_016:
     file_reader: !!python/name:satpy.readers.seviri_l1b_hrit.HRITMSGFileHandler
@@ -30,6 +35,10 @@ file_types:
       - "{rate:1s}-000-{hrit_format:_<6s}-{platform_shortname:4s}_{service:_<7s}-IR_016___-{segment:06d}___-{start_time:%Y%m%d%H%M}-__.bz2"
     requires: [HRIT_PRO, HRIT_EPI]
     expected_segments: 8
+    coverages: &rss-coverage-low-res
+      filename_field: service
+      values:
+        RSS: {segment_range: [6, 8]}
 
   HRIT_IR_039:
     file_reader: !!python/name:satpy.readers.seviri_l1b_hrit.HRITMSGFileHandler
@@ -38,6 +47,7 @@ file_types:
       - "{rate:1s}-000-{hrit_format:_<6s}-{platform_shortname:4s}_{service:_<7s}-IR_039___-{segment:06d}___-{start_time:%Y%m%d%H%M}-__.bz2"
     requires: [HRIT_PRO, HRIT_EPI]
     expected_segments: 8
+    coverages: *rss-coverage-low-res
 
   HRIT_IR_087:
     file_reader: !!python/name:satpy.readers.seviri_l1b_hrit.HRITMSGFileHandler
@@ -46,6 +56,7 @@ file_types:
       - "{rate:1s}-000-{hrit_format:_<6s}-{platform_shortname:4s}_{service:_<7s}-IR_087___-{segment:06d}___-{start_time:%Y%m%d%H%M}-__.bz2"
     requires: [HRIT_PRO, HRIT_EPI]
     expected_segments: 8
+    coverages: *rss-coverage-low-res
 
   HRIT_IR_097:
     file_reader: !!python/name:satpy.readers.seviri_l1b_hrit.HRITMSGFileHandler
@@ -54,6 +65,7 @@ file_types:
       - "{rate:1s}-000-{hrit_format:_<6s}-{platform_shortname:4s}_{service:_<7s}-IR_097___-{segment:06d}___-{start_time:%Y%m%d%H%M}-__.bz2"
     requires: [HRIT_PRO, HRIT_EPI]
     expected_segments: 8
+    coverages: *rss-coverage-low-res
 
   HRIT_IR_108:
     file_reader: !!python/name:satpy.readers.seviri_l1b_hrit.HRITMSGFileHandler
@@ -62,6 +74,7 @@ file_types:
       - "{rate:1s}-000-{hrit_format:_<6s}-{platform_shortname:4s}_{service:_<7s}-IR_108___-{segment:06d}___-{start_time:%Y%m%d%H%M}-__.bz2"
     requires: [HRIT_PRO, HRIT_EPI]
     expected_segments: 8
+    coverages: *rss-coverage-low-res
 
   HRIT_IR_120:
     file_reader: !!python/name:satpy.readers.seviri_l1b_hrit.HRITMSGFileHandler
@@ -70,6 +83,7 @@ file_types:
       - "{rate:1s}-000-{hrit_format:_<6s}-{platform_shortname:4s}_{service:_<7s}-IR_120___-{segment:06d}___-{start_time:%Y%m%d%H%M}-__.bz2"
     requires: [HRIT_PRO, HRIT_EPI]
     expected_segments: 8
+    coverages: *rss-coverage-low-res
 
   HRIT_IR_134:
     file_reader: !!python/name:satpy.readers.seviri_l1b_hrit.HRITMSGFileHandler
@@ -78,6 +92,7 @@ file_types:
       - "{rate:1s}-000-{hrit_format:_<6s}-{platform_shortname:4s}_{service:_<7s}-IR_134___-{segment:06d}___-{start_time:%Y%m%d%H%M}-__.bz2"
     requires: [HRIT_PRO, HRIT_EPI]
     expected_segments: 8
+    coverages: *rss-coverage-low-res
 
   HRIT_VIS006:
     file_reader: !!python/name:satpy.readers.seviri_l1b_hrit.HRITMSGFileHandler
@@ -86,6 +101,7 @@ file_types:
       - "{rate:1s}-000-{hrit_format:_<6s}-{platform_shortname:4s}_{service:_<7s}-VIS006___-{segment:06d}___-{start_time:%Y%m%d%H%M}-__.bz2"
     requires: [HRIT_PRO, HRIT_EPI]
     expected_segments: 8
+    coverages: *rss-coverage-low-res
 
   HRIT_VIS008:
     file_reader: !!python/name:satpy.readers.seviri_l1b_hrit.HRITMSGFileHandler
@@ -94,6 +110,7 @@ file_types:
       - "{rate:1s}-000-{hrit_format:_<6s}-{platform_shortname:4s}_{service:_<7s}-VIS008___-{segment:06d}___-{start_time:%Y%m%d%H%M}-__.bz2"
     requires: [HRIT_PRO, HRIT_EPI]
     expected_segments: 8
+    coverages: *rss-coverage-low-res
 
   HRIT_WV_062:
     file_reader: !!python/name:satpy.readers.seviri_l1b_hrit.HRITMSGFileHandler
@@ -102,6 +119,7 @@ file_types:
       - "{rate:1s}-000-{hrit_format:_<6s}-{platform_shortname:4s}_{service:_<7s}-WV_062___-{segment:06d}___-{start_time:%Y%m%d%H%M}-__.bz2"
     requires: [HRIT_PRO, HRIT_EPI]
     expected_segments: 8
+    coverages: *rss-coverage-low-res
 
   HRIT_WV_073:
     file_reader: !!python/name:satpy.readers.seviri_l1b_hrit.HRITMSGFileHandler
@@ -110,6 +128,7 @@ file_types:
       - "{rate:1s}-000-{hrit_format:_<6s}-{platform_shortname:4s}_{service:_<7s}-WV_073___-{segment:06d}___-{start_time:%Y%m%d%H%M}-__.bz2"
     requires: [HRIT_PRO, HRIT_EPI]
     expected_segments: 8
+    coverages: *rss-coverage-low-res
 
   HRIT_HRV_C:
     file_reader: !!python/name:satpy.readers.seviri_l1b_hrit.HRITMSGFileHandler
@@ -117,6 +136,7 @@ file_types:
       - "{rate:1s}-000-{hrit_format:_<6s}-{platform_shortname:4s}_{service:_<7s}-HRV______-{segment:06d}___-{start_time:%Y%m%d%H%M}-C_"
     requires: [HRIT_PRO, HRIT_EPI]
     expected_segments: 24
+    coverages: *rss-coverage-hrv
 
   HRIT_IR_016_C:
     file_reader: !!python/name:satpy.readers.seviri_l1b_hrit.HRITMSGFileHandler
@@ -124,6 +144,7 @@ file_types:
       - "{rate:1s}-000-{hrit_format:_<6s}-{platform_shortname:4s}_{service:_<7s}-IR_016___-{segment:06d}___-{start_time:%Y%m%d%H%M}-C_"
     requires: [HRIT_PRO, HRIT_EPI]
     expected_segments: 8
+    coverages: *rss-coverage-low-res
 
   HRIT_IR_039_C:
     file_reader: !!python/name:satpy.readers.seviri_l1b_hrit.HRITMSGFileHandler
@@ -131,6 +152,7 @@ file_types:
       - "{rate:1s}-000-{hrit_format:_<6s}-{platform_shortname:4s}_{service:_<7s}-IR_039___-{segment:06d}___-{start_time:%Y%m%d%H%M}-C_"
     requires: [HRIT_PRO, HRIT_EPI]
     expected_segments: 8
+    coverages: *rss-coverage-low-res
 
   HRIT_IR_087_C:
     file_reader: !!python/name:satpy.readers.seviri_l1b_hrit.HRITMSGFileHandler
@@ -138,6 +160,7 @@ file_types:
       - "{rate:1s}-000-{hrit_format:_<6s}-{platform_shortname:4s}_{service:_<7s}-IR_087___-{segment:06d}___-{start_time:%Y%m%d%H%M}-C_"
     requires: [HRIT_PRO, HRIT_EPI]
     expected_segments: 8
+    coverages: *rss-coverage-low-res
 
   HRIT_IR_097_C:
     file_reader: !!python/name:satpy.readers.seviri_l1b_hrit.HRITMSGFileHandler
@@ -145,6 +168,7 @@ file_types:
       - "{rate:1s}-000-{hrit_format:_<6s}-{platform_shortname:4s}_{service:_<7s}-IR_097___-{segment:06d}___-{start_time:%Y%m%d%H%M}-C_"
     requires: [HRIT_PRO, HRIT_EPI]
     expected_segments: 8
+    coverages: *rss-coverage-low-res
 
   HRIT_IR_108_C:
     file_reader: !!python/name:satpy.readers.seviri_l1b_hrit.HRITMSGFileHandler
@@ -152,6 +176,7 @@ file_types:
       - "{rate:1s}-000-{hrit_format:_<6s}-{platform_shortname:4s}_{service:_<7s}-IR_108___-{segment:06d}___-{start_time:%Y%m%d%H%M}-C_"
     requires: [HRIT_PRO, HRIT_EPI]
     expected_segments: 8
+    coverages: *rss-coverage-low-res
 
   HRIT_IR_120_C:
     file_reader: !!python/name:satpy.readers.seviri_l1b_hrit.HRITMSGFileHandler
@@ -159,6 +184,7 @@ file_types:
       - "{rate:1s}-000-{hrit_format:_<6s}-{platform_shortname:4s}_{service:_<7s}-IR_120___-{segment:06d}___-{start_time:%Y%m%d%H%M}-C_"
     requires: [HRIT_PRO, HRIT_EPI]
     expected_segments: 8
+    coverages: *rss-coverage-low-res
 
   HRIT_IR_134_C:
     file_reader: !!python/name:satpy.readers.seviri_l1b_hrit.HRITMSGFileHandler
@@ -166,6 +192,7 @@ file_types:
       - "{rate:1s}-000-{hrit_format:_<6s}-{platform_shortname:4s}_{service:_<7s}-IR_134___-{segment:06d}___-{start_time:%Y%m%d%H%M}-C_"
     requires: [HRIT_PRO, HRIT_EPI]
     expected_segments: 8
+    coverages: *rss-coverage-low-res
 
   HRIT_VIS006_C:
     file_reader: !!python/name:satpy.readers.seviri_l1b_hrit.HRITMSGFileHandler
@@ -173,6 +200,7 @@ file_types:
       - "{rate:1s}-000-{hrit_format:_<6s}-{platform_shortname:4s}_{service:_<7s}-VIS006___-{segment:06d}___-{start_time:%Y%m%d%H%M}-C_"
     requires: [HRIT_PRO, HRIT_EPI]
     expected_segments: 8
+    coverages: *rss-coverage-low-res
 
   HRIT_VIS008_C:
     file_reader: !!python/name:satpy.readers.seviri_l1b_hrit.HRITMSGFileHandler
@@ -180,6 +208,7 @@ file_types:
       - "{rate:1s}-000-{hrit_format:_<6s}-{platform_shortname:4s}_{service:_<7s}-VIS008___-{segment:06d}___-{start_time:%Y%m%d%H%M}-C_"
     requires: [HRIT_PRO, HRIT_EPI]
     expected_segments: 8
+    coverages: *rss-coverage-low-res
 
   HRIT_WV_062_C:
     file_reader: !!python/name:satpy.readers.seviri_l1b_hrit.HRITMSGFileHandler
@@ -187,6 +216,7 @@ file_types:
       - "{rate:1s}-000-{hrit_format:_<6s}-{platform_shortname:4s}_{service:_<7s}-WV_062___-{segment:06d}___-{start_time:%Y%m%d%H%M}-C_"
     requires: [HRIT_PRO, HRIT_EPI]
     expected_segments: 8
+    coverages: *rss-coverage-low-res
 
   HRIT_WV_073_C:
     file_reader: !!python/name:satpy.readers.seviri_l1b_hrit.HRITMSGFileHandler
@@ -194,6 +224,7 @@ file_types:
       - "{rate:1s}-000-{hrit_format:_<6s}-{platform_shortname:4s}_{service:_<7s}-WV_073___-{segment:06d}___-{start_time:%Y%m%d%H%M}-C_"
     requires: [HRIT_PRO, HRIT_EPI]
     expected_segments: 8
+    coverages: *rss-coverage-low-res
 
   HRIT_PRO:
     file_reader: !!python/name:satpy.readers.seviri_l1b_hrit.HRITMSGPrologueFileHandler
