@@ -4,6 +4,7 @@ import bz2
 import datetime as dt
 import gzip
 import os
+from pathlib import Path
 from unittest import mock
 
 import numpy as np
@@ -116,6 +117,19 @@ def stub_compressed_hrit_file(tmp_path):
     return filename
 
 
+def _fsfile(filename):
+    import fsspec
+
+    from satpy.readers.core.remote import FSFile
+
+    return FSFile(fsspec.open(filename))
+
+
+def _truncate(filename, num_bytes):
+    with open(filename, mode="r+b") as fd:
+        fd.truncate(num_bytes)
+
+
 class TestHRITFileHandler:
     """Test the HRITFileHandler."""
 
@@ -209,6 +223,18 @@ class TestHRITFileHandler:
 
         res = self.reader.read_band("VIS006", None)
         assert res.compute().shape == (464, 3712)
+
+    @pytest.mark.parametrize("num_extra_bytes", [-10, 0, 1000])
+    @pytest.mark.parametrize("path_type", [str, Path, _fsfile])
+    def test_read_band_truncated(self, stub_hrit_file, path_type, num_extra_bytes):
+        """Test that reading a truncated file fails with a helpful message."""
+        _truncate(stub_hrit_file, mda["total_header_length"] + num_extra_bytes)
+        self.reader.filename = path_type(stub_hrit_file)
+
+        res = self.reader.read_band("VIS006", None)
+        exp_bytes = max(num_extra_bytes, 0)
+        with pytest.raises(ValueError, match=f"truncated, only {exp_bytes} of 2152960 bytes.*some_hrit_file"):
+            res.compute()
 
     def test_start_end_time(self):
         """Test reading and converting start/end time."""
