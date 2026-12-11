@@ -849,44 +849,60 @@ composites:
       surface terrain layer with city lights (NASA Black Marble).
     references:
       Research Article: https://journals.ametsoc.org/view/journals/atot/37/3/JTECH-D-19-0134.1.xml
-    lim_low: 82
+    lim_low: 78
     lim_high: 88
     standard_name: geo_color_day_night_blend
     prerequisites:
       - true_color
       - geo_color_night
 
-  geo_color_no_lights:
+  geo_color_eum:
     compositor: !!python/name:satpy.composites.fill.DayNightCompositor
     description: >
-      Similar to geo_color, but without the background city lights (black marble).
+      Adaption of geo_color with some further enhancements by EUMETSAT, following Strandgren et al. (in prep., 2026).
     lim_low: 82
     lim_high: 88
     standard_name: geo_color_day_night_blend
     prerequisites:
       - true_color
-      - geo_color_night_no_lights
+      - geo_color_eum_night
 
-  geo_color_no_blue:
+  geo_color_eum_no_lights:
     compositor: !!python/name:satpy.composites.fill.DayNightCompositor
     description: >
-      Similar to geo_color, but without the blue colorization of low-level clouds.
+      Similar to geo_color_eum, but without the background city lights.
     lim_low: 82
     lim_high: 88
     standard_name: geo_color_day_night_blend
     prerequisites:
       - true_color
-      - geo_color_night_no_blue
+      - geo_color_eum_night_no_lights
 
-  # GeoColor Night-time
-  geo_color_city_lights:
+  geo_color_eum_no_blue:
+    compositor: !!python/name:satpy.composites.fill.DayNightCompositor
+    description: >
+      Similar to geo_color_eum, but without the blue colorization of low-level clouds.
+    lim_low: 82
+    lim_high: 88
+    standard_name: geo_color_day_night_blend
+    prerequisites:
+      - true_color
+      - geo_color_eum_night_no_blue
+
+  _geo_color_eum_city_lights:
     compositor: !!python/name:satpy.composites.core.GenericCompositor
     standard_name: geo_color_city_lights
     prerequisites:
       - name: _night_background_hires
 
-  geo_color_high_clouds:
+  _geo_color_high_clouds:
     standard_name: geo_color_high_clouds
+    compositor: !!python/name:satpy.composites.mask.HighCloudCompositor
+    prerequisites:
+      - name: C13
+
+  _geo_color_eum_high_clouds:
+    standard_name: geo_color_eum_high_clouds
     compositor: !!python/name:satpy.composites.mask.CloudCompositor
     transition_min: 190
     transition_max: 300
@@ -894,7 +910,27 @@ composites:
     prerequisites:
       - name: C13
 
-  geo_color_low_clouds:
+  _geo_color_low_clouds:
+    standard_name: geo_color_low_clouds
+    compositor: !!python/name:satpy.composites.mask.LowCloudCompositor
+    values_water: 0
+    values_land: 100
+    threshold_water: 0.0
+    threshold_land: 0.0
+    transition_min: 0.0
+    transition_max: 4.0
+    prerequisites:
+      - compositor: !!python/name:satpy.composites.arithmetic.DifferenceCompositor
+        prerequisites:
+          - name: C13
+          - name: C07
+      - name: C13
+      - compositor: !!python/name:satpy.composites.aux_data.StaticImageCompositor
+        standard_name: land_water_mask
+        url: "https://zenodo.org/records/10076199/files/gshhs_land_water_mask_3km_i.tif"
+        known_hash: "sha256:96df83c57416217e191f95dde3d3c1ce0373a8fc220e929228873db246ca3569"
+
+  _geo_color_eum_low_clouds:
     standard_name: geo_color_low_clouds
     compositor: !!python/name:satpy.composites.mask.LowCloudCompositor
     values_water: 0
@@ -916,46 +952,60 @@ composites:
           - name: C11
       - satellite_zenith_angle
 
-  geo_color_background_with_low_clouds:
+  _geo_color_background_with_low_clouds:
     compositor: !!python/name:satpy.composites.fill.BackgroundCompositor
     standard_name: night_ir_with_background
     prerequisites:
-      - geo_color_low_clouds
-      - geo_color_city_lights
+      - _geo_color_low_clouds
+      - _night_background_hires
+
+  _geo_color_eum_background_with_low_clouds:
+    compositor: !!python/name:satpy.composites.fill.BackgroundCompositor
+    standard_name: night_ir_with_background
+    prerequisites:
+      - _geo_color_eum_low_clouds
+      - _geo_color_eum_city_lights
 
   geo_color_night:
     compositor: !!python/name:satpy.composites.fill.BackgroundCompositor
     standard_name: night_ir_with_background
     prerequisites:
-      - geo_color_high_clouds
-      - geo_color_background_with_low_clouds
+      - _geo_color_high_clouds
+      - _geo_color_background_with_low_clouds
 
-  geo_color_black:
+  geo_color_eum_night:
+    compositor: !!python/name:satpy.composites.fill.BackgroundCompositor
+    standard_name: night_ir_with_background
+    prerequisites:
+      - _geo_color_eum_high_clouds
+      - _geo_color_eum_background_with_low_clouds
+
+  _geo_color_eum_black:
     compositor: !!python/name:satpy.composites.core.SingleBandCompositor
     standard_name: geo_color_black
     prerequisites:
       - C13
 
-  geo_color_black_with_low_clouds:
+  _geo_color_eum_black_with_low_clouds:
     compositor: !!python/name:satpy.composites.fill.BackgroundCompositor
     standard_name: night_ir_with_background
     prerequisites:
-      - geo_color_low_clouds
-      - geo_color_black
+      - _geo_color_eum_low_clouds
+      - _geo_color_eum_black
 
-  geo_color_night_no_lights:
+  geo_color_eum_night_no_lights:
     compositor: !!python/name:satpy.composites.fill.BackgroundCompositor
     standard_name: night_ir_with_background
     prerequisites:
-      - geo_color_high_clouds
-      - geo_color_black_with_low_clouds
+      - _geo_color_eum_high_clouds
+      - _geo_color_eum_black_with_low_clouds
 
-  geo_color_night_no_blue:
+  geo_color_eum_night_no_blue:
     compositor: !!python/name:satpy.composites.fill.BackgroundCompositor
     standard_name: night_ir_with_background
     prerequisites:
-      - geo_color_high_clouds
-      - geo_color_city_lights
+      - _geo_color_eum_high_clouds
+      - _geo_color_eum_city_lights
 
   day_blowing_snow:
     compositor: !!python/name:satpy.composites.core.GenericCompositor
