@@ -405,3 +405,44 @@ class TestSunZenithReducer:
         from satpy.modifiers.geometry import SunZenithReducer
         with pytest.raises(ValueError, match="`max_sza` must be defined when using the SunZenithReducer."):
             SunZenithReducer(name="sza_reduction_test_invalid", modifiers=tuple(), max_sza=None)
+
+
+def _get_sunz_modifier(modifier_name):
+    from satpy.modifiers.geometry import EffectiveSolarPathLengthCorrector, SunZenithCorrector, SunZenithReducer
+    if modifier_name == "sunz_corrected":
+        return SunZenithCorrector(name="sza_test", modifiers=tuple(), correction_limit=None, max_sza=None)
+    if modifier_name == "effective_solar_pathlength_corrected":
+        return EffectiveSolarPathLengthCorrector(name="sza_test", modifiers=tuple())
+    return SunZenithReducer(name="sza_test", modifiers=tuple(), correction_limit=80, max_sza=95, strength=1.3)
+
+
+@pytest.mark.parametrize("modifier_name", ["sunz_corrected", "effective_solar_pathlength_corrected", "sunz_reduced"])
+class TestSunzModifiersWithAcquisitionTime:
+    """Test that the sun zenith angle modifiers use the acquisition time of the scanlines."""
+
+    def test_scanline_acq_time_is_used(self, sunz_ds1, modifier_name):
+        """Test that each scanline is corrected with the sun zenith angle of its acquisition time."""
+        start_time = np.datetime64(sunz_ds1.attrs["start_time"], "ns")
+        acq_time = np.array([start_time, start_time - np.timedelta64(10, "m")])
+        data_with_time = sunz_ds1.assign_coords(acq_time=("y", acq_time))
+        earlier_data = sunz_ds1.copy()
+        earlier_data.attrs["start_time"] = sunz_ds1.attrs["start_time"] - dt.timedelta(minutes=10)
+
+        res = call_sunz_modifier(_get_sunz_modifier(modifier_name), data_with_time)
+
+        at_start_time = call_sunz_modifier(_get_sunz_modifier(modifier_name), sunz_ds1)
+        ten_minutes_earlier = call_sunz_modifier(_get_sunz_modifier(modifier_name), earlier_data)
+        assert not np.allclose(at_start_time.values[1], ten_minutes_earlier.values[1], rtol=1e-2)
+        np.testing.assert_allclose(res.values[0], at_start_time.values[0], rtol=1e-12)
+        np.testing.assert_allclose(res.values[1], ten_minutes_earlier.values[1], rtol=1e-12)
+
+    def test_acq_time_is_kept(self, sunz_ds1, modifier_name):
+        """Test that the result still has the acquisition time, for the modifiers applied after this one."""
+        start_time = np.datetime64(sunz_ds1.attrs["start_time"], "ns")
+        acq_time = np.array([start_time, start_time - np.timedelta64(10, "m")])
+        data_with_time = sunz_ds1.assign_coords(acq_time=("y", acq_time))
+
+        res = call_sunz_modifier(_get_sunz_modifier(modifier_name), data_with_time)
+
+        assert res.coords["acq_time"].dims == ("y",)
+        np.testing.assert_array_equal(res.coords["acq_time"].values, acq_time)

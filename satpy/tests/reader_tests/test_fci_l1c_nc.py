@@ -4,6 +4,8 @@ import logging
 import os
 import shutil
 
+import dask
+import dask.array as da
 import netCDF4
 import numpy as np
 import numpy.testing
@@ -12,7 +14,7 @@ import xarray as xr
 from netCDF4 import default_fillvals
 from pytest_lazy_fixtures import lf as lazy_fixture
 
-from satpy.tests.utils import make_dataid
+from satpy.tests.utils import CustomScheduler, make_dataid
 
 # NOTE:
 # The following fixtures are not defined in this file, but are used and injected by Pytest:
@@ -1140,3 +1142,72 @@ class TestFCIL1cNCReaderBadData:
                 name="vis_06",
                 calibration=calibration)], pad_data=False)
             assert f"cannot produce {calibration}" in caplog.text
+
+
+@pytest.fixture(scope="module")
+def fdhsi_file_with_varying_time(tmp_path_factory):
+    """Write an FDHSI test file with an acquisition time changing from row to row and missing in the first row.
+
+    It has the file name of the FDHSI test file, so it is in a directory of its own.
+    """
+    content = _get_test_content(CHANS_FDHSI)
+    for ch_str in ["vis_06", "ir_105"]:
+        index_map = content[f"data/{ch_str}/measured/index_map"]
+        # the offset of the index is 100, the time is the index in seconds since 2000-01-01
+        index_map[:] = (110 + np.arange(index_map.shape[0], dtype=np.uint16))[:, np.newaxis]
+        index_map[0, :] = index_map.attrs["_FillValue"]
+    return _write_test_file(content, tmp_path_factory.mktemp("fci_l1c_varying_time") / TEST_FILENAMES["fdhsi"][0])
+
+
+_ACQ_TIME_TEST_IDS = {
+    "vis_06": make_dataid(name="vis_06", calibration="unnormalized_reflectance"),
+    "ir_105": make_dataid(name="ir_105", calibration="brightness_temperature"),
+}
+
+
+class TestFCIL1cNCReaderAcqTime:
+    """Test the optional acquisition time coordinate of the channels."""
+
+    def test_no_acq_time_by_default(self, reader_configs, fdhsi_file_with_varying_time):
+        """Test that the channels have no acquisition time coordinate unless it is asked for."""
+        reader = _get_reader_with_filehandlers([str(fdhsi_file_with_varying_time)], reader_configs)
+        res = reader.load([_ACQ_TIME_TEST_IDS["vis_06"], _ACQ_TIME_TEST_IDS["ir_105"]], pad_data=False)
+        assert "acq_time" not in res["vis_06"].coords
+        assert "acq_time" not in res["ir_105"].coords
+
+    @pytest.mark.parametrize("engine", ENGINES)
+    @pytest.mark.parametrize("channel", ["vis_06", "ir_105"])
+    def test_acq_time_coordinate(self, reader_configs, fdhsi_file_with_varying_time, channel, engine):
+        """Test that the channels get a lazy per-pixel acquisition time coordinate when it is asked for."""
+        reader = _get_reader_with_filehandlers([str(fdhsi_file_with_varying_time)], reader_configs,
+                                               engine=engine, add_acq_time=True)
+        with dask.config.set(scheduler=CustomScheduler(max_computes=0)):
+            data_arr = reader.load([_ACQ_TIME_TEST_IDS[channel]], pad_data=False)[channel]
+
+        acq_time = data_arr.coords["acq_time"]
+        assert acq_time.dims == ("y", "x") == data_arr.dims
+        assert acq_time.shape == data_arr.shape
+        assert acq_time.dtype == np.dtype("datetime64[ns]")
+        assert isinstance(acq_time.variable._data, da.Array)
+        nrows = GRID_TYPE_INFO_FOR_TEST_CONTENT["1km" if channel == "vis_06" else "2km"]["nrows"]
+        expected = np.datetime64("2000-01-01T00:00:10", "ns") + np.arange(nrows).astype("timedelta64[s]")
+        expected[0] = np.datetime64("NaT", "ns")
+        for column in [0, 3, -1]:
+            numpy.testing.assert_array_equal(acq_time.values[:, column], expected)
+
+    def test_acq_time_is_used_for_sun_angles(self, reader_configs, fdhsi_file_with_varying_time):
+        """Test that the acquisition time coordinate is in the form expected by the angle functions."""
+        from satpy.modifiers.angles import _get_observation_time
+
+        reader = _get_reader_with_filehandlers([str(fdhsi_file_with_varying_time)], reader_configs,
+                                               add_acq_time=True)
+        data_arr = reader.load([_ACQ_TIME_TEST_IDS["vis_06"]], pad_data=False)["vis_06"]
+
+        obs_time = _get_observation_time(data_arr, data_arr.chunks)
+
+        assert isinstance(obs_time, da.Array)
+        assert obs_time.chunks == data_arr.chunks
+        obs_time = obs_time.compute()
+        # no acquisition time in the first row: start time of the file
+        numpy.testing.assert_array_equal(obs_time[0], np.datetime64(data_arr.attrs["start_time"], "ns"))
+        numpy.testing.assert_array_equal(obs_time[1], np.datetime64("2000-01-01T00:00:11", "ns"))

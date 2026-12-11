@@ -341,7 +341,23 @@ coordinate variables added to them.
 Readers are free to define any coordinates in addition to the ones above that
 are automatically added. Other possible coordinates you may see:
 
-* ``acq_time``: Instrument data acquisition time per scan or row of data.
+* ``acq_time``: Instrument data acquisition time, as ``datetime64`` values.
+  It is either 1-D along the ``y`` dimension (one time per scan or row of
+  data) or 2-D along the ``y`` and ``x`` dimensions (one time per pixel).
+  Missing times are ``NaT``.
+
+  When data have this coordinate, the sun angles needed by the modifiers
+  (for example ``sunz_corrected``, ``effective_solar_pathlength_corrected``,
+  ``sunz_reduced`` or ``rayleigh_corrected``) and by the
+  :class:`~satpy.composites.fill.DayNightCompositor` are computed from it
+  instead of from the single ``start_time`` of the data, which is still used
+  where the acquisition time is missing. See
+  :func:`~satpy.modifiers.angles.get_angles` for details. Modifiers keep the
+  coordinate of the data they modify, and a composite gets the coordinate of
+  the first of its inputs that has one (see
+  :meth:`~satpy.composites.core.CompositeBase.share_acq_time`). The
+  coordinate does not survive resampling to another area, after which
+  ``start_time`` is used again.
 
 Adding a Reader to Satpy
 ========================
