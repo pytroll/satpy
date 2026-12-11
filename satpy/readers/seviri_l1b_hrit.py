@@ -25,6 +25,11 @@ Each image is decomposed into 24 segments (files) for the high-resolution-visibl
 visible (VIS) and infrared (IR) channels. Additionally, there is one prologue and one epilogue file for the entire scan
 which contain global metadata valid for all channels.
 
+Padding of missing segments/chunks
+----------------------------------
+
+For the padding of missing segments, see :ref:`padding of segmented data <padding_segments>`.
+
 Reader Arguments
 ----------------
 Some arguments can be provided to the reader to change its behaviour. These are

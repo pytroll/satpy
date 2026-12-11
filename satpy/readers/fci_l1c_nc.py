@@ -57,6 +57,11 @@ these plugins::
 
     RuntimeError: NetCDF: Filter error: undefined filter encountered
 
+Padding of missing segments/chunks
+----------------------------------
+
+For the padding of missing chunks, see :ref:`padding of segmented data <padding_segments>`.
+
 
 Geolocation
 ===========
@@ -732,7 +737,7 @@ class FCIL1cNCFileHandler(NetCDF4FsspecFileHandler):
             # 8< v1.0
             if key["calibration"] == "reflectance":
                 warn(
-                    "The 'reflectance' calibration for FCI L1b is missing Solar Zenith Angle (SZA) "
+                    "The 'reflectance' calibration for FCI L1c is missing Solar Zenith Angle (SZA) "
                     "normalization and is actually unnormalized reflectance. To reflect this, "
                     "'reflectance' is deprecated; please use 'unnormalized_reflectance' instead. "
                     "The underlying data remain identical.",
