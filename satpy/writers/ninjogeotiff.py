@@ -368,9 +368,19 @@ class NinJoTagGenerator:
 
     def get_central_meridian(self):
         """Calculate central meridian."""
-        pams = self.dataset.attrs["area"].crs.coordinate_operation.params
-        lon_0 = {p.name: p.value for p in pams}["Longitude of natural origin"]
-        return lon_0
+        crs = self.dataset.attrs["area"].crs
+        params = {
+            param.name: param.value
+            for param in crs.coordinate_operation.params
+        }
+
+        for name in (
+                "Longitude of natural origin",
+                "Longitude of origin",
+                "Longitude of false origin"):
+            if name in params:
+                return params[name]
+        raise KeyError("Central meridian not found")
 
     def get_color_depth(self):
         """Return the color depth."""
