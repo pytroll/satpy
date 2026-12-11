@@ -633,7 +633,7 @@ class FileYAMLReader(GenericYAMLReader, DataDownloadMixin):
         together. See that method's documentation for more information.
 
         Returns:
-            Generator of (bool, dict) where the boolean tells whether the
+            List of (bool, dict) where the boolean tells whether the
             current dataset is available from any of the file handlers. The
             boolean can also be None in the case where no loaded file handler
             is configured to load the dataset. The
@@ -646,11 +646,11 @@ class FileYAMLReader(GenericYAMLReader, DataDownloadMixin):
         # flatten all file handlers in to one list
         flat_fhs = (fh for fhs in self.file_handlers.values() for fh in fhs)
         id_values = list(self.all_ids.values())
-        configured_datasets = ((None, ds_info) for ds_info in id_values)
+        configured_datasets = [(None, ds_info) for ds_info in id_values]
         for fh in flat_fhs:
             # chain the 'available_datasets' methods together by calling the
-            # current file handler's method with the previous ones result
-            configured_datasets = fh.available_datasets(configured_datasets=configured_datasets)
+            # current file handler's method with the previous ones result.
+            configured_datasets = list(fh.available_datasets(configured_datasets=configured_datasets))
         return configured_datasets
 
     def update_ds_ids_from_file_handlers(self):
