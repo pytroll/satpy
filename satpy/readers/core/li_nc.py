@@ -303,8 +303,7 @@ class LINCFileHandler(NetCDF4FsspecFileHandler):
         geos_proj = self.get_measured_variable(proj_var, fill_value=None)
         # cast projection attributes to float/str:
         major_axis = float(geos_proj.attrs["semi_major_axis"])
-        # TODO reinstate reading from file when test data issue is fixed
-        point_height = 35786400.0  # float(geos_proj.attrs["perspective_point_height"])
+        point_height = float(geos_proj.attrs["perspective_point_height"])
         inv_flattening = float(geos_proj.attrs["inverse_flattening"])
         lon_0 = float(geos_proj.attrs["longitude_of_projection_origin"])
         sweep = str(geos_proj.attrs["sweep_angle_axis"])
@@ -588,9 +587,8 @@ class LINCFileHandler(NetCDF4FsspecFileHandler):
 
         # Check if we have the scaling elements:
         attribs = data_array.attrs
-        if "scale_factor" in attribs or "scaling_factor" in attribs or "add_offset" in attribs:
-            # TODO remove scaling_factor fallback after issue in NetCDF is fixed
-            scale_factor = attribs.setdefault("scale_factor", attribs.get("scaling_factor", 1))
+        if "scale_factor" in attribs or "add_offset" in attribs:
+            scale_factor = attribs.setdefault("scale_factor", 1)
             add_offset = attribs.setdefault("add_offset", 0)
             data_array = (data_array * scale_factor) + add_offset
             # rescale the valid range accordingly
