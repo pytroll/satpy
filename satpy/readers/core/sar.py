@@ -19,11 +19,12 @@ import numpy as np
 import rasterio
 import rioxarray
 import xarray as xr
+from fsspec.implementations.local import LocalFileSystem
 from geotiepoints.geointerpolator import lonlat2xyz, xyz2lonlat
 from geotiepoints.interpolator import MultipleSplineInterpolator
 
 from satpy.readers.core.file_handlers import BaseFileHandler
-from satpy.readers.core.remote import open_file_or_filename
+from satpy.readers.core.remote import FSFile, open_file_or_filename
 from satpy.utils import get_chunk_size_limit
 
 
@@ -84,14 +85,15 @@ def full_width_chunks(shape):
 def open_geotiff(filename, chunks=None):
     """Open the first band of a GeoTIFF file as a (lazy) 2d data array with its georeferencing.
 
-    Local files are read without lock, such that the blocks of the file can be read and decompressed in parallel.
-    This is not possible with file objects, eg from an archive or a remote location, as these are shared between the
-    threads.
+    Local files, including the ones in local zip and tar archives, are read without lock, such that the blocks of the
+    file can be read and decompressed in parallel. This is not possible with other file objects, eg from a remote
+    location, as these are shared between the threads.
 
     Args:
         filename: the path or :class:`~satpy.readers.core.remote.FSFile` of the file to open.
         chunks: the (y, x) chunks to use. By default, chunks aligned with the blocks of the file are used.
     """
+    filename = _get_gdal_filename(filename)
     if chunks is None:
         image = rioxarray.open_rasterio(open_file_or_filename(filename, mode="rb"))
         block_shape = (image.encoding["preferred_chunks"]["y"], image.encoding["preferred_chunks"]["x"])
@@ -102,6 +104,26 @@ def open_geotiff(filename, chunks=None):
     y_chunks, x_chunks = chunks
     return rioxarray.open_rasterio(file_or_filename, chunks={"band": 1, "y": y_chunks, "x": x_chunks},
                                    lock=lock).isel(band=0, drop=True)
+
+
+def _get_gdal_filename(filename):
+    """Get the filename GDAL can use to read a file directly from a zip or tar archive on the local disk.
+
+    GDAL reads from the archives itself (see https://gdal.org/user/virtual_file_systems.html), while it needs a copy
+    of the entire file in memory, for every thread reading it, when it is given an open file. Other files, and the
+    ones GDAL can't find in the archive (eg long filenames in some tar files), are returned unchanged.
+    """
+    if not isinstance(filename, FSFile) or filename.fs.protocol not in ("zip", "tar"):
+        return filename
+    archive = filename.fs.of
+    if isinstance(archive.fs, LocalFileSystem):
+        gdal_filename = f"/vsi{filename.fs.protocol}/{archive.path}/{os.fspath(filename)}"
+        # do not let GDAL write a file with the size of the archive next to it
+        rasterio.env.set_gdal_config("CPL_VSIL_GZIP_WRITE_PROPERTIES", "NO")
+        with suppress(rasterio.errors.RasterioIOError):
+            rasterio.open(gdal_filename).close()
+            return gdal_filename
+    return filename
 
 
 def get_calibration_and_quantity(dataid):
