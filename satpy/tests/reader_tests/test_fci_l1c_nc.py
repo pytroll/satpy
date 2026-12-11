@@ -12,11 +12,13 @@ import xarray as xr
 from netCDF4 import default_fillvals
 from pytest_lazy_fixtures import lf as lazy_fixture
 
-from satpy.tests.utils import make_dataid
+from satpy.tests.utils import make_cid, make_dataid
 
 # NOTE:
 # The following fixtures are not defined in this file, but are used and injected by Pytest:
 # - caplog
+# - monkeypatch
+# - tmp_path
 # - tmp_path_factory
 
 GRID_TYPE_INFO_FOR_TEST_CONTENT = {
@@ -516,6 +518,84 @@ def _get_reader_with_filehandlers(filenames, reader_configs, engine=None, **read
 
 def _get_fh_param(filetype, channels, path):
     return {"filetype": filetype, "channels": channels, "filenames": [str(path)]}
+
+
+@pytest.mark.filterwarnings("ignore:The 'reflectance' calibration for FCI:DeprecationWarning")
+@pytest.mark.filterwarnings("ignore:divide by zero encountered in scalar divide:RuntimeWarning:trollimage.xrimage")
+def test_fci_geo_color_with_single_resample_call(tmp_path, monkeypatch):
+    """Generate and compute FCI GeoColor with local static layers using a single resample call."""
+    import dask.array as da
+    import rasterio
+    from pyresample.geometry import AreaDefinition
+
+    from satpy import Scene, config
+    from satpy.composites.aux_data import StaticImageCompositor
+
+    # Keep both FCI resolutions while shrinking the grids around the subsatellite point.
+    for grid, size in (("1km", 12), ("2km", 6)):
+        grid_info = GRID_TYPE_INFO_FOR_TEST_CONTENT[grid]
+        monkeypatch.setitem(GRID_TYPE_INFO_FOR_TEST_CONTENT, grid, {
+            **grid_info,
+            "nrows": size,
+            "ncols": size,
+            "add_offset": (size + 1) / 2 * grid_info["scale_factor"],
+        })
+    channels = {
+        "solar": ["vis_04", "vis_05", "vis_06", "vis_08"],
+        "solar_grid_type": ["1km"] * 4,
+        "terran": ["ir_38", "ir_105"],
+        "terran_grid_type": ["2km"] * 2,
+    }
+    filename = _write_test_file(_get_test_content(channels), tmp_path / TEST_FILENAMES["fdhsi"][0])
+
+    # Use local GeoTIFFs in place of the two auxiliary downloads.
+    pixels = np.arange(144, dtype=np.uint8).reshape(12, 12)
+    static_files = {}
+    for name, data in {
+        "land_water_mask": (pixels[None] % 2) * 100,
+        "night_background": np.stack([pixels, pixels // 2, pixels // 3]),
+    }.items():
+        path = tmp_path / f"{name}.tif"
+        with rasterio.open(
+            path, "w", driver="GTiff", dtype="uint8", width=12, height=12,
+            count=data.shape[0], nodata=255, crs="EPSG:4326",
+            transform=rasterio.transform.from_bounds(-0.12, -0.12, 0.12, 0.12, 12, 12),
+        ) as raster:
+            raster.write(data)
+        static_files[name] = path
+    monkeypatch.setattr(StaticImageCompositor, "_retrieve_data_file",
+                        lambda compositor: static_files[compositor.attrs["standard_name"]])
+
+    # Dummmy Rayleigh scattering class to avoid downloading coefficient tables
+    class NoRayleighScattering:
+        """Provide a zero correction without downloading coefficient tables."""
+
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def get_reflectance(self, sunz, *args):
+            return da.zeros_like(sunz)
+
+        def reduce_rayleigh_highzenith(self, sunz, correction, *args):
+            return correction
+
+    monkeypatch.setattr("pyspectral.rayleigh.Rayleigh", NoRayleighScattering)
+
+    # Test workflow
+    destination = AreaDefinition("geo_color_test", "GeoColor test grid", "", "EPSG:4326",
+                                 4, 4, (-0.03, -0.03, 0.03, 0.03))
+    with config.set(cache_dir=str(tmp_path / "cache")):
+        scene = Scene(filenames=[filename], reader="fci_l1c_nc")
+        scene.load(["geo_color"], generate=False, pad_data=False)
+        assert "geo_color" not in scene
+        resampled = scene.resample(destination, resampler="nearest", reduce_data=True, generate=True)
+        assert list(resampled.keys()) == [make_cid(name="geo_color")]
+        result = resampled.compute()["geo_color"]
+
+    assert result.attrs["area"] == destination
+    assert result.sizes == {"bands": 3, "y": 4, "x": 4}
+    assert np.isfinite(result.data).all()
+    assert len(list((tmp_path / "cache" / "static_images").glob("*.zarr"))) == 2
 
 
 @pytest.fixture(scope="module")
