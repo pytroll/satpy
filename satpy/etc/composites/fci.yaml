@@ -364,8 +364,8 @@ composites:
     compositor: !!python/name:satpy.composites.mask.LowCloudCompositor
     values_water: 0
     values_land: 100
-    limit_water: 0.0
-    limit_land: 1.5
+    threshold_water: 0.0
+    threshold_land: 1.5
     transition_min: 0.0
     transition_max: 4.0
     prerequisites:
