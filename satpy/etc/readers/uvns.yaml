@@ -1,0 +1,71 @@
+reader:
+  name: uvns
+  short_name: uvns
+  long_name: Metadata-driven UVNS reader
+  description: >-
+    Metadata-driven (generic) NetCDF4/HDF5 reader validated with
+    Sentinel-4, Sentinel-5, TROPOMI and GOME products
+  status: Beta
+  supports_fsspec: false
+  reader: !!python/name:satpy.readers.core.yaml_reader.FileYAMLReader
+  sensors:
+    - uvn
+    - uvns
+    - tropomi
+    - gome
+
+# The reader is level-agnostic: datasets are discovered from product
+# metadata, so one file handler reads Level-1 and Level-2 products.
+# File types are therefore split by platform, each with its own narrow
+# file patterns, so automatic reader discovery does not compete with
+# mission-specific readers (tropomi_l2, fci_l1c_nc, ...).
+file_types:
+  sentinel4_uvns:
+    file_reader: !!python/name:satpy.readers.uvns.UVNSFileHandler
+    file_patterns:
+      # Sentinel-4 UVN products (L1 and L2)
+      - "{prefix:s}UVN{suffix:s}.nc"
+
+  sentinel5_uvns:
+    file_reader: !!python/name:satpy.readers.uvns.UVNSFileHandler
+    file_patterns:
+      # Sentinel-5 UVNS products (L1 and L2)
+      - "{prefix:s}SN5{suffix:s}.nc"
+
+  gome:
+    file_reader: !!python/name:satpy.readers.uvns.UVNSFileHandler
+    file_patterns:
+      # GOME products (L1 and L2)
+      - "{prefix:s}GOME{suffix:s}.nc"
+
+  tropomi:
+    file_reader: !!python/name:satpy.readers.uvns.UVNSFileHandler
+    sensor: tropomi
+    file_patterns:
+      # Sentinel-5P/TROPOMI Level-1 products.
+      #
+      # Satpy currently has no TROPOMI Level-1 reader; this file type
+      # fills that gap. The reader handles L1 and L2 transparently, so
+      # L2 remains reachable explicitly via Scene(files, reader="uvns").
+      #
+      # TROPOMI Level-2 patterns are intentionally NOT enabled here:
+      # the dedicated tropomi_l2 reader covers all standard L2 products
+      # (S5P_*_L2__*_{product}_*) and should be selected by automatic
+      # discovery. To use this reader on L2 files instead, add:
+      #
+      #   - "{prefix:s}S5P{variant:s}L2__{suffix:s}.nc"
+      #
+      # or load explicitly with Scene(files, reader="uvns").
+      - "{prefix:s}S5P{variant:s}L1B_{suffix:s}.nc"
+
+  # MTG FCI products were successfully opened by this reader during
+  # validation, but satpy already ships dedicated FCI readers
+  # (fci_l1c_nc, fci_l2_*). FCI is intentionally excluded from
+  # automatic discovery; use explicitly if evaluating:
+  #
+  #     Scene(files, reader="uvns")
+  #
+  # Generic NetCDF/HDF5 matching is intentionally excluded for the
+  # same reason — a "{filename:s}.nc" pattern would compete with every
+  # dedicated reader for every NetCDF file. Broad explicit-use matching
+  # is handled by the non-discoverable configuration in #3495.
