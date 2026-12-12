@@ -305,7 +305,7 @@ both readers:
     ...        glob.glob(glm_dir + "OR_GLM-L2-GLMC-M3_G16_s202010418*.nc") +
     ...        glob.glob(abi_dir + "C*/OR_ABI-L1b-RadC-M6C*_G16_s202010418*_e*_c*.nc"),
     ...        reader=["glm_l2", "abi_l1b"],
-    ...        ensure_all_readers=True,
+    ...        missing="skip",
     ...        group_keys=["start_time"],
     ...        time_threshold=30)
     >>> ms.load(["C14_flash_extent_density"])
@@ -314,7 +314,7 @@ both readers:
 
 In this example, we pass to
 :meth:`MultiScene.from_files <satpy.multiscene._multiscene.MultiScene.from_files>` the additional parameters
-``ensure_all_readers=True, group_keys=["start_time"], time_threshold=30``
+``missing="skip", group_keys=["start_time"], time_threshold=30``
 so we only get scenes at times that both ABI and GLM have a file starting
 within 30 seconds from each other, and ignore all other differences for
 the purposes of grouping the two.  For this example, the ABI files occur
