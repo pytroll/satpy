@@ -26,17 +26,9 @@ import pytest
         "ImageWriter",
     ],
 )
-def test_deprecated_imports(name: str):
-    """Test that moved objects can be imported but warn."""
-    import importlib
+def test_removed_imports(name: str):
+    """Moved writer names are unavailable through the package."""
+    from satpy import writers
 
-    writers_mod = importlib.import_module("satpy.writers")
-    with pytest.warns(UserWarning, match=".*has been moved.*") as warn_catcher:
-        old_obj = getattr(writers_mod, name)
-
-    assert len(warn_catcher) == 1
-    w = warn_catcher[0]
-    new_imp = str(w.message).split("'")[3]
-    new_mod = importlib.import_module(new_imp.rsplit(".", 1)[0])
-    new_obj = getattr(new_mod, name)
-    assert new_obj is old_obj
+    with pytest.raises(AttributeError, match=name):
+        getattr(writers, name)

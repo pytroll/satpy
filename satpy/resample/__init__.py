@@ -145,34 +145,3 @@ Area definitions included in Satpy
 .. include:: /area_def_list.rst
 
 """
-from __future__ import annotations
-
-from typing import Any
-
-from satpy.utils import _import_and_warn_new_location
-
-IMPORT_PATHS = {
-    "KDTreeResampler": "satpy.resample.kdtree",
-    "BilinearResampler": "satpy.resample.kdtree",
-    "NativeResampler": "satpy.resample.native",
-    "BucketResamplerBase": "satpy.resample.bucket",
-    "BucketAvg": "satpy.resample.bucket",
-    "BucketSum": "satpy.resample.bucket",
-    "BucketCount": "satpy.resample.bucket",
-    "BucketFraction": "satpy.resample.bucket",
-    "resample": "satpy.resample.base",
-    "prepare_resampler": "satpy.resample.base",
-    "resample_dataset": "satpy.resample.base",
-    "get_area_file": "satpy.area",
-    "get_area_def": "satpy.area",
-    "add_xy_coords": "satpy.coords",
-    "add_crs_xy_coords": "satpy.coords",
-}
-
-def __getattr__(name: str) -> Any:
-    new_module = IMPORT_PATHS.get(name)
-
-    if new_module is None:
-        raise AttributeError(f"module '{__name__}' has no attribute '{name}'")
-
-    return _import_and_warn_new_location(new_module, name)

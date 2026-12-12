@@ -323,8 +323,8 @@ def find_files_and_readers(start_time=None, end_time=None, base_dir=None,
 
     Example usage for querying a s3 filesystem using the s3fs module:
 
-    >>> import s3fs, satpy.readers, datetime
-    >>> satpy.readers.find_files_and_readers(
+    >>> import s3fs, satpy, datetime
+    >>> satpy.find_files_and_readers(
     ...     base_dir="s3://noaa-goes16/ABI-L1b-RadF/2019/321/14/",
     ...     fs=s3fs.S3FileSystem(anon=True),
     ...     reader="abi_l1b",

@@ -4,10 +4,10 @@
 
 .. note::
 
-   All the base classes and reader utility functions have been moved
-   to :mod:`satpy.readers.core` sub-package. Importing from the old
-   location will issue a warning. The old import paths will work until
-   they will be removed in Satpy 1.0.
+   Import reader base classes and utilities from their modules in
+   :mod:`satpy.readers.core`. The old import paths were removed in Satpy 1.0.
+   For example, import ``NetCDF4FileHandler`` from
+   :mod:`satpy.readers.core.netcdf` instead of ``satpy.readers.netcdf_utils``.
 
 In order to add a reader to satpy, you will need to create two files:
 
