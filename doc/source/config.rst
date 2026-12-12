@@ -175,8 +175,8 @@ these subdirectories should not be included in the ``config_path``.
 For example, if you have custom composites configured in
 ``/my/config/dir/etc/composites/visir.yaml``, then ``config_path`` should
 include ``/my/config/dir/etc`` for Satpy to find this configuration file
-when searching for composites. This option replaces the legacy
-``PPP_CONFIG_DIR`` environment variable.
+when searching for composites. Replace the removed ``PPP_CONFIG_DIR``
+environment variable with ``SATPY_CONFIG_PATH``.
 
 Note that this value must be a list. In Python, this could be set by doing:
 
@@ -248,7 +248,7 @@ Data Directory
 * **Default**: See below
 
 Directory where any data Satpy needs to perform certain operations will be
-stored. This replaces the legacy ``SATPY_ANCPATH`` environment variable. This
+stored. Replace the removed ``SATPY_ANCPATH`` variable with ``SATPY_DATA_DIR``. This
 defaults to a different path depending on your operating system following the
 `platformdirs <https://github.com/platformdirs/platformdirs#example-output>`_
 "user data dir".
