@@ -216,7 +216,6 @@ TEST_SRC = da.zeros((5, 5), chunks=2)
     ],
 )
 def test_legacy_return_values(results):
-    """Test old ways that writers can return things produces a warning."""
-    # in Satpy 1.0, change to `pytest.raises`
-    with pytest.warns(UserWarning, match="Unexpected result from Satpy writer"):
+    """Reject writer results in formats removed in Satpy 1.0."""
+    with pytest.raises(ValueError, match="Unexpected result from Satpy writer"):
         compute_writer_results(results)
