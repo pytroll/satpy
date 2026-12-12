@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import logging
 import os
-import warnings
 from functools import lru_cache, update_wrapper
 from typing import Callable, Iterable
 
@@ -110,19 +109,12 @@ class _ModifierConfigHelper:
 
     @staticmethod
     def _get_modifier_loader_from_config(modifier_name, modifier_info):
-        try:
-            loader = modifier_info.pop("modifier", None)
-            if loader is None:
-                loader = modifier_info.pop("compositor")
-                warnings.warn(
-                    "Modifier '{}' uses deprecated 'compositor' "
-                    "key to point to Python class, replace "
-                    "with 'modifier'.".format(modifier_name),
-                    stacklevel=5
-                )
-        except KeyError:
-            raise ValueError("'modifier' key missing or empty for '{}'. Option keys = {}".format(
-                modifier_name, str(modifier_info.keys())))
+        if "compositor" in modifier_info:
+            raise ValueError(f"Modifier {modifier_name!r} must use 'modifier' instead of 'compositor'.")
+        loader = modifier_info.pop("modifier", None)
+        if loader is None:
+            raise ValueError(f"'modifier' key missing or empty for {modifier_name!r}. "
+                             f"Option keys = {modifier_info.keys()}")
         return loader
 
     def _process_modifier_deps(self, modifier_info):
@@ -151,9 +143,8 @@ class _ModifierConfigHelper:
         """Parse modifier configuration dictionary."""
         try:
             self._load_config_modifiers(configured_modifiers)
-        except (ValueError, KeyError):
-            raise RuntimeError("Failed to load modifiers from configs "
-                               "'{}'".format(composite_configs))
+        except (ValueError, KeyError) as exc:
+            raise RuntimeError(f"Failed to load modifiers from configs {composite_configs!r}: {exc}") from exc
 
 
 def _load_config(composite_configs):
