@@ -140,7 +140,7 @@ class GeoTIFFWriter(ImageWriter):
             overviews: list[int] | None = None,
             overviews_minsize: int = 256,
             overviews_resampling: str | None = None,
-            include_scale_offset: bool = False,
+            *,
             scale_offset_tags: tuple[str, str] | None = None,
             colormap_tag: str | None = None,
             driver: str | None = None,
@@ -224,10 +224,6 @@ class GeoTIFFWriter(ImageWriter):
                 GeoTIFF. See GDAL documentation for more information.
             tiled: For performance this defaults to ``True``.
                 Pass ``False`` to created striped TIFF files.
-            include_scale_offset: Deprecated.
-                Use ``scale_offset_tags=("scale", "offset")`` to include scale
-                and offset tags.
-
         .. _geotiff: http://trac.osgeo.org/geotiff/
 
         """
@@ -269,7 +265,7 @@ class GeoTIFFWriter(ImageWriter):
                        fill_value=fill_value,
                        dtype=dtype, compute=compute,
                        keep_palette=keep_palette, cmap=cmap,
-                       tags=tags, include_scale_offset_tags=include_scale_offset,
+                       tags=tags,
                        scale_offset_tags=scale_offset_tags,
                        colormap_tag=colormap_tag,
                        overviews=overviews,
@@ -280,6 +276,12 @@ class GeoTIFFWriter(ImageWriter):
         return _trollimage_res_to_satpy_res(res)
 
     def _get_gdal_options(self, kwargs):
+        if "include_scale_offset" in kwargs:
+            raise TypeError(
+                "The 'include_scale_offset' option was removed. "
+                "Use scale_offset_tags=('scale', 'offset') to write the tags, or omit it to leave them out."
+            )
+
         # Update global GDAL options with these specific ones
         gdal_options = self.gdal_options.copy()
         for k in kwargs:
