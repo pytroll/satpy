@@ -422,3 +422,11 @@ class TestComputePersist:
         scene.load(["ds1"])
         scene = scene.chunk(chunks=2)
         assert scene["ds1"].data.chunksize == (2, 2)
+
+
+@pytest.mark.parametrize("name", ["max_area", "min_area"])
+def test_removed_area_alias(name):
+    """Scenes expose the finest and coarsest area methods."""
+    scene = Scene()
+    with pytest.raises(AttributeError, match=name):
+        getattr(scene, name)
