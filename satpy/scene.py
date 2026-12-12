@@ -24,18 +24,6 @@ from satpy.utils import convert_remote_files_to_fsspec, get_storage_options_from
 
 LOG = logging.getLogger(__name__)
 
-# 8< v1.0
-_SCENE_ITER_WARNING = (
-    "Iterating over a Scene currently produces the DataArrays it contains. In Satpy 1.0 this will "
-    "change to produce the DataID keys instead, like a dictionary. Use 'Scene.values()' to keep the "
-    "current behavior, or set 'satpy.config.set(scene_iter_keys=True)' to opt in to the new behavior "
-    "now. Set 'satpy.config.set(scene_iter_keys=False)' to keep the current behavior and silence this "
-    "warning; note that the 'scene_iter_keys' option is temporary and will be removed after Satpy 1.0, "
-    "at which point iteration will always produce DataID keys. See "
-    "https://satpy.readthedocs.io/en/stable/config.html#scene-iteration-keys"
-)
-# >8 v1.0
-
 
 def _get_area_resolution(area):
     """Attempt to retrieve resolution from AreaDefinition."""
@@ -547,24 +535,13 @@ class Scene:
     def __iter__(self):
         """Iterate over the :class:`~satpy.dataset.dataid.DataID` keys of the datasets in this Scene.
 
-        .. warning::
-
-            Historically this iterated over the ``DataArray`` objects contained in the
-            Scene. Starting in Satpy 1.0 it will iterate over the
-            :class:`~satpy.dataset.dataid.DataID` keys instead, like a dictionary.
-            Which behavior is used can be controlled during the transition with the
-            :ref:`scene_iter_keys <scene_iter_keys_setting>` configuration option. That
-            option is itself temporary and will be removed after Satpy 1.0. Use
-            :meth:`values` if you want the ``DataArray`` objects.
+        Use :meth:`values` to iterate over the contained DataArrays. Set
+        :ref:`scene_iter_keys <scene_iter_keys_setting>` to ``False`` to opt in
+        to the historical iteration behavior during the transition.
 
         """
         iter_keys = satpy.config.get("scene_iter_keys")
-        # 8< v1.0
-        if iter_keys is None:
-            warnings.warn(_SCENE_ITER_WARNING, UserWarning, stacklevel=2)
-            iter_keys = False
-        # >8 v1.0
-        if iter_keys:
+        if iter_keys is None or iter_keys:
             return iter(self._datasets.keys())
         return iter(self._datasets.values())
 
@@ -581,14 +558,9 @@ class Scene:
 
         return datasets_by_area.items()
 
-    # 8< v1.0
-    def keys(self, **kwargs):
+    def keys(self):
         """Get DataID keys for the underlying data container."""
-        return self._datasets.keys(**kwargs)
-    # >8 v1.0
-    # def keys(self):
-    #     """Get DataID keys for the underlying data container."""
-    #     return self._datasets.keys()
+        return self._datasets.keys()
 
     def values(self):
         """Get values for the underlying data container."""
