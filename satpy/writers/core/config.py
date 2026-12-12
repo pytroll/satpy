@@ -55,9 +55,8 @@ def load_writer(writer, **writer_kwargs):
     try:
         return load_writer_configs(writer_kwargs["config_files"],
                                    **writer_kwargs)
-    except ValueError:
-        raise ValueError("Writer '{}' does not exist or could not be "
-                         "loaded".format(writer))
+    except ValueError as exc:
+        raise ValueError(f"Writer {writer!r} does not exist or could not be loaded: {exc}") from exc
 
 
 def configs_for_writer(writer=None):
