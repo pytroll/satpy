@@ -7,7 +7,6 @@ import logging
 import dask.array as da
 import numpy as np
 import xarray as xr
-from dask.delayed import delayed
 from pyresample.geometry import SwathDefinition
 
 from satpy._compat import cached_property
@@ -199,12 +198,12 @@ class EPSAVHRRFile(BaseFileHandler):
     def _interpolate(self, lons_like, lats_like):
         nav_sample_rate = self["NAV_SAMPLE_RATE"]
         if nav_sample_rate == 20 and self.pixels == 2048:
-            lons_like_1km, lats_like_1km = _interpolate_20km_to_1km(lons_like, lats_like)
-            lons_like_1km = da.from_delayed(lons_like_1km, dtype=lons_like.dtype,
-                                            shape=(self.scanlines, self.pixels))
-            lats_like_1km = da.from_delayed(lats_like_1km, dtype=lats_like.dtype,
-                                            shape=(self.scanlines, self.pixels))
-            return lons_like_1km, lats_like_1km
+            # Join the first, interior and last tie points without combining scanline blocks.
+            return da.apply_gufunc(
+                _interpolate_20km_to_1km, "(n),(n)->(p),(p)",
+                da.asarray(lons_like).rechunk({1: -1}), da.asarray(lats_like).rechunk({1: -1}),
+                output_sizes={"p": 2048}, output_dtypes=(lons_like.dtype, lats_like.dtype),
+            )
 
         raise NotImplementedError("Lon/lat and angle expansion not implemented for " +
                                   "sample rate = " + str(nav_sample_rate) +
@@ -408,8 +407,6 @@ class EPSAVHRRFile(BaseFileHandler):
         return self._end_time
 
 
-@delayed(nout=2, pure=True)
 def _interpolate_20km_to_1km(lons, lats):
-    # Note: delayed will cast input dask-arrays to numpy arrays (needed by metop20kmto1km).
     from geotiepoints import metop20kmto1km
     return metop20kmto1km(lons, lats)
