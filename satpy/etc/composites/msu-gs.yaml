@@ -2,14 +2,14 @@ sensor_name: visir/msu-gs
 
 composites:
   overview_raw:
-    compositor: !!python/name:satpy.composites.core.RGBCompositor
+    compositor: !!python/name:satpy.composites.core.GenericCompositor
     prerequisites:
     - 00_9
     - 00_9
     - 10.8
     standard_name: overview
   overview:
-    compositor: !!python/name:satpy.composites.core.RGBCompositor
+    compositor: !!python/name:satpy.composites.core.GenericCompositor
     prerequisites:
     - name: 00_9
       modifiers: [effective_solar_pathlength_corrected]

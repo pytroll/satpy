@@ -16,7 +16,6 @@ IMPORT_PATHS = {
     "IncompatibleTimes": "satpy.composites.core",
     "CompositeBase": "satpy.composites.core",
     "GenericCompositor": "satpy.composites.core",
-    "RGBCompositor": "satpy.composites.core",
     "SingleBandCompositor": "satpy.composites.core",
     "add_bands": "satpy.composites.core",
     "check_times": "satpy.composites.core",

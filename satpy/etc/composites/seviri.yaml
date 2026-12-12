@@ -352,14 +352,14 @@ composites:
     standard_name: ir_overview
 
   overview_raw:
-    compositor: !!python/name:satpy.composites.core.RGBCompositor
+    compositor: !!python/name:satpy.composites.core.GenericCompositor
     prerequisites:
     - VIS006
     - VIS008
     - IR_108
     standard_name: overview
   overview:
-    compositor: !!python/name:satpy.composites.core.RGBCompositor
+    compositor: !!python/name:satpy.composites.core.GenericCompositor
     prerequisites:
     - name: VIS006
       modifiers: [effective_solar_pathlength_corrected]

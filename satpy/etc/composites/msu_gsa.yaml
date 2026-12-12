@@ -2,14 +2,14 @@ sensor_name: visir/msu_gsa
 
 composites:
   overview_raw:
-    compositor: !!python/name:satpy.composites.core.RGBCompositor
+    compositor: !!python/name:satpy.composites.core.GenericCompositor
     prerequisites:
     - name: C01
     - name: C03
     - name: C09
     standard_name: overview
   overview:
-    compositor: !!python/name:satpy.composites.core.RGBCompositor
+    compositor: !!python/name:satpy.composites.core.GenericCompositor
     prerequisites:
     - name: C01
       modifiers: [effective_solar_pathlength_corrected]
@@ -18,7 +18,7 @@ composites:
     - name: C09
     standard_name: overview
   msugsa_color:
-    compositor: !!python/name:satpy.composites.core.RGBCompositor
+    compositor: !!python/name:satpy.composites.core.GenericCompositor
     prerequisites:
     - name: C03
       modifiers: [effective_solar_pathlength_corrected]
@@ -28,7 +28,7 @@ composites:
       modifiers: [effective_solar_pathlength_corrected]
     standard_name: natural_color
   msugsa_color_raw:
-    compositor: !!python/name:satpy.composites.core.RGBCompositor
+    compositor: !!python/name:satpy.composites.core.GenericCompositor
     prerequisites:
     - name: C03
     - name: C02
