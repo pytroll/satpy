@@ -77,6 +77,7 @@ The following people have made contributions to this project:
 - [Ondrej Nedelcev (nedelceo)](https://github.com/nedelceo)
 - [Oana Nicola](https://github.com/)
 - [Esben S. Nielsen (storpipfugl)](https://github.com/storpipfugl)
+- [Keval Pandya (Keval-P)](https://github.com/Keval-P)
 - [Tom Parker (tparker-usgs)](https://github.com/tparker-usgs)
 - [Christian Peters (peters77)](https://github.com/peters77)
 - [Pepe Phillips (pepephillips)](https://github.com/pepephillips)
