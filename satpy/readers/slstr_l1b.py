@@ -51,11 +51,12 @@ def _open_dataset(filename, chunks, engine="netcdf4"):
 class NCSLSTRGeo(BaseFileHandler):
     """Filehandler for geo info."""
 
-    def __init__(self, filename, filename_info, filetype_info, engine="netcdf4", user_calibration=None):
+    def __init__(self, filename, filename_info, filetype_info, **kwargs):
         """Initialize the geo filehandler."""
         super(NCSLSTRGeo, self).__init__(filename, filename_info, filetype_info)
         self._nc = None
-        self.engine = engine
+        self.engine = kwargs.get("engine", "netcdf4")
+        self.user_calibration = kwargs.get("user_calibration", None)
         self.stripe = filename_info["stripe"]
         self.view = filename_info["view"]
         self._start_time = filename_info["start_time"]
@@ -117,12 +118,13 @@ class NCSLSTR1B(BaseFileHandler):
     Will multiply S1 nadir radiances by 1.12.
     """
 
-    def __init__(self, filename, filename_info, filetype_info, engine="netcdf4", user_calibration=None):
+    def __init__(self, filename, filename_info, filetype_info, **kwargs):
         """Initialize the SLSTR l1 data filehandler."""
         super(NCSLSTR1B, self).__init__(filename, filename_info, filetype_info)
         self._nc = None
         self._cal = None
-        self.engine = engine
+        self.engine = kwargs.get("engine", "netcdf4")
+        self.user_calibration = kwargs.get("user_calibration", None)
         self._indices = None
         self.baseline = filename_info["baseline"]
         self.channel = filename_info["dataset_name"]
@@ -133,7 +135,6 @@ class NCSLSTR1B(BaseFileHandler):
         self.view = views[filename_info["view"]]
         self.platform_name = PLATFORM_NAMES[filename_info["mission_id"]]
         self.sensor = "slstr"
-        self.usercalib = user_calibration if isinstance(user_calibration, dict) else None
 
     @property
     def nc(self):
@@ -164,10 +165,10 @@ class NCSLSTR1B(BaseFileHandler):
         """Adjust SLSTR radiances with default or user supplied values."""
         chan_name = self.channel + "_" + self.view
         adjust_fac = None
-        if self.usercalib is not None:
+        if self.user_calibration is not None:
             # If user supplied adjustment, use it.
-            if chan_name in self.usercalib:
-                adjust_fac = self.usercalib[chan_name]
+            if chan_name in self.user_calibration:
+                adjust_fac = self.user_calibration[chan_name]
         if adjust_fac is None:
             if chan_name in CHANCALIB_FACTORS:
                 adjust_fac = CHANCALIB_FACTORS[chan_name]
@@ -201,7 +202,7 @@ class NCSLSTR1B(BaseFileHandler):
         # Processing baseline version 005 and above already include the radiance adjustment factor
         # Therefore, unless user supplies their own, do not apply here.
         radiances = variable.copy()
-        if self.baseline < 5 or self.usercalib is not None:
+        if self.baseline < 5 or self.user_calibration is not None:
             radiances = self._apply_radiance_adjustment(radiances)
         units = variable.attrs["units"]
 
@@ -256,10 +257,11 @@ class NCSLSTRAngles(BaseFileHandler):
         """Load a cartesian file of appropriate type."""
         return _open_dataset(fname, {"columns": CHUNK_SIZE, "rows": CHUNK_SIZE}, engine=self.engine)
 
-    def __init__(self, filename, filename_info, filetype_info, engine="netcdf4", user_calibration=None):
+    def __init__(self, filename, filename_info, filetype_info, **kwargs):
         """Initialize the angles reader."""
         super(NCSLSTRAngles, self).__init__(filename, filename_info, filetype_info)
-        self.engine = engine
+        self.engine = kwargs.get("engine", "netcdf4")
+        self.user_calibration = kwargs.get("user_calibration", None)
         self._nc = None
         self._carta = None
         self._carti = None
@@ -389,10 +391,11 @@ class NCSLSTRAngles(BaseFileHandler):
 class NCSLSTRFlag(BaseFileHandler):
     """File handler for flags."""
 
-    def __init__(self, filename, filename_info, filetype_info, engine="netcdf4", user_calibration=None):
+    def __init__(self, filename, filename_info, filetype_info, **kwargs):
         """Initialize the flag reader."""
         super(NCSLSTRFlag, self).__init__(filename, filename_info, filetype_info)
-        self.engine = engine
+        self.engine = kwargs.get("engine", "netcdf4")
+        self.user_calibration = kwargs.get("user_calibration", None)
         self._nc = None
         self.stripe = filename_info["stripe"]
         views = {"n": "nadir", "o": "oblique"}
