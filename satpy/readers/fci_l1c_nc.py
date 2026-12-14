@@ -16,8 +16,12 @@ Supported Data Variants
 
 This reader currently supports Full Disk High Spectral Resolution Imagery
 (FDHSI), High Spatial Resolution Fast Imagery (HRFI) data in full-disc ("FD") or in RSS ("Q4") scanning mode.
-In addition, it also supports the L1C format for the African dissemination ("AF"), where each file
-contains the masked full-disc of a single channel see `AF PUG`_.
+
+In addition, it also supports the L1C format for the African dissemination ("AF"), which is similar to the FD mode
+but only chunks 5 to 32 are produced with masked data around Africa; see `AF PUG`_. The missing chunks are padded
+to the full-disc by default as in the normal format. Users wanting to read the old African format previous to the
+9/12/2026 facility update are advised to use satpy<=0.60.
+
 Experimental support for special scans, e.g. with coverage "xx", is also given.
 
 This reader supports data from both IDPF-I and IQT-I processing facilities.
@@ -111,20 +115,21 @@ converted to units of radiance per unit wavelength (W m-2 um-1 sr-1) by multiply
 Auxiliary Datasets
 ==================
 
-For each channel, the reader also supports a number of auxiliary datasets, such as the pixel quality,
-the index map and the related geometric and acquisition parameters: time,
-subsatellite latitude, subsatellite longitude, platform altitude, subsolar latitude, subsolar longitude,
-earth-sun distance, sun-satellite distance,  swath number, and swath direction.
+For each channel, the reader also supports a number of auxiliary datasets, such as the ``pixel_quality``,
+the ``index_map`` and the related geometric and acquisition parameters: ``time`` (the pixel-wise acquisition time),
+``subsatellite_latitude``, ``subsatellite_longitude``, ``platform_altitude``, ``subsolar_latitude``,
+``subsolar_longitude``, ``earth_sun_distance``, ``sun_satellite_distance``,
+``swath_number``, and ``swath_direction``.
 
 All auxiliary data can be obtained by prepending the channel name such as
-``"vis_04_pixel_quality"``.
+``"vis_04_time"`` or ``"vis_04_subsolar_latitude"``, and using this as a dataset to load alongside the actual channel.
 
-.. warning::
-    The API for the direct reading of pixel quality is temporary and likely to
-    change.  Currently, for each channel, the pixel quality is available by
-    ``<chan>_pixel_quality``.  In the future, they will likely all be called
-    ``pixel_quality`` and disambiguated by a to-be-decided property in the
-    `DataID`.
+.. note::
+    The pixel quality is included in the ``ancillary_variables`` attribute for ``effective_radiance``
+    variables inside the L1c NetCDF files. The reader, however, since satpy>0.60
+    will drop this attribute to avoid the overhead of automatically loading the pixel quality each time for
+    each channel. Users that need a channel pixel quality can load it explicitly
+    as a dataset in the ``load`` call with e.g. ``vis_04_pixel_quality``.
 
 Memory Footprint
 ================
@@ -166,7 +171,6 @@ import logging
 from functools import cached_property
 from warnings import warn
 
-import dask.array as da
 import numpy as np
 import xarray as xr
 from netCDF4 import default_fillvals
@@ -244,7 +248,7 @@ class FCIL1cNCFileHandler(NetCDF4FsspecFileHandler):
                  clip_negative_radiances=None, **kwargs):
         """Initialize file handler."""
         kwargs.setdefault("cache_var_size", 0)
-        kwargs.setdefault("cache_handle", True)
+        kwargs.setdefault("open_strategy", "file_handle")
         super().__init__(filename, filename_info,
                          filetype_info,
                          **kwargs)
@@ -256,11 +260,6 @@ class FCIL1cNCFileHandler(NetCDF4FsspecFileHandler):
             # change the chunk number so that padding gets activated correctly for Q4, which corresponds to the upper
             # quarter of the disc
             self.filename_info["count_in_repeat_cycle"] += 28
-
-        if self.filename_info["coverage"] == "AF":
-            # change number of chunk from 0 to 1 so that the padding is not activated (chunk 1 is present and only 1
-            # chunk is expected), as the African dissemination products come in one file per full disk.
-            self.filename_info["count_in_repeat_cycle"] = 1
 
         if self.filename_info["coverage"] == "xx":
             # add one to the chunk numbering to activate the padding mechanism for special scans (expected to have less
@@ -347,7 +346,6 @@ class FCIL1cNCFileHandler(NetCDF4FsspecFileHandler):
         Note: in the FCI terminology, a segment is actually called "chunk". To avoid confusion with the dask concept
         of chunk, and to be consistent with SEVIRI, we opt to use the word segment.
 
-        Note: This function is not used for the African data as it contains only one segment.
         """
         file_type = self.filetype_info["file_type"]
         vis_06_measured_path = self.get_channel_measured_group_path("vis_06")
@@ -399,7 +397,6 @@ class FCIL1cNCFileHandler(NetCDF4FsspecFileHandler):
 
         attrs = dict(data.attrs).copy()
         info = info.copy()
-        data = _ensure_dataarray(data)
 
         fv = attrs.pop(
             "_FillValue",
@@ -418,31 +415,18 @@ class FCIL1cNCFileHandler(NetCDF4FsspecFileHandler):
         return res
 
     def _set_calibrated_data_attributes(self, resattrs, attrs, key):
-        # For each channel, the effective_radiance contains in the
-        # "ancillary_variables" attribute the value "pixel_quality".  In
-        # FileYAMLReader._load_ancillary_variables, satpy will try to load
-        # "pixel_quality" but is lacking the context from what group to load
-        # it: in the FCI format, each channel group (data/<channel>/measured) has
-        # its own data variable 'pixel_quality'.
-        # Until we can have multiple pixel_quality variables defined (for
-        # example, with https://github.com/pytroll/satpy/pull/1088), rewrite
-        # the ancillary variable to include the channel. See also
-        # https://github.com/pytroll/satpy/issues/1171.
-        if "pixel_quality" in attrs["ancillary_variables"]:
-            attrs["ancillary_variables"] = attrs["ancillary_variables"].replace(
-                "pixel_quality", key["name"] + "_pixel_quality")
-        else:
-            raise ValueError(
-                "Unexpected value for attribute ancillary_variables, "
-                "which the FCI file handler intends to rewrite (see "
-                "https://github.com/pytroll/satpy/issues/1171 for why). "
-                f"Expected 'pixel_quality', got {attrs['ancillary_variables']:s}")
-
         resattrs.update(key.to_dict())
 
         # pre-calibration units no longer apply
         attrs.pop("units")
         resattrs.update(attrs)
+
+        # The file's "ancillary_variables" attribute only contains
+        # "pixel_quality": drop it so that satpy does not try to load it
+        # automatically, as this is unnecessary overhead and 2-d arrays
+        # in ancillary_variables are not properly supported.
+        # It can be loaded explicitly as "<channel>_pixel_quality".
+        resattrs.pop("ancillary_variables", None)
 
         # remove unpacking parameters for calibrated data
         if key["calibration"] in ["brightness_temperature",
@@ -456,6 +440,8 @@ class FCIL1cNCFileHandler(NetCDF4FsspecFileHandler):
             resattrs.pop("scale_factor")
             resattrs.pop("warm_scale_factor")
             resattrs.pop("valid_range")
+            resattrs.pop("valid_cold_range")
+            resattrs.pop("comment", None)
             # Some xarray versions can propagate _FillValue too:
             resattrs.pop("_FillValue", None)
 
@@ -495,10 +481,9 @@ class FCIL1cNCFileHandler(NetCDF4FsspecFileHandler):
 
         Compute satellite_actual_longitude, satellite_actual_latitude, satellite_actual_altitude.
         """
-        actual_subsat_lon = float(self.get_and_cache_npxr("data/mtg_geos_projection/attr/"
-                                                          "longitude_of_projection_origin"))
+        actual_subsat_lon = self.get_and_cache_npxr("data/mtg_geos_projection/attr/longitude_of_projection_origin")
         actual_subsat_lat = 0.0
-        actual_sat_alt = float(self.get_and_cache_npxr("data/mtg_geos_projection/attr/perspective_point_height"))
+        actual_sat_alt = self.get_and_cache_npxr("data/mtg_geos_projection/attr/perspective_point_height")
         logger.info("For IQT data, the following parameter is hardcoded:"
                     f" satellite_actual_latitude = {actual_subsat_lat}. "
                     "The following parameters are taken from the projection dictionary: "
@@ -511,9 +496,12 @@ class FCIL1cNCFileHandler(NetCDF4FsspecFileHandler):
 
         Compute satellite_actual_longitude, satellite_actual_latitude, satellite_actual_altitude.
         """
-        actual_subsat_lon = float(np.nanmean(self._get_aux_data_lut_vector("subsatellite_longitude")))
-        actual_subsat_lat = float(np.nanmean(self._get_aux_data_lut_vector("subsatellite_latitude")))
-        actual_sat_alt = float(np.nanmean(self._get_aux_data_lut_vector("platform_altitude")))
+        # The vectors are float32, averaged in float64 to avoid float32 rounding errors
+        actual_subsat_lon = float(np.nanmean(self._get_aux_data_lut_vector("subsatellite_longitude"),
+                                             dtype=np.float64))
+        actual_subsat_lat = float(np.nanmean(self._get_aux_data_lut_vector("subsatellite_latitude"),
+                                             dtype=np.float64))
+        actual_sat_alt = float(np.nanmean(self._get_aux_data_lut_vector("platform_altitude"), dtype=np.float64))
         return actual_subsat_lon, actual_subsat_lat, actual_sat_alt
 
     @cached_property
@@ -523,15 +511,10 @@ class FCIL1cNCFileHandler(NetCDF4FsspecFileHandler):
             actual_subsat_lon, actual_subsat_lat, actual_sat_alt = self.get_iqt_parameters_lon_lat_alt()
         else:
             actual_subsat_lon, actual_subsat_lat, actual_sat_alt = self.get_parameters_lon_lat_alt()
-        # The "try" is a temporary part of the code as long as the AF data are not fixed
-        try:
-            nominal_and_proj_subsat_lon = float(
-                self.get_and_cache_npxr("data/mtg_geos_projection/attr/longitude_of_projection_origin"))
-        except ValueError:
-            nominal_and_proj_subsat_lon = 0.0
+        nominal_and_proj_subsat_lon = self.get_and_cache_npxr(
+            "data/mtg_geos_projection/attr/longitude_of_projection_origin")
         nominal_and_proj_subsat_lat = 0.0
-        nominal_and_proj_sat_alt = float(
-            self.get_and_cache_npxr("data/mtg_geos_projection/attr/perspective_point_height"))
+        nominal_and_proj_sat_alt = self.get_and_cache_npxr("data/mtg_geos_projection/attr/perspective_point_height")
 
         orb_param_dict = {
             "orbital_parameters": {
@@ -572,7 +555,6 @@ class FCIL1cNCFileHandler(NetCDF4FsspecFileHandler):
     def _get_aux_data_lut_vector(self, aux_data_name):
         """Load the lut vector of an auxiliary variable."""
         lut = self.get_and_cache_npxr(AUX_DATA[aux_data_name])
-        lut = _ensure_dataarray(lut)
         fv = default_fillvals.get(lut.dtype.str[1:], np.nan)
         lut = lut.where(lut != fv)
 
@@ -618,7 +600,7 @@ class FCIL1cNCFileHandler(NetCDF4FsspecFileHandler):
         logger.debug("Row/Cols: {} / {}".format(nlines, ncols))
 
         # Calculate full globe line extent
-        h = float(self.get_and_cache_npxr("data/mtg_geos_projection/attr/perspective_point_height"))
+        h = self.get_and_cache_npxr("data/mtg_geos_projection/attr/perspective_point_height")
 
         extents = {}
         for coord in "xy":
@@ -675,14 +657,10 @@ class FCIL1cNCFileHandler(NetCDF4FsspecFileHandler):
         if key["resolution"] in self._cache:
             return self._cache[key["resolution"]]
 
-        a = float(self.get_and_cache_npxr("data/mtg_geos_projection/attr/semi_major_axis"))
-        h = float(self.get_and_cache_npxr("data/mtg_geos_projection/attr/perspective_point_height"))
-        rf = float(self.get_and_cache_npxr("data/mtg_geos_projection/attr/inverse_flattening"))
-        # The "try" is a temporary part of the code as long as the AF data are not modified
-        try:
-            lon_0 = float(self.get_and_cache_npxr("data/mtg_geos_projection/attr/longitude_of_projection_origin"))
-        except ValueError:
-            lon_0 = 0.0
+        a = self.get_and_cache_npxr("data/mtg_geos_projection/attr/semi_major_axis")
+        h = self.get_and_cache_npxr("data/mtg_geos_projection/attr/perspective_point_height")
+        rf = self.get_and_cache_npxr("data/mtg_geos_projection/attr/inverse_flattening")
+        lon_0 = self.get_and_cache_npxr("data/mtg_geos_projection/attr/longitude_of_projection_origin")
         sweep = str(self.get_and_cache_npxr("data/mtg_geos_projection/attr/sweep_angle_axis"))
 
         area_extent, nlines, ncols = self.calc_area_extent(key)
@@ -846,13 +824,7 @@ class FCIL1cNCFileHandler(NetCDF4FsspecFileHandler):
             sun_earth_distance = sun_earth_distance_correction(utc_date)
             logger.info(f"The value sun_earth_distance is set to {sun_earth_distance} AU.")
         else:
+            # The distances are float32 values in km, which a float32 mean would be off by tens of km
             sun_earth_distance = np.nanmean(
-                self._get_aux_data_lut_vector("earth_sun_distance")) / 149597870.7  # [AU]
+                self._get_aux_data_lut_vector("earth_sun_distance"), dtype=np.float64) / 149597870.7  # [AU]
         return sun_earth_distance
-
-
-def _ensure_dataarray(arr):
-    if not isinstance(arr, xr.DataArray):
-        attrs = dict(arr.attrs).copy()
-        arr = xr.DataArray(da.from_array(arr), dims=arr.dimensions, attrs=attrs, name=arr.name)
-    return arr

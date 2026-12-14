@@ -281,6 +281,28 @@ class CustomScheduler:
 
 
 @contextmanager
+def patch_base_classes(cls, *bases):
+    """Temporarily replace the base classes of ``cls`` with ``bases``.
+
+    This is typically used to swap the real file format base class of a file
+    handler (``NetCDF4FileHandler``, ``HDF5FileHandler``, ...) with a fake one
+    that serves in-memory test content. Use it from a fixture::
+
+        @pytest.fixture(autouse=True)
+        def _fake_handler(self):
+            with patch_base_classes(MyFileHandler, FakeNetCDF4FileHandler2):
+                yield
+
+    """
+    patcher = mock.patch.object(cls, "__bases__", bases)
+    with patcher:
+        # ``__bases__`` is not in the class ``__dict__``, so without this the
+        # patcher would try to delete the attribute instead of restoring it
+        patcher.is_local = True
+        yield patcher
+
+
+@contextmanager
 def assert_maximum_dask_computes(max_computes=1):
     """Context manager to make sure dask computations are not executed more than ``max_computes`` times."""
     import dask

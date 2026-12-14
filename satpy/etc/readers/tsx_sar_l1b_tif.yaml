@@ -1,0 +1,74 @@
+reader:
+  name: tsx_sar_l1b_tif
+  short_name: TSX SAR L1b
+  long_name: TerraSAR-X, TanDEM-X and PAZ SAR Level 1b geocoded (GeoTIFF)
+  description: >
+    Reader for TerraSAR-X, TanDEM-X and PAZ geocoded SAR level 1b products. The products are described in the
+    `TerraSAR-X Basic Product Specification Document
+    <https://www.dlr.de/en/media/publications/miscellaneous/2011/basic-product-specification_44/@@download/file>`_,
+    and the format in the `PAZ Level 1b Product Format Specification
+    <https://www.inta.es/export/sites/default/.galleries/Paz-Ciencia-Descarga/PAZ_Level_1b_Product_Format_Specification_v1.1.pdf>`_,
+    which is derived from the TerraSAR-X one.
+  status: Beta
+  supports_fsspec: true
+  sensors: [sar]
+  default_channels: []
+  reader: !!python/name:satpy.readers.core.yaml_reader.FileYAMLReader
+  data_identification_keys:
+    name:
+      required: true
+    polarization:
+      transitive: true
+    resolution:
+      transitive: false
+    calibration:
+      enum:
+        - gamma
+        - sigma_nought
+        - beta_nought
+      transitive: true
+    quantity:
+      enum:
+        - natural
+        - dB
+      transitive: true
+    modifiers:
+      default: []
+      type: !!python/name:satpy.dataset.dataid.ModifierTuple
+
+  coord_identification_keys:
+    name:
+      required: true
+    polarization:
+      transitive: true
+    resolution:
+      transitive: false
+
+file_types:
+  tsx_product:
+    file_reader: !!python/name:satpy.readers.tsx_sar_l1b_tif.SARTSXProductFileHandler
+    file_patterns: ['{mission:4s}_SAR__{product_details}/{mission:4s}_SAR__{product_details}.xml']
+  tsx_measurement:
+    file_reader: !!python/name:satpy.readers.tsx_sar_l1b_tif.SARTSXMeasurementFileHandler
+    file_patterns: ['{mission:4s}_SAR__{product_details}/IMAGEDATA/IMAGE_{polarization:2s}_{image_details}.tif']
+    requires: [tsx_product]
+
+# The resolution of the datasets is the pixel spacing of the product and is set when the files are read.
+datasets:
+  measurement:
+    name: measurement
+    sensor: sar
+    wavelength: [3.059, 3.107, 3.156]
+    polarization: [hh, hv, vv, vh]
+    calibration:
+      gamma:
+        standard_name: backscatter
+        units: 1
+      sigma_nought:
+        standard_name: backscatter
+        units: 1
+      beta_nought:
+        standard_name: backscatter
+        units: 1
+    quantity: [natural, dB]
+    file_type: tsx_measurement

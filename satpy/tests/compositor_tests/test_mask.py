@@ -1,7 +1,6 @@
 
 """Tests for compositors creating masks."""
 
-import unittest
 from unittest import mock
 
 import dask
@@ -452,7 +451,7 @@ class TestMaskingCompositor:
                               mode="YCbCrA")
 
 
-class TestLongitudeMaskingCompositor(unittest.TestCase):
+class TestLongitudeMaskingCompositor:
     """Test case for the LongitudeMaskingCompositor compositor."""
 
     def test_masking(self):

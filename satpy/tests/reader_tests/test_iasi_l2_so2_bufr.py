@@ -1,10 +1,18 @@
-"""Unittesting the SEVIRI L2 BUFR reader."""
+"""Unittesting the IASI L2 SO2 BUFR reader."""
 
 import os
 import sys
-import unittest
 
 import numpy as np
+import pytest
+
+from satpy.tests.reader_tests.utils import get_reader_dataset_names
+
+# NOTE:
+# The following fixtures are not defined in this file, but are used and injected by Pytest:
+# - tmp_path_factory
+
+pytestmark = pytest.mark.skipif(sys.platform.startswith("win"), reason="'eccodes' not supported on Windows")
 
 # TDB: this test is based on test_seviri_l2_bufr.py and test_iasi_l2.py
 
@@ -313,79 +321,50 @@ def save_test_data(path):
             ec.codes_release(buf)
 
 
-class TestIasiL2So2Bufr(unittest.TestCase):
-    """Test IASI l2 SO2 loader."""
+@pytest.fixture(scope="module")
+def iasi_file(tmp_path_factory):
+    """Create a fake IASI L2 SO2 BUFR file."""
+    base_dir = tmp_path_factory.mktemp("iasi_bufr")
+    save_test_data(base_dir)
+    return os.path.join(base_dir, FILENAME)
 
-    def setUp(self):
-        """Create temporary file to perform tests with."""
-        import tempfile
 
-        from satpy.readers.iasi_l2_so2_bufr import IASIL2SO2BUFR
+@pytest.fixture
+def scene(iasi_file):
+    """Create a Scene from the fake IASI L2 SO2 BUFR file."""
+    from satpy import Scene
+    return Scene(reader="iasi_l2_so2_bufr", filenames=[iasi_file])
 
-        self.base_dir = tempfile.mkdtemp()
-        save_test_data(self.base_dir)
-        self.fname = os.path.join(self.base_dir, FILENAME)
-        self.fname_info = FILENAME_INFO
-        self.ftype_info = FILETYPE_INFO
-        self.reader = IASIL2SO2BUFR(self.fname, self.fname_info, self.ftype_info)
 
-    def tearDown(self):
-        """Remove the temporary directory created for a test."""
-        try:
-            import shutil
-            shutil.rmtree(self.base_dir, ignore_errors=True)
-        except OSError:
-            pass
+def test_file_handler(iasi_file):
+    """Test that the file handler can be created directly."""
+    from satpy.readers.iasi_l2_so2_bufr import IASIL2SO2BUFR
+    IASIL2SO2BUFR(iasi_file, FILENAME_INFO, FILETYPE_INFO)
 
-    @unittest.skipIf(sys.platform.startswith("win"), "'eccodes' not supported on Windows")
-    def test_scene(self):
-        """Test scene creation."""
-        from satpy import Scene
 
-        fname = os.path.join(self.base_dir, FILENAME)
+def test_scene(scene):
+    """Test scene creation."""
+    assert scene.start_time is not None
+    assert scene.end_time is not None
+    assert scene.sensor_names
+    assert "iasi" in scene.sensor_names
 
-        scn = Scene(reader="iasi_l2_so2_bufr", filenames=[fname])
 
-        assert scn.start_time is not None
-        assert scn.end_time is not None
-        assert scn.sensor_names
-        assert "iasi" in scn.sensor_names
+def test_scene_load_available_datasets(scene):
+    """Test that all datasets are available."""
+    scene.load(scene.available_dataset_names())
+    loaded = [dataset.name for dataset in scene.values()]
+    assert sorted(loaded) == sorted(scene.available_dataset_names())
 
-    @unittest.skipIf(sys.platform.startswith("win"), "'eccodes' not supported on Windows")
-    def test_scene_load_available_datasets(self):
-        """Test that all datasets are available."""
-        from satpy import Scene
-        fname = os.path.join(self.base_dir, FILENAME)
-        scn = Scene(reader="iasi_l2_so2_bufr", filenames=[fname])
-        scn.load(scn.available_dataset_names())
 
-    @unittest.skipIf(sys.platform.startswith("win"), "'eccodes' not supported on Windows")
-    def test_scene_dataset_values(self):
-        """Test loading data."""
-        from satpy import Scene
-
-        fname = os.path.join(self.base_dir, FILENAME)
-
-        scn = Scene(reader="iasi_l2_so2_bufr", filenames=[fname])
-
-        for name in scn.available_dataset_names():
-
-            scn.load([name])
-
-            loaded_values = scn[name].values
-
-            fill_value = scn[name].attrs["fill_value"]
-
-            # replace nans in data loaded from file with the fill value defined in the .yaml
-            # to make them comparable
-            loaded_values_nan_filled = np.nan_to_num(loaded_values, nan=fill_value)
-
-            key = scn[name].attrs["key"]
-
-            original_values = msg[key]
-
-            # this makes each assertion below a separate test from unittest's point of view
-            # (note: if all subtests pass, they will count as one test)
-            with self.subTest(msg="Test failed for dataset: "+name):
-
-                assert np.allclose(original_values, loaded_values_nan_filled)
+@pytest.mark.parametrize("name", get_reader_dataset_names("iasi_l2_so2_bufr"))
+def test_scene_dataset_values(scene, name):
+    """Test loading data."""
+    scene.load([name])
+    loaded_values = scene[name].values
+    fill_value = scene[name].attrs["fill_value"]
+    # replace nans in data loaded from file with the fill value defined in the .yaml
+    # to make them comparable
+    loaded_values_nan_filled = np.nan_to_num(loaded_values, nan=fill_value)
+    original_values = msg[scene[name].attrs["key"]]
+    assert np.allclose(original_values, loaded_values_nan_filled)

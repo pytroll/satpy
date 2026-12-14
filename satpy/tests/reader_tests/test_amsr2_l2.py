@@ -1,13 +1,13 @@
 """Unit tests for AMSR L2 reader."""
 
 import os
-import unittest
-from unittest import mock
 
 import numpy as np
+import pytest
 
+from satpy._config import config_search_paths
 from satpy.tests.reader_tests.test_hdf5_utils import FakeHDF5FileHandler
-from satpy.tests.utils import convert_file_content_to_data_array
+from satpy.tests.utils import convert_file_content_to_data_array, patch_base_classes
 
 DEFAULT_FILE_DTYPE = np.uint16
 DEFAULT_FILE_SHAPE = (10, 30)
@@ -51,31 +51,28 @@ class FakeHDF5FileHandler2(FakeHDF5FileHandler):
         return file_content
 
 
-class TestAMSR2L2Reader(unittest.TestCase):
+class TestAMSR2L2Reader:
     """Test AMSR2 L2 Reader."""
 
     yaml_file = "amsr2_l2.yaml"
 
-    def setUp(self):
+    @pytest.fixture(autouse=True)
+    def _fake_handler(self):
         """Wrap HDF5 file handler with our own fake handler."""
-        from satpy._config import config_search_paths
         from satpy.readers.amsr2_l1b import AMSR2L1BFileHandler
         from satpy.readers.amsr2_l2 import AMSR2L2FileHandler
-        self.reader_configs = config_search_paths(os.path.join("readers", self.yaml_file))
-        # http://stackoverflow.com/questions/12219967/how-to-mock-a-base-class-with-python-mock-library
-        self.p = mock.patch.object(AMSR2L2FileHandler, "__bases__", (FakeHDF5FileHandler2,
-                                                                     AMSR2L1BFileHandler))
-        self.fake_handler = self.p.start()
-        self.p.is_local = True
+        with patch_base_classes(AMSR2L2FileHandler, FakeHDF5FileHandler2, AMSR2L1BFileHandler):
+            yield
 
-    def tearDown(self):
-        """Stop wrapping the HDF5 file handler."""
-        self.p.stop()
+    @pytest.fixture
+    def reader_configs(self):
+        """Get the configuration files of the reader."""
+        return config_search_paths(os.path.join("readers", self.yaml_file))
 
-    def test_init(self):
+    def test_init(self, reader_configs):
         """Test basic init with no extra parameters."""
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "GW1AM2_202004160129_195B_L2SNSSWLB3300300.h5",
         ])
@@ -84,10 +81,10 @@ class TestAMSR2L2Reader(unittest.TestCase):
         # make sure we have some files
         assert r.file_handlers
 
-    def test_load_basic(self):
+    def test_load_basic(self, reader_configs):
         """Test loading of basic channels."""
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "GW1AM2_202004160129_195B_L2SNSSWLB3300300.h5",
         ])

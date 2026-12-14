@@ -2,7 +2,6 @@
 """test file handler baseclass."""
 
 import datetime as dt
-import unittest
 from unittest import mock
 
 import numpy as np
@@ -26,10 +25,10 @@ def test_open_dataset():
         xr_open.assert_called_once_with(str_file_path, decode_cf=True, chunks=500)
 
 
-class TestBaseFileHandler(unittest.TestCase):
+class TestBaseFileHandler:
     """Test the BaseFileHandler."""
 
-    def setUp(self):
+    def setup_method(self):
         """Set up the test."""
         self.fh = BaseFileHandler(
             "filename", {"filename_info": "bla"}, "filetype_info")

@@ -23,6 +23,7 @@ The following people have made contributions to this project:
 - [Manuel Carranza (manucarran)](https://github.com/manucarran)
 - [Guido Cioni (guidocioni)](https://github.com/guidocioni)
 - [Lorenzo Clementi (loreclem)](https://github.com/loreclem)
+- [Yucheng Du (yucheng-du)](https://github.com/yucheng-du)
 - [Colin Duff (ColinDuff)](https://github.com/ColinDuff)
 - [Radar, Satellite and Nowcasting Division (meteoswiss-mdr)](https://github.com/meteoswiss-mdr)
 - [Rohan Daruwala (rdaruwala)](https://github.com/rdaruwala)
@@ -59,6 +60,7 @@ The following people have made contributions to this project:
 - [Janne Kotro (jkotro)](https://github.com/jkotro)
 - [Beke Kremmling (bkremmli)](https://github.com/bkremmli) - Deutscher Wetterdienst
 - [Ralph Kuehn (ralphk11)](https://github.com/ralphk11)
+- [Diego Lafuente (Nine-Fingers)](https://github.com/Nine-Fingers)
 - [Panu Lahtinen (pnuu)](https://github.com/pnuu)
 - [Clement Laplace (ClementLaplace)](https://github.com/ClementLaplace)
 - [Jussi Leinonen (jleinonen)](https://github.com/jleinonen) - meteoswiss
@@ -119,4 +121,10 @@ The following people have made contributions to this project:
 - [Alexandra Melzer](https://github.com/armelzer)
 - [Francesc Lucas Carbó (cesclc)](https://github.com/cesclc)
 - [Göte Kleringer (Grukank)](https://github.com/Grukank)
+- [Kin Largadas (KNLargadas)](https://github.com/KNLargadas)
 - [Danny Kilkenny](https://github.com/DKilkenny)
+- [Syed Ahnaf Raza (syahra712)](https://github.com/syahra712)
+- [sapunyangkut](https://github.com/sapunyangkut)
+- [Tamon-James](https://github.com/Tamon-James)
+- [Mehmet Yağız Maktav (myagizmaktav)](https://github.com/myagizmaktav)
+- [maoji-y](https://github.com/maoji-y)

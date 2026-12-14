@@ -2,7 +2,6 @@
 """EUMETSAT base reader tests package."""
 
 import datetime as dt
-import unittest
 
 import numpy as np
 
@@ -17,7 +16,7 @@ from satpy.readers.core.eum import (
 from satpy.readers.core.seviri import mpef_product_header
 
 
-class TestMakeTimeCdsDictionary(unittest.TestCase):
+class TestMakeTimeCdsDictionary:
     """Test TestMakeTimeCdsDictionary."""
 
     def test_fun(self):
@@ -39,7 +38,7 @@ class TestMakeTimeCdsDictionary(unittest.TestCase):
         assert timecds2datetime(tcds) == expected
 
 
-class TestMakeTimeCdsRecarray(unittest.TestCase):
+class TestMakeTimeCdsRecarray:
     """Test TestMakeTimeCdsRecarray."""
 
     def test_fun(self):
@@ -60,7 +59,7 @@ class TestMakeTimeCdsRecarray(unittest.TestCase):
         assert timecds2datetime(tcds) == expected
 
 
-class TestRecarray2Dict(unittest.TestCase):
+class TestRecarray2Dict:
     """Test TestRecarray2Dict."""
 
     def test_timestamps(self):
@@ -105,7 +104,7 @@ class TestRecarray2Dict(unittest.TestCase):
         assert recarray2dict(mph_struct) == test_mph
 
 
-class TestGetServiceMode(unittest.TestCase):
+class TestGetServiceMode:
     """Test the get_service_mode function."""
 
     def test_get_seviri_service_mode_fes(self):

@@ -198,9 +198,10 @@ work on a normal dev machine without that data.
 
 ## Testing
 
-- pytest, not `unittest`. A `TestCase` → pytest migration is in progress (~43 of 122 reader test
-  files still use `unittest.TestCase`). Write new tests as plain functions with fixtures; if a class
-  is warranted, use a bare class with `setup_method`/`teardown_method`, not `TestCase`.
+- pytest, not `unittest`. No test class subclasses `unittest.TestCase` any more, but many converted
+  classes still rely on `setup_method`/`teardown_method` state instead of fixtures. Write new tests as
+  plain functions with fixtures; if a class is warranted, use a bare class named `Test*` (pytest
+  does not collect other names) with `setup_method`/`teardown_method`, not `TestCase`.
 - Preferred reader-test pattern: write a real file to `tmp_path`, then load it through the real
   reader via `load_readers([...], "<reader_name>")`. `satpy/tests/reader_tests/test_abi_l1b.py` is
   the model. The legacy alternative is the fake file-handler swap-in (`FakeNetCDF4FileHandler` in

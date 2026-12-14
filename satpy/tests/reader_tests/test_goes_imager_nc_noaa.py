@@ -1,7 +1,6 @@
 """Tests for the goes imager nc reader (NOAA CLASS variant)."""
 
 import datetime
-import unittest
 from unittest import mock
 
 import numpy as np
@@ -17,15 +16,11 @@ from satpy.tests.utils import make_dataid
 # - request
 
 
-class GOESNCBaseFileHandlerTest(unittest.TestCase):
+class TestGOESNCBaseFileHandler:
     """Testing the file handler."""
 
-    longMessage = True
-
-    @mock.patch("satpy.readers.goes_imager_nc.xr")
-    @mock.patch.multiple("satpy.readers.goes_imager_nc.GOESNCBaseFileHandler",
-                         _get_sector=mock.MagicMock())
-    def setUp(self, xr_):
+    @pytest.fixture(autouse=True)
+    def _setup_file_handler(self):
         """Set up the tests."""
         from satpy.readers.goes_imager_nc import CALIB_COEFS, GOESNCBaseFileHandler
 
@@ -45,12 +40,17 @@ class GOESNCBaseFileHandlerTest(unittest.TestCase):
                                   dims=("time",)),
              "bands": xr.DataArray(data=np.array([self.band]))},
             attrs={"Satellite Sensor": "G-15"})
-        xr_.open_dataset.return_value = self.nc
 
-        # Instantiate reader using the mocked open_dataset() method. Also, make
-        # the reader believe all abstract methods have been implemented.
-        self.reader = GOESNCBaseFileHandler(filename="dummy", filename_info={},
-                                            filetype_info={})
+        with (
+            mock.patch("satpy.readers.goes_imager_nc.xr") as xr_,
+            mock.patch.object(GOESNCBaseFileHandler, "_get_sector"),
+        ):
+            xr_.open_dataset.return_value = self.nc
+
+            # Instantiate reader using the mocked open_dataset() method. Also, make
+            # the reader believe all abstract methods have been implemented.
+            self.reader = GOESNCBaseFileHandler(filename="dummy", filename_info={},
+                                                filetype_info={})
 
     def test_init(self):
         """Tests reader initialization."""
@@ -321,13 +321,16 @@ class TestMetadata:
         xr.testing.assert_allclose(earth_mask_tst, earth_mask_ref)
 
 
-class GOESNCFileHandlerTest(unittest.TestCase):
+class TestGOESNCFileHandler:
     """Test the file handler."""
 
-    longMessage = True
+    @pytest.fixture(params=["G-15     ", "GOES-15"])
+    def satellite_attr(self, request):
+        """Get satellite attribute."""
+        return request.param
 
-    @mock.patch("satpy.readers.goes_imager_nc.xr")
-    def setUp(self, xr_):
+    @pytest.fixture(autouse=True)
+    def setup_reader(self, satellite_attr):
         """Set up the tests."""
         from satpy.readers.goes_imager_nc import CALIB_COEFS, GOESNCFileHandler
 
@@ -347,19 +350,18 @@ class GOESNCFileHandlerTest(unittest.TestCase):
         self.lon = np.zeros((nrows, ncols))  # Dummy
         self.lat = np.repeat(np.linspace(-150, 150, nrows), ncols).reshape(
             nrows, ncols)  # Includes invalid values to be masked
-
-        xr_.open_dataset.return_value = xr.Dataset(
+        dataset = xr.Dataset(
             {"data": xr.DataArray(data=self.counts, dims=("time", "yc", "xc")),
              "lon": xr.DataArray(data=self.lon, dims=("yc", "xc")),
              "lat": xr.DataArray(data=self.lat, dims=("yc", "xc")),
              "time": xr.DataArray(data=np.array([0], dtype="datetime64[ns]"),
                                   dims=("time",)),
              "bands": xr.DataArray(data=np.array([1]))},
-            attrs={"Satellite Sensor": "G-15"})
-
-        # Instantiate reader using the mocked open_dataset() method
-        self.reader = GOESNCFileHandler(filename="dummy", filename_info={},
-                                        filetype_info={})
+            attrs={"Satellite Sensor": satellite_attr}
+        )
+        with mock.patch("satpy.readers.goes_imager_nc.xr.open_dataset", return_value=dataset):
+            self.reader = GOESNCFileHandler(filename="dummy", filename_info={},
+                                            filetype_info={})
 
     def test_get_dataset_coords(self):
         """Test whether coordinates returned by get_dataset() are correct."""

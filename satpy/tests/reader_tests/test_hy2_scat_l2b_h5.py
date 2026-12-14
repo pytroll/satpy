@@ -1,15 +1,15 @@
 """Module for testing the satpy.readers.hy2_scat_l2b_h5 module."""
 
 import os
-import unittest
-from unittest import mock
 
 import dask.array as da
 import numpy as np
 import pytest
 import xarray as xr
 
+from satpy._config import config_search_paths
 from satpy.tests.reader_tests.test_hdf5_utils import FakeHDF5FileHandler
+from satpy.tests.utils import patch_base_classes
 
 DEFAULT_FILE_DTYPE = np.uint16
 DEFAULT_FILE_SHAPE = (10, 300)
@@ -352,32 +352,30 @@ class FakeHDF5FileHandler2(FakeHDF5FileHandler):
         return test_content
 
 
-class TestHY2SCATL2BH5Reader(unittest.TestCase):
+class TestHY2SCATL2BH5Reader:
     """Test HY2 Scatterometer L2B H5 Reader."""
 
     yaml_file = "hy2_scat_l2b_h5.yaml"
 
-    def setUp(self):
+    @pytest.fixture(autouse=True)
+    def _fake_handler(self):
         """Wrap HDF5 file handler with our own fake handler."""
-        from satpy._config import config_search_paths
         from satpy.readers.hy2_scat_l2b_h5 import HY2SCATL2BH5FileHandler
-        self.reader_configs = config_search_paths(os.path.join("readers", self.yaml_file))
-        # http://stackoverflow.com/questions/12219967/how-to-mock-a-base-class-with-python-mock-library
-        self.p = mock.patch.object(HY2SCATL2BH5FileHandler, "__bases__", (FakeHDF5FileHandler2,))
-        self.fake_handler = self.p.start()
-        self.p.is_local = True
+        with patch_base_classes(HY2SCATL2BH5FileHandler, FakeHDF5FileHandler2):
+            yield
 
-    def tearDown(self):
-        """Stop wrapping the HDF5 file handler."""
-        self.p.stop()
+    @pytest.fixture
+    def reader_configs(self):
+        """Get the configuration files of the reader."""
+        return config_search_paths(os.path.join("readers", self.yaml_file))
 
-    def test_load_geo(self):
+    def test_load_geo(self, reader_configs):
         """Test loading data."""
         from satpy.readers.core.loading import load_reader
         filenames = [
             "W_XX-EUMETSAT-Darmstadt,SURFACE+SATELLITE,HY2B+SM_C_EUMP_20200326------_07077_o_250_l2b.h5", ]
 
-        reader = load_reader(self.reader_configs)
+        reader = load_reader(reader_configs)
         files = reader.select_files_from_pathnames(filenames)
         assert 1 == len(files)
         reader.create_filehandlers(files)
@@ -387,13 +385,13 @@ class TestHY2SCATL2BH5Reader(unittest.TestCase):
         res = reader.load(["wvc_lon", "wvc_lat"])
         assert 2 == len(res)
 
-    def test_load_geo_nsoas(self):
+    def test_load_geo_nsoas(self, reader_configs):
         """Test loading data from nsoas file."""
         from satpy.readers.core.loading import load_reader
         filenames = [
             "H2B_OPER_SCA_L2B_OR_20210803T100304_20210803T104601_13905_pwp_250_07_owv.h5", ]
 
-        reader = load_reader(self.reader_configs)
+        reader = load_reader(reader_configs)
         files = reader.select_files_from_pathnames(filenames)
         assert 1 == len(files)
         reader.create_filehandlers(files)
@@ -403,13 +401,13 @@ class TestHY2SCATL2BH5Reader(unittest.TestCase):
         res = reader.load(["wvc_lon", "wvc_lat"])
         assert 2 == len(res)
 
-    def test_load_data_selection(self):
+    def test_load_data_selection(self, reader_configs):
         """Test loading data."""
         from satpy.readers.core.loading import load_reader
         filenames = [
             "W_XX-EUMETSAT-Darmstadt,SURFACE+SATELLITE,HY2B+SM_C_EUMP_20200326------_07077_o_250_l2b.h5", ]
 
-        reader = load_reader(self.reader_configs)
+        reader = load_reader(reader_configs)
         files = reader.select_files_from_pathnames(filenames)
         assert 1 == len(files)
         reader.create_filehandlers(files)
@@ -420,13 +418,13 @@ class TestHY2SCATL2BH5Reader(unittest.TestCase):
                            "wvc_selection"])
         assert 3 == len(res)
 
-    def test_load_data_all_ambiguities(self):
+    def test_load_data_all_ambiguities(self, reader_configs):
         """Test loading data."""
         from satpy.readers.core.loading import load_reader
         filenames = [
             "W_XX-EUMETSAT-Darmstadt,SURFACE+SATELLITE,HY2B+SM_C_EUMP_20200326------_07077_o_250_l2b.h5", ]
 
-        reader = load_reader(self.reader_configs)
+        reader = load_reader(reader_configs)
         files = reader.select_files_from_pathnames(filenames)
         assert 1 == len(files)
         reader.create_filehandlers(files)
@@ -445,13 +443,13 @@ class TestHY2SCATL2BH5Reader(unittest.TestCase):
                            "wvc_quality_flag"])
         assert 11 == len(res)
 
-    def test_load_data_row_times(self):
+    def test_load_data_row_times(self, reader_configs):
         """Test loading data."""
         from satpy.readers.core.loading import load_reader
         filenames = [
             "W_XX-EUMETSAT-Darmstadt,SURFACE+SATELLITE,HY2B+SM_C_EUMP_20200326------_07077_o_250_l2b.h5", ]
 
-        reader = load_reader(self.reader_configs)
+        reader = load_reader(reader_configs)
         files = reader.select_files_from_pathnames(filenames)
         assert 1 == len(files)
         reader.create_filehandlers(files)
@@ -460,13 +458,13 @@ class TestHY2SCATL2BH5Reader(unittest.TestCase):
         res = reader.load(["wvc_row_time"])
         assert 1 == len(res)
 
-    def test_reading_attrs(self):
+    def test_reading_attrs(self, reader_configs):
         """Test loading data."""
         from satpy.readers.core.loading import load_reader
         filenames = [
             "W_XX-EUMETSAT-Darmstadt,SURFACE+SATELLITE,HY2B+SM_C_EUMP_20200326------_07077_o_250_l2b.h5", ]
 
-        reader = load_reader(self.reader_configs)
+        reader = load_reader(reader_configs)
         files = reader.select_files_from_pathnames(filenames)
         reader.create_filehandlers(files)
         # Make sure we have some files
@@ -475,13 +473,13 @@ class TestHY2SCATL2BH5Reader(unittest.TestCase):
         with pytest.raises(KeyError):
             assert res["wvc_lon"].attrs["L2B_Expected_WVC_Cells"] == 10
 
-    def test_reading_attrs_nsoas(self):
+    def test_reading_attrs_nsoas(self, reader_configs):
         """Test loading data."""
         from satpy.readers.core.loading import load_reader
         filenames = [
             "H2B_OPER_SCA_L2B_OR_20210803T100304_20210803T104601_13905_pwp_250_07_owv.h5", ]
 
-        reader = load_reader(self.reader_configs)
+        reader = load_reader(reader_configs)
         files = reader.select_files_from_pathnames(filenames)
         reader.create_filehandlers(files)
         # Make sure we have some files
@@ -490,7 +488,7 @@ class TestHY2SCATL2BH5Reader(unittest.TestCase):
             assert res["wvc_lon"].attrs["L2B_Number_WVC_cells"] == 10
         assert res["wvc_lon"].attrs["L2B_Expected_WVC_Cells"] == 10
 
-    def test_properties(self):
+    def test_properties(self, reader_configs):
         """Test platform_name."""
         import datetime as dt
 
@@ -498,7 +496,7 @@ class TestHY2SCATL2BH5Reader(unittest.TestCase):
         filenames = [
             "W_XX-EUMETSAT-Darmstadt,SURFACE+SATELLITE,HY2B+SM_C_EUMP_20200326------_07077_o_250_l2b.h5", ]
 
-        reader = load_reader(self.reader_configs)
+        reader = load_reader(reader_configs)
         files = reader.select_files_from_pathnames(filenames)
         reader.create_filehandlers(files)
         # Make sure we have some files

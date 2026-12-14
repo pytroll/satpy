@@ -206,6 +206,38 @@ merging of configuration files, they are merged in reverse order. This means
 "base" configuration paths should be at the end of the list and custom/user
 paths should be at the beginning of the list.
 
+.. 8< v1.1
+.. _legacy_sunz_correction_setting:
+
+Sun Zenith Angle Correction Reduction Configuration
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+* **YAML/Config Key**: ``use_legacy_sunz_correction``
+* **Default**: True
+
+By default a reduction is applied to the standard Sun zenith angle correction (``sunz_corrected`` modifier) to avoid overcorrection at high solar zenith angles.
+This reduction will be removed in Satpy v1.0 to allow computation of the true reflectance with the default configuration of the ``sunz_corrected`` modifier.
+
+To avoid overcorrection at high angles in (RGB) imagery, it is recommended to use the ``effective_solar_pathlength_corrected`` modifier instead (now used for most built-in composites in Satpy).
+
+To retain the current reduction also after upgrading to Satpy v1.0, either do:
+
+.. code-block:: python
+
+    import satpy
+    satpy.config.set(use_legacy_sunz_correction=True)
+
+or explicitly set ``correction_limit: 88.0`` and ``max_sza: 95`` in a local definition of the modifier. To opt in to the new behaviour before Satpy v1.0, do
+
+.. code-block:: python
+
+    import satpy
+    satpy.config.set(use_legacy_sunz_correction=False)
+
+The ``use_legacy_sunz_correction`` configuration key will be removed in Satpy v1.1.
+
+.. >8 v1.1
+
 .. _data_dir_setting:
 
 Data Directory
@@ -221,7 +253,7 @@ defaults to a different path depending on your operating system following the
 `platformdirs <https://github.com/platformdirs/platformdirs#example-output>`_
 "user data dir".
 
-.. _download_aux_setting:
+.. _demo_data_dir_setting:
 
 Demo Data Directory
 ^^^^^^^^^^^^^^^^^^^
@@ -232,6 +264,8 @@ Demo Data Directory
 
 Directory where demo data functions will download data files to. Available
 demo data functions can be found in :mod:`satpy.demo` subpackage.
+
+.. _download_aux_setting:
 
 Download Auxiliary Data
 ^^^^^^^^^^^^^^^^^^^^^^^
@@ -245,6 +279,45 @@ See :doc:`dev_guide/aux_data` for more information. If ``True`` then Satpy
 will download and cache any necessary data files to :ref:`data_dir_setting`
 when needed. If ``False`` then pre-downloaded files will be used, but any
 other files will not be downloaded or checked for validity.
+
+.. _scene_iter_keys_setting:
+
+Scene Iteration Keys
+^^^^^^^^^^^^^^^^^^^^
+
+* **Environment variable**: ``SATPY_SCENE_ITER_KEYS``
+* **YAML/Config Key**: ``scene_iter_keys``
+* **Default**: ``None``
+
+Whether iterating over a :class:`~satpy.scene.Scene` (ex. ``for x in scn``) should
+produce the :class:`~satpy.dataset.dataid.DataID` keys of the datasets it contains.
+Historically a ``Scene`` produced the ``xarray.DataArray`` objects it contained, which
+is inconsistent with the dictionary-like behavior of the rest of the ``Scene``
+interface (``scn["my_data"]``, ``"my_data" in scn``, ``scn.keys()``, ``scn.values()``).
+Starting in Satpy 1.0 iteration will produce ``DataID`` keys instead.
+
+The accepted values are:
+
+* ``None`` (default): Produce ``DataArray`` objects (the historical behavior) and issue
+  a warning that this is going to change.
+* ``True``: Produce ``DataID`` keys. This is the behavior that becomes the default in
+  Satpy 1.0.
+* ``False``: Produce ``DataArray`` objects (the historical behavior) without any
+  warning.
+
+Use :meth:`Scene.values() <satpy.scene.Scene.values>` if you want the ``DataArray``
+objects regardless of this setting; it is unaffected by this option and is the
+recommended replacement for the historical iteration behavior.
+
+When setting this as an environment variable, this should be set with the
+string equivalent of the Python boolean values ``="True"`` or ``="False"``.
+
+.. warning::
+
+    This option exists only to ease the transition. The default becomes ``True`` in
+    Satpy 1.0 and the option will be removed in a later release. After that ``False``
+    will no longer be honored and iterating over a ``Scene`` will always produce
+    ``DataID`` keys.
 
 Sensor Angles Position Preference
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

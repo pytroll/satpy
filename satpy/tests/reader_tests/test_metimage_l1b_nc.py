@@ -6,6 +6,7 @@ This version tests the readers for METimage.
 
 
 import datetime
+import shutil
 
 import dask
 import dask.array as da
@@ -28,26 +29,63 @@ NUM_LINES = NUM_SCANS * ROWS_PER_SCAN
 NUM_PIXELS = (NUM_TIE_POINTS_ACT - 1) * TIE_POINTS_FACTOR
 NUM_TIE_POINTS_ALT = NUM_SCANS * SCAN_ALT_TIE_POINTS
 
+COUNTS_FILL = np.uint16(8191)
+COUNTS_SCALE = np.float32(0.00235)
+COUNTS_OFFSET = np.float32(0.105)
+DELTA_FILL = np.float32(-9999.0)
+EARTH_SUN_DISTANCE_RATIO = 1.25
 
-def _create_l1b_file(path, with_tie_points=True):
-    """Write a small METimage L1B file with realistic dimensions and on-disk chunking."""
+
+def _counts_raw():
+    """Digital numbers stored in the file's scaled-integer channel."""
+    raw = (np.arange(NUM_LINES * NUM_PIXELS) * 7 % 4096).astype(np.uint16)
+    raw = raw.reshape(NUM_LINES, NUM_PIXELS)
+    raw[3, ::5] = COUNTS_FILL
+    return raw
+
+
+def _add_counts_variable(measurement):
+    """Add a channel stored as scaled integers with a fill value, like the real products."""
+    counts = measurement.createVariable("vii_3740", np.uint16,
+                                        dimensions=("num_lines", "num_pixels"),
+                                        fill_value=COUNTS_FILL,
+                                        chunksizes=(1, NUM_PIXELS))
+    counts.scale_factor = COUNTS_SCALE
+    counts.add_offset = COUNTS_OFFSET
+    counts.valid_min = np.uint16(0)
+    counts.valid_max = np.uint16(8189)
+    counts.set_auto_maskandscale(False)
+    counts[:] = _counts_raw()
+
+
+def _create_l1b_file(path, with_tie_points=True, unlimited=False,
+                     solar_irradiance_name="band_averaged_solar_irradiance"):
+    """Write a small METimage L1B file with realistic dimensions and on-disk chunking.
+
+    With ``unlimited``, the row dimensions are unlimited, as in the real files.
+
+    """
     with Dataset(path, "w") as nc:
         nc.sensing_start_time_utc = "20170920173040.888"
         nc.sensing_end_time_utc = "20170920174117.555"
         nc.spacecraft = "SGA1"
         nc.instrument = "VII"
 
+        satellite = nc.createGroup("status").createGroup("satellite")
+        satellite.createVariable("earth_sun_distance_ratio",
+                                 np.float64, dimensions=())[:] = EARTH_SUN_DISTANCE_RATIO
+
         data = nc.createGroup("data")
         data.createDimension("num_chan_solar", 11)
         data.createDimension("num_chan_thermal", 9)
         data.createDimension("num_pixels", NUM_PIXELS)
-        data.createDimension("num_lines", NUM_LINES)
+        data.createDimension("num_lines", None if unlimited else NUM_LINES)
 
         calibration = data.createGroup("calibration_data")
         for name, dim, size in (("bt_conversion_a", "num_chan_thermal", 9),
                                 ("bt_conversion_b", "num_chan_thermal", 9),
                                 ("channel_cw_thermal", "num_chan_thermal", 9),
-                                ("band_averaged_solar_irradiance", "num_chan_solar", 11)):
+                                (solar_irradiance_name, "num_chan_solar", 11)):
             var = calibration.createVariable(name, np.float32, dimensions=(dim,))
             var[:] = np.arange(1, size + 1)
 
@@ -65,20 +103,23 @@ def _create_l1b_file(path, with_tie_points=True):
                                               dimensions=("num_lines", "num_pixels"),
                                               chunksizes=(1, NUM_PIXELS))
         radiance[:] = np.arange(NUM_LINES * NUM_PIXELS).reshape(NUM_LINES, NUM_PIXELS)
+        _add_counts_variable(measurement)
         delta_lat = measurement.createVariable("delta_lat_N_dem", np.float32,
                                                dimensions=("num_lines", "num_pixels"),
-                                               chunksizes=(1, NUM_PIXELS))
+                                               chunksizes=(1, NUM_PIXELS),
+                                               fill_value=DELTA_FILL)
         delta_lat[:] = 1.0
         delta_lon = measurement.createVariable("delta_lon_E_dem", np.float32,
                                                dimensions=("num_lines", "num_pixels"),
-                                               chunksizes=(1, NUM_PIXELS))
+                                               chunksizes=(1, NUM_PIXELS),
+                                               fill_value=DELTA_FILL)
         delta_lon[:] = 2.0
 
         if not with_tie_points:
             return
 
         measurement.createDimension("num_tie_points_act", NUM_TIE_POINTS_ACT)
-        measurement.createDimension("num_tie_points_alt", NUM_TIE_POINTS_ALT)
+        measurement.createDimension("num_tie_points_alt", None if unlimited else NUM_TIE_POINTS_ALT)
         tie_shape = (NUM_TIE_POINTS_ALT, NUM_TIE_POINTS_ACT)
         tie_dims = ("num_tie_points_alt", "num_tie_points_act")
         lon = measurement.createVariable("longitude", np.float32, dimensions=tie_dims,
@@ -115,7 +156,7 @@ def _make_variable():
             "key_1": "value_1",
             "key_2": "value_2"
         },
-        data=da.ones((NUM_LINES, NUM_PIXELS), chunks=(ROWS_PER_SCAN, NUM_PIXELS))
+        data=da.ones((NUM_LINES, NUM_PIXELS), chunks=(ROWS_PER_SCAN, NUM_PIXELS), dtype=np.float32)
     )
 
 
@@ -150,15 +191,16 @@ def test_calibrate_bt():
     np.testing.assert_allclose(bt, expected_bt)
 
 
-def test_calibrate_refl():
-    """Test the reflectance calibration function."""
+def test_calibrate_unnorm_refl():
+    """Test the unnormalized reflectance calibration function."""
     radiance = np.array([[1.0, 2.0, 5.0], [7.0, 10.0, 20.0]])
+    earth_sun_distance = 1.25
 
-    refl = METimageL1BNCFileHandler._calibrate_refl(radiance, 2.0)
+    refl = METimageL1BNCFileHandler._calibrate_refl(radiance, 2.0, earth_sun_distance)
 
     expected_refl = np.array([[157.07963268, 314.15926536, 785.3981634],
                               [1099.55742876, 1570.79632679, 3141.59265359]])
-    np.testing.assert_allclose(refl, expected_refl)
+    np.testing.assert_allclose(refl, expected_refl * earth_sun_distance ** 2)
 
 
 def test_perform_orthorectification_lat(reader):
@@ -184,12 +226,31 @@ def test_perform_orthorectification_lon(reader):
     np.testing.assert_allclose(orthorect_variable.values, expected_values)
 
 
+def test_perform_orthorectification_partially_invalid(metimage_l1b_file, tmp_path):
+    """Test that the pixels with invalid delta data are left uncorrected."""
+    mod_filepath = tmp_path / "metimage_l1b_modified.nc"
+    shutil.copy2(metimage_l1b_file, mod_filepath)
+    # swap a row with invalid numbers
+    with Dataset(mod_filepath, "a") as nc:
+        var = nc["data/measurement_data"]["delta_lat_N_dem"]
+        var[0, :] = np.ma.masked
+
+    reader = _make_handler(mod_filepath)
+
+    orthorect_variable = reader._perform_orthorectification(_make_variable(), "data/measurement_data/delta_lat_N_dem")
+
+    np.testing.assert_allclose(orthorect_variable[0], 1.0)  # row 0 should be unchanged
+    np.testing.assert_allclose(orthorect_variable[1:],
+                               np.degrees(1.0 / MEAN_EARTH_RADIUS) + 1.0)  # all others corrected
+
+
 def test_radiance_calibration_returns_input(reader):
     """Test that the radiance calibration returns a copy of the variable."""
     variable = _make_variable()
 
     return_variable = reader._perform_calibration(variable, {"calibration": "radiance"})
-
+    assert return_variable.dtype == np.float32
+    assert return_variable.attrs == variable.attrs
     xr.testing.assert_equal(return_variable, variable)
 
 
@@ -210,20 +271,63 @@ def test_brightness_temperature_calibration(reader):
                                                        "chan_thermal_index": 3})
 
     expected_values = np.full((NUM_LINES, NUM_PIXELS), 1237.52069907)
+    assert calibrated_variable.dtype == np.float32
+    assert calibrated_variable.attrs == variable.attrs
     np.testing.assert_allclose(calibrated_variable.values, expected_values)
 
 
-def test_reflectance_calibration(reader):
-    """Test that the reflectance calibration uses the file coefficients."""
+def test_unnorm_reflectance_calibration(reader):
+    """Test that reflectance calibration uses the file coefficients and distance ratio."""
     variable = _make_variable()
 
     calibrated_variable = reader._perform_calibration(variable,
-                                                      {"calibration": "reflectance",
+                                                      {"calibration": "unnormalized_reflectance",
                                                        "wavelength": [0.658, 0.668, 0.678],
                                                        "chan_solar_index": 2})
 
-    expected_values = np.full((NUM_LINES, NUM_PIXELS), 104.71975512)
+    expected_values = np.full((NUM_LINES, NUM_PIXELS), 104.71975512 * EARTH_SUN_DISTANCE_RATIO ** 2)
+    assert calibrated_variable.dtype == np.float32
+    assert calibrated_variable.attrs == variable.attrs
     np.testing.assert_allclose(calibrated_variable.values, expected_values)
+
+
+def test_counts_calibration_returns_stored_integers(reader):
+    """Test that the counts calibration recovers the on-disk digital numbers, fill pixels included."""
+    variable = reader["data/measurement_data/vii_3740"]
+
+    calibrated_variable = reader._perform_calibration(variable, {"calibration": "counts"})
+
+    assert calibrated_variable.dtype == np.uint16
+    np.testing.assert_array_equal(calibrated_variable.values, _counts_raw())
+    assert (calibrated_variable.values[3, ::5] == COUNTS_FILL).all()
+    assert calibrated_variable.attrs["_FillValue"] == COUNTS_FILL
+    assert type(calibrated_variable.attrs["_FillValue"]) is int
+
+
+@pytest.mark.parametrize(("calibration", "keeps_valid_range"),
+                         [("counts", True), ("radiance", False), ("brightness_temperature", False)])
+def test_valid_range_is_only_kept_for_counts(reader, calibration, keeps_valid_range):
+    """Test that the packed valid range is kept for counts and dropped for calibrated values."""
+    dataset_info = {"name": "vii_3740", "file_key": "data/measurement_data/vii_3740",
+                    "calibration": calibration, "chan_thermal_index": 0}
+
+    variable = reader.get_dataset(None, dataset_info)
+
+    assert ("valid_min" in variable.attrs) is keeps_valid_range
+    assert ("valid_max" in variable.attrs) is keeps_valid_range
+    if keeps_valid_range:
+        assert (variable.attrs["valid_min"], variable.attrs["valid_max"]) == (0, 8189)
+
+
+def test_capitalized_solar_irradiance_fallback(tmp_path):
+    """Test that pre-launch test files with a capital-B solar irradiance name still load."""
+    path = tmp_path / "metimage_l1b_cap_b.nc"
+    _create_l1b_file(path, solar_irradiance_name="Band_averaged_solar_irradiance")
+
+    handler = _make_handler(path)
+
+    np.testing.assert_array_equal(handler.integrated_solar_irradiance,
+                                  np.arange(1, 12, dtype=np.float32))
 
 
 # Row chunks the reader is expected to produce for the test file (600 rows of 72 float32 pixels,
@@ -249,16 +353,35 @@ DATASET_INFOS = [
 ]
 
 
+@pytest.mark.parametrize("unlimited", [False, True], ids=["fixed", "unlimited"])
 @pytest.mark.parametrize(("chunk_size", "expected_row_chunks"), CHUNK_CASES)
 @pytest.mark.parametrize("dataset_info", DATASET_INFOS, ids=lambda info: info["name"])
-def test_datasets_are_chunked_by_whole_scans(metimage_l1b_file, dataset_info,
-                                             chunk_size, expected_row_chunks):
+def test_datasets_are_chunked_by_whole_scans(tmp_path, dataset_info, chunk_size, expected_row_chunks, unlimited):
     """Test that every dataset keeps whole rows of pixels and is chunked in whole scans."""
+    path = tmp_path / "metimage_l1b.nc"
+    _create_l1b_file(path, unlimited=unlimited)
     with dask.config.set({"array.chunk-size": chunk_size}):
-        handler = _make_handler(metimage_l1b_file)
+        handler = _make_handler(path)
         variable = handler.get_dataset(None, dataset_info)
 
     assert variable.chunks == (expected_row_chunks, (NUM_PIXELS,))
+
+
+@pytest.mark.parametrize("unlimited", [False, True], ids=["fixed", "unlimited"])
+def test_dim_sizes_are_found_without_walking_the_file(tmp_path, unlimited):
+    """Test that the dimension sizes are looked up in the parent groups of the variables without walking the file."""
+    path = tmp_path / "metimage_l1b.nc"
+    _create_l1b_file(path, unlimited=unlimited)
+
+    handler = _make_handler(path)
+
+    assert handler.file_content._file_keys is None
+    assert handler._collect_dim_sizes() == {
+        "num_lines": NUM_LINES,
+        "num_pixels": NUM_PIXELS,
+        "num_tie_points_alt": NUM_TIE_POINTS_ALT,
+        "num_tie_points_act": NUM_TIE_POINTS_ACT,
+    }
 
 
 def test_file_without_tie_points_is_still_chunked(tmp_path):

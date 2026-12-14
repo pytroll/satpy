@@ -4,7 +4,6 @@
 
 import datetime
 import tempfile
-import unittest
 
 import numpy as np
 import pytest
@@ -286,10 +285,10 @@ LATLON_SCLINE1 = [[715994,  787602],
                   [887022, -626300]]
 
 
-class TestMHS_AMSUB_AAPPL1CReadData(unittest.TestCase):
+class TestMHS_AMSUB_AAPPL1CReadData:
     """Test the filehandler."""
 
-    def setUp(self):
+    def setup_method(self):
         """Set up the test case."""
         self._header = np.zeros(1, dtype=_HEADERTYPE)
         self._header["satid"][0] = 3
