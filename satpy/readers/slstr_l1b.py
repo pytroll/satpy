@@ -44,7 +44,7 @@ CHANCALIB_FACTORS = {"S1_nadir": 0.97,
                      "S8_oblique": 1.0,
                      "S9_oblique": 1.0, }
 
-def _open_dataset(filename, chunks, engine="netcdf4"):
+def _open_dataset(filename, chunks, engine=None):
     return xr.open_dataset(filename, engine=engine, decode_cf=True, mask_and_scale=True, chunks=chunks)
 
 
@@ -55,12 +55,9 @@ class NCSLSTRGeo(BaseFileHandler):
         """Initialize the geo filehandler."""
         super(NCSLSTRGeo, self).__init__(filename, filename_info, filetype_info)
         self._nc = None
-        self.engine = kwargs.get("engine", "netcdf4")
-        self.user_calibration = kwargs.get("user_calibration", None)
+        self.engine = kwargs.get("engine", None)
         self.stripe = filename_info["stripe"]
         self.view = filename_info["view"]
-        self._start_time = filename_info["start_time"]
-        self._end_time = filename_info["end_time"]
         self.cache = {}
 
     @property
@@ -89,14 +86,6 @@ class NCSLSTRGeo(BaseFileHandler):
         variable.attrs = info
         return variable
 
-    @property
-    def start_time(self):
-        """Get the start time."""
-        return self._start_time
-    @property
-    def end_time(self):
-        """Get the end time."""
-        return self._end_time
 
 class NCSLSTR1B(BaseFileHandler):
     """Filehandler for l1 SLSTR data.
@@ -123,14 +112,12 @@ class NCSLSTR1B(BaseFileHandler):
         super(NCSLSTR1B, self).__init__(filename, filename_info, filetype_info)
         self._nc = None
         self._cal = None
-        self.engine = kwargs.get("engine", "netcdf4")
+        self.engine = kwargs.get("engine", None)
         self.user_calibration = kwargs.get("user_calibration", None)
         self._indices = None
         self.baseline = filename_info["baseline"]
         self.channel = filename_info["dataset_name"]
         self.stripe = filename_info["stripe"]
-        self._start_time = filename_info["start_time"]
-        self._end_time = filename_info["end_time"]
         views = {"n": "nadir", "o": "oblique"}
         self.view = views[filename_info["view"]]
         self.platform_name = PLATFORM_NAMES[filename_info["mission_id"]]
@@ -241,14 +228,6 @@ class NCSLSTR1B(BaseFileHandler):
         radiances.attrs = info
         return radiances
 
-    @property
-    def start_time(self):
-        """Get the start time."""
-        return self._start_time
-    @property
-    def end_time(self):
-        """Get the end time."""
-        return self._end_time
 
 class NCSLSTRAngles(BaseFileHandler):
     """Filehandler for angles."""
@@ -260,8 +239,7 @@ class NCSLSTRAngles(BaseFileHandler):
     def __init__(self, filename, filename_info, filetype_info, **kwargs):
         """Initialize the angles reader."""
         super(NCSLSTRAngles, self).__init__(filename, filename_info, filetype_info)
-        self.engine = kwargs.get("engine", "netcdf4")
-        self.user_calibration = kwargs.get("user_calibration", None)
+        self.engine = kwargs.get("engine", None)
         self._nc = None
         self._carta = None
         self._carti = None
@@ -269,8 +247,6 @@ class NCSLSTRAngles(BaseFileHandler):
         self.platform_name = PLATFORM_NAMES[filename_info["mission_id"]]
         self.sensor = "slstr"
         self.view = filename_info["view"]
-        self._start_time = filename_info["start_time"]
-        self._end_time = filename_info["end_time"]
         self._carta_file = os.path.join(os.path.dirname(self.filename), "cartesian_a{}.nc".format(self.view[0]))
         self._carti_file = os.path.join(os.path.dirname(self.filename), "cartesian_i{}.nc".format(self.view[0]))
         self._cartx_file = os.path.join(os.path.dirname(self.filename), "cartesian_tx.nc")
@@ -315,14 +291,14 @@ class NCSLSTRAngles(BaseFileHandler):
             indat = indata[:, ::-1]
             sin_angles = np.sin(np.radians(indat))
             cos_angles = np.cos(np.radians(indat))
-            sin_interp = RectBivariateSpline(tie_grid[1], tie_grid[0], sin_angles)#, kx=1, ky=1)
+            sin_interp = RectBivariateSpline(tie_grid[1], tie_grid[0], sin_angles)
             cos_interp = RectBivariateSpline(tie_grid[1], tie_grid[0], cos_angles)
             values_sin = sin_interp.ev(full_grid[1], full_grid[0])
             values_cos = cos_interp.ev(full_grid[1], full_grid[0])
             values = np.degrees(np.arctan2(values_sin, values_cos)) % 360
         else:
             # Otherwise, interpolate as normal.
-            spl = RectBivariateSpline(tie_grid[1], tie_grid[0], indata[:, ::-1])#, kx=1, ky=1)
+            spl = RectBivariateSpline(tie_grid[1], tie_grid[0], indata[:, ::-1])
             values = spl.ev(full_grid[1], full_grid[0])
         return values
 
@@ -378,15 +354,6 @@ class NCSLSTRAngles(BaseFileHandler):
 
         return variable
 
-    @property
-    def start_time(self):
-        """Get the start time."""
-        return self._start_time
-    @property
-    def end_time(self):
-        """Get the end time."""
-        return self._end_time
-
 
 class NCSLSTRFlag(BaseFileHandler):
     """File handler for flags."""
@@ -394,13 +361,10 @@ class NCSLSTRFlag(BaseFileHandler):
     def __init__(self, filename, filename_info, filetype_info, **kwargs):
         """Initialize the flag reader."""
         super(NCSLSTRFlag, self).__init__(filename, filename_info, filetype_info)
-        self.engine = kwargs.get("engine", "netcdf4")
-        self.user_calibration = kwargs.get("user_calibration", None)
+        self.engine = kwargs.get("engine", None)
         self._nc = None
         self.stripe = filename_info["stripe"]
         views = {"n": "nadir", "o": "oblique"}
-        self._start_time = filename_info["start_time"]
-        self._end_time = filename_info["end_time"]
         self.view = views[filename_info["view"]]
         self.platform_name = PLATFORM_NAMES[filename_info["mission_id"]]
         self.sensor = "slstr"
@@ -431,12 +395,3 @@ class NCSLSTRFlag(BaseFileHandler):
 
         variable.attrs = info
         return variable
-
-    @property
-    def start_time(self):
-        """Get the start time."""
-        return self._start_time
-    @property
-    def end_time(self):
-        """Get the end time."""
-        return self._end_time
