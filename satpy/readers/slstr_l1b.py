@@ -1,14 +1,12 @@
 
 """SLSTR L1b reader."""
 
-import datetime as dt
 import logging
 import os
 import re
 import warnings
 
 import dask.array as da
-import netCDF4
 import numpy as np
 import xarray as xr
 
@@ -46,26 +44,29 @@ CHANCALIB_FACTORS = {"S1_nadir": 0.97,
                      "S8_oblique": 1.0,
                      "S9_oblique": 1.0, }
 
-def _open_dataset(filename, chunks):
-    return xr.open_dataset(filename, engine="netcdf4", decode_cf=True, mask_and_scale=True, chunks=chunks)
+def _open_dataset(filename, chunks, engine="netcdf4"):
+    return xr.open_dataset(filename, engine=engine, decode_cf=True, mask_and_scale=True, chunks=chunks)
 
 
 class NCSLSTRGeo(BaseFileHandler):
     """Filehandler for geo info."""
 
-    def __init__(self, filename, filename_info, filetype_info):
+    def __init__(self, filename, filename_info, filetype_info, engine="netcdf4", user_calibration=None):
         """Initialize the geo filehandler."""
         super(NCSLSTRGeo, self).__init__(filename, filename_info, filetype_info)
         self._nc = None
+        self.engine = engine
         self.stripe = filename_info["stripe"]
         self.view = filename_info["view"]
+        self._start_time = filename_info["start_time"]
+        self._end_time = filename_info["end_time"]
         self.cache = {}
 
     @property
     def nc(self):
         """Helper function for loading netcdf dataset."""
         if self._nc is None:
-            self._nc = _open_dataset(self.filename, {"columns": CHUNK_SIZE, "rows": CHUNK_SIZE})
+            self._nc = _open_dataset(self.filename, {"columns": CHUNK_SIZE, "rows": CHUNK_SIZE}, engine=self.engine)
             self._nc = self._nc.rename({"columns": "x", "rows": "y"})
         return self._nc
 
@@ -90,15 +91,11 @@ class NCSLSTRGeo(BaseFileHandler):
     @property
     def start_time(self):
         """Get the start time."""
-        with netCDF4.Dataset(self.filename) as nc:
-            return dt.datetime.strptime(nc.getncattr("start_time"), "%Y-%m-%dT%H:%M:%S.%fZ")
-
+        return self._start_time
     @property
     def end_time(self):
         """Get the end time."""
-        with netCDF4.Dataset(self.filename) as nc:
-            return dt.datetime.strptime(nc.getncattr("stop_time"), "%Y-%m-%dT%H:%M:%S.%fZ")
-
+        return self._end_time
 
 class NCSLSTR1B(BaseFileHandler):
     """Filehandler for l1 SLSTR data.
@@ -114,21 +111,24 @@ class NCSLSTR1B(BaseFileHandler):
 
         calib_dict = {'S1_nadir': 1.12}
         scene = satpy.Scene(filenames,
-                            reader='slstr-l1b',
-                            reader_kwargs={'user_calib': calib_dict})
+                            reader='slstr_l1b',
+                            reader_kwargs={'user_calibration': calib_dict})
 
     Will multiply S1 nadir radiances by 1.12.
     """
 
-    def __init__(self, filename, filename_info, filetype_info, user_calibration=None):
+    def __init__(self, filename, filename_info, filetype_info, engine="netcdf4", user_calibration=None):
         """Initialize the SLSTR l1 data filehandler."""
         super(NCSLSTR1B, self).__init__(filename, filename_info, filetype_info)
         self._nc = None
         self._cal = None
+        self.engine = engine
         self._indices = None
         self.baseline = filename_info["baseline"]
         self.channel = filename_info["dataset_name"]
         self.stripe = filename_info["stripe"]
+        self._start_time = filename_info["start_time"]
+        self._end_time = filename_info["end_time"]
         views = {"n": "nadir", "o": "oblique"}
         self.view = views[filename_info["view"]]
         self.platform_name = PLATFORM_NAMES[filename_info["mission_id"]]
@@ -139,7 +139,7 @@ class NCSLSTR1B(BaseFileHandler):
     def nc(self):
         """Helper function for loading netcdf dataset."""
         if self._nc is None:
-            self._nc = _open_dataset(self.filename, {"columns": CHUNK_SIZE, "rows": CHUNK_SIZE})
+            self._nc = _open_dataset(self.filename, {"columns": CHUNK_SIZE, "rows": CHUNK_SIZE}, engine=self.engine)
             self._nc = self._nc.rename({"columns": "x", "rows": "y"})
         return self._nc
 
@@ -148,7 +148,7 @@ class NCSLSTR1B(BaseFileHandler):
         """Helper function for loading the calibration dataset."""
         if self._cal is None:
             filename = os.path.join(os.path.dirname(self.filename), "viscal.nc")
-            self._cal = _open_dataset(filename, {"views": CHUNK_SIZE})
+            self._cal = _open_dataset(filename, {"views": CHUNK_SIZE}, engine=self.engine)
         return self._cal
 
     @property
@@ -156,7 +156,7 @@ class NCSLSTR1B(BaseFileHandler):
         """Helper function for loading the detector indices dataset."""
         if self._indices is None:
             filename = os.path.join(os.path.dirname(self.filename), "indices_{}{}.nc".format(self.stripe, self.view[0]))
-            self._indices = _open_dataset(filename, {"columns": CHUNK_SIZE, "rows": CHUNK_SIZE})
+            self._indices = _open_dataset(filename, {"columns": CHUNK_SIZE, "rows": CHUNK_SIZE}, engine=self.engine)
             self._indices = self._indices.rename({"columns": "x", "rows": "y"})
         return self._indices
 
@@ -187,6 +187,7 @@ class NCSLSTR1B(BaseFileHandler):
         rad[indices] /= solar_flux[didx[indices].astype(int)]
         return rad
 
+
     def get_dataset(self, key, info):
         """Load a dataset."""
         if (self.channel not in key["name"] or
@@ -196,13 +197,14 @@ class NCSLSTR1B(BaseFileHandler):
         logger.debug("Reading %s.", key["name"])
         chan_type = "BT" if key["calibration"] == "brightness_temperature" else "radiance"
         variable = self.nc[f"{self.channel}_{chan_type}_{self.stripe}{self.view[0]}"]
+
         # Processing baseline version 005 and above already include the radiance adjustment factor
         # Therefore, unless user supplies their own, do not apply here.
+        radiances = variable.copy()
         if self.baseline < 5 or self.usercalib is not None:
-            radiances = self._apply_radiance_adjustment(variable)
-        else:
-            radiances = variable
+            radiances = self._apply_radiance_adjustment(radiances)
         units = variable.attrs["units"]
+
         if key["calibration"] in [
                 # 8< v1.0
                 "reflectance",
@@ -241,26 +243,23 @@ class NCSLSTR1B(BaseFileHandler):
     @property
     def start_time(self):
         """Get the start time."""
-        with netCDF4.Dataset(self.filename) as nc:
-            return dt.datetime.strptime(nc.getncattr("start_time"), "%Y-%m-%dT%H:%M:%S.%fZ")
-
+        return self._start_time
     @property
     def end_time(self):
         """Get the end time."""
-        with netCDF4.Dataset(self.filename) as nc:
-            return dt.datetime.strptime(nc.getncattr("stop_time"), "%Y-%m-%dT%H:%M:%S.%fZ")
-
+        return self._end_time
 
 class NCSLSTRAngles(BaseFileHandler):
     """Filehandler for angles."""
 
     def _loadcart(self, fname):
         """Load a cartesian file of appropriate type."""
-        return _open_dataset(fname, {"columns": CHUNK_SIZE, "rows": CHUNK_SIZE})
+        return _open_dataset(fname, {"columns": CHUNK_SIZE, "rows": CHUNK_SIZE}, engine=self.engine)
 
-    def __init__(self, filename, filename_info, filetype_info):
+    def __init__(self, filename, filename_info, filetype_info, engine="netcdf4", user_calibration=None):
         """Initialize the angles reader."""
         super(NCSLSTRAngles, self).__init__(filename, filename_info, filetype_info)
+        self.engine = engine
         self._nc = None
         self._carta = None
         self._carti = None
@@ -278,7 +277,7 @@ class NCSLSTRAngles(BaseFileHandler):
     def nc(self):
         """Helper function for loading netcdf dataset."""
         if self._nc is None:
-            self._nc = _open_dataset(self.filename, {"columns": CHUNK_SIZE, "rows": CHUNK_SIZE})
+            self._nc = _open_dataset(self.filename, {"columns": CHUNK_SIZE, "rows": CHUNK_SIZE}, engine=self.engine)
         return self._nc
 
     @property
@@ -314,14 +313,14 @@ class NCSLSTRAngles(BaseFileHandler):
             indat = indata[:, ::-1]
             sin_angles = np.sin(np.radians(indat))
             cos_angles = np.cos(np.radians(indat))
-            sin_interp = RectBivariateSpline(tie_grid[1], tie_grid[0], sin_angles)
+            sin_interp = RectBivariateSpline(tie_grid[1], tie_grid[0], sin_angles)#, kx=1, ky=1)
             cos_interp = RectBivariateSpline(tie_grid[1], tie_grid[0], cos_angles)
             values_sin = sin_interp.ev(full_grid[1], full_grid[0])
             values_cos = cos_interp.ev(full_grid[1], full_grid[0])
             values = np.degrees(np.arctan2(values_sin, values_cos)) % 360
         else:
             # Otherwise, interpolate as normal.
-            spl = RectBivariateSpline(tie_grid[1], tie_grid[0], indata[:, ::-1])
+            spl = RectBivariateSpline(tie_grid[1], tie_grid[0], indata[:, ::-1])#, kx=1, ky=1)
             values = spl.ev(full_grid[1], full_grid[0])
         return values
 
@@ -380,25 +379,25 @@ class NCSLSTRAngles(BaseFileHandler):
     @property
     def start_time(self):
         """Get the start time."""
-        with netCDF4.Dataset(self.filename) as nc:
-            return dt.datetime.strptime(nc.getncattr("start_time"), "%Y-%m-%dT%H:%M:%S.%fZ")
-
+        return self._start_time
     @property
     def end_time(self):
         """Get the end time."""
-        with netCDF4.Dataset(self.filename) as nc:
-            return dt.datetime.strptime(nc.getncattr("stop_time"), "%Y-%m-%dT%H:%M:%S.%fZ")
+        return self._end_time
 
 
 class NCSLSTRFlag(BaseFileHandler):
     """File handler for flags."""
 
-    def __init__(self, filename, filename_info, filetype_info):
+    def __init__(self, filename, filename_info, filetype_info, engine="netcdf4", user_calibration=None):
         """Initialize the flag reader."""
         super(NCSLSTRFlag, self).__init__(filename, filename_info, filetype_info)
+        self.engine = engine
         self._nc = None
         self.stripe = filename_info["stripe"]
         views = {"n": "nadir", "o": "oblique"}
+        self._start_time = filename_info["start_time"]
+        self._end_time = filename_info["end_time"]
         self.view = views[filename_info["view"]]
         self.platform_name = PLATFORM_NAMES[filename_info["mission_id"]]
         self.sensor = "slstr"
@@ -407,7 +406,7 @@ class NCSLSTRFlag(BaseFileHandler):
     def nc(self):
         """Helper function for loading netcdf dataset."""
         if self._nc is None:
-            self._nc = _open_dataset(self.filename, {"columns": CHUNK_SIZE, "rows": CHUNK_SIZE})
+            self._nc = _open_dataset(self.filename, {"columns": CHUNK_SIZE, "rows": CHUNK_SIZE}, engine=self.engine)
             self._nc = self._nc.rename({"columns": "x", "rows": "y"})
         return self._nc
 
@@ -433,11 +432,8 @@ class NCSLSTRFlag(BaseFileHandler):
     @property
     def start_time(self):
         """Get the start time."""
-        with netCDF4.Dataset(self.filename) as nc:
-            return dt.datetime.strptime(nc.getncattr("start_time"), "%Y-%m-%dT%H:%M:%S.%fZ")
-
+        return self._start_time
     @property
     def end_time(self):
         """Get the end time."""
-        with netCDF4.Dataset(self.filename) as nc:
-            return dt.datetime.strptime(nc.getncattr("stop_time"), "%Y-%m-%dT%H:%M:%S.%fZ")
+        return self._end_time
