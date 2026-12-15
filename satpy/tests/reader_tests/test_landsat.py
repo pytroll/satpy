@@ -56,6 +56,8 @@ SHAPE = (100, 100)
 PAN_SHAPE = (200, 200)
 # The spectral band used in the tests, present in all products
 SPECTRAL = "B4"
+# Datasets on the panchromatic grid: the panchromatic band and its ETM+ gap mask
+PAN_DATASETS = {"B8", "B8_GM"}
 # Level-2 datasets stored as int16, all others are uint16
 INT16_DATASETS = {"TRAD", "DRAD", "URAD", "ATRAN", "EMIS", "EMSD", "CDIST", "qa_st", "qa_atmos_opacity"}
 # Fill values from the USGS product guides, independent of the reader YAML files: -9999 for the int16 datasets, 1 for
@@ -147,7 +149,7 @@ class LandsatProduct:
 
     def area_for(self, name):
         """Area of the dataset ``name``."""
-        return self.pan_area if name == "B8" and self.pan_extent else self.area
+        return self.pan_area if name in PAN_DATASETS and self.pan_extent else self.area
 
     def _area(self, shape, extent):
         # Built independently of the reader, which uses an EPSG code instead of a PROJ dict
@@ -706,32 +708,56 @@ def test_metadata(product, landsat_files):
 @pytest.mark.parametrize("product", product_params(), indirect=True)
 def test_area_def(product, landsat_files):
     """Test the area of the bands built from the metadata file."""
-    # The panchromatic band B8 is covered by test_pan_band
-    assert landsat_files.metadata_handler().build_area_def(SPECTRAL) == product.area
+    # The reader builds the area from the resolution of the dataset, the panchromatic grid is covered by test_pan_band
+    resolution = landsat_files.config["datasets"][SPECTRAL]["resolution"]
+    assert landsat_files.metadata_handler().build_area_def(resolution) == product.area
 
 
 @pytest.mark.parametrize("product", product_params("pan_extent"), indirect=True)
 def test_pan_band(product, landsat_files):
-    """Test the panchromatic band gets its own, finer area."""
-    data_arr = landsat_files.load(["B8"], calibration="counts")["B8"]
+    """Test the panchromatic band and its ETM+ gap mask get their own, finer area."""
+    # The area is chosen by the resolution of the dataset, B8_GM used to get the reflective area (#3589)
+    names = sorted(PAN_DATASETS & landsat_files.paths.keys())
+    scn = landsat_files.load(names, calibration="counts")
 
-    assert (data_arr.shape, data_arr.attrs["area"]) == (PAN_SHAPE, product.pan_area)
+    assert {name: (scn[name].shape, scn[name].attrs["area"]) for name in names} == {
+        name: (PAN_SHAPE, product.pan_area) for name in names}
 
 
-@pytest.mark.parametrize(("true_scale_lat", "epsg"), [("-71.00000", 3031), ("71.00000", 3995)])
-def test_polar_area_def(tmp_path, true_scale_lat, epsg):
-    """Test the polar stereographic areas used instead of UTM in the Antarctic and the Arctic."""
-    # The reader picks the projection from TRUE_SCALE_LAT. There is no Arctic test file, so it is made from the
-    # Antarctic one by changing the sign of the latitude, which keeps the extents the same.
-    mtl = tmp_path / "LC08_L1GT_132122_20220301_20220308_02_T2_MTL.xml"
+def _polar_metadata_handler(directory, true_scale_lat):
+    # The Antarctic metadata file with another TRUE_SCALE_LAT, from which the reader picks the projection. There is no
+    # Arctic test file, so it is made from the Antarctic one by changing the sign of the latitude, which keeps the
+    # extents the same.
+    mtl = directory / "LC08_L1GT_132122_20220301_20220308_02_T2_MTL.xml"
     with open(os.path.join(ETC_DIR, "antarctic_metadata.xml")) as antarctic_mtl:
         mtl.write_text(antarctic_mtl.read().replace("-71.00000", true_scale_lat))
-    mda = LandsatL1MDReader(os.fspath(mtl), _filename_info("oli_tirs_l1_tif", mtl), {})
+    return LandsatL1MDReader(os.fspath(mtl), _filename_info("oli_tirs_l1_tif", mtl), {})
 
-    areas = {name: mda.build_area_def(name) for name in ("B4", "B8")}
-    assert {name: (area.crs.to_epsg(), area.area_extent) for name, area in areas.items()} == {
-        "B4": (epsg, (-138315.0, 590385.0, 61215.0, 808815.0)),
-        "B8": (epsg, (-138307.5, 590392.5, 61207.5, 808807.5))}
+
+@pytest.mark.parametrize(("true_scale_lat", "epsg", "description"), [
+    pytest.param("-71.00000", 3031, "WGS84 / Antarctic Polar Stereographic", id="antarctic"),
+    pytest.param("71.00000", 3995, "WGS84 / Arctic Polar Stereographic", id="arctic"),
+    # The latitude is compared as a number, not as text
+    pytest.param("-71.0", 3031, "WGS84 / Antarctic Polar Stereographic", id="antarctic-short"),
+])
+def test_polar_area_def(tmp_path, true_scale_lat, epsg, description):
+    """Test the polar stereographic areas used instead of UTM in the Antarctic and the Arctic."""
+    mda = _polar_metadata_handler(tmp_path, true_scale_lat)
+
+    # The reflective (30 m) and panchromatic (15 m) grids
+    areas = {resolution: mda.build_area_def(resolution) for resolution in (30, 15)}
+    assert {resolution: (area.crs.to_epsg(), area.description, area.area_extent)
+            for resolution, area in areas.items()} == {
+        30: (epsg, description, (-138315.0, 590385.0, 61215.0, 808815.0)),
+        15: (epsg, description, (-138307.5, 590392.5, 61207.5, 808807.5))}
+
+
+def test_polar_area_def_unsupported(tmp_path):
+    """Test a TRUE_SCALE_LAT other than the two allowed by the format raises a clear error."""
+    mda = _polar_metadata_handler(tmp_path, "-70.00000")
+
+    with pytest.raises(ValueError, match="Unsupported polar stereographic projection with TRUE_SCALE_LAT = -70.0"):
+        mda.build_area_def(30)
 
 
 # ----------------------------------------------------
