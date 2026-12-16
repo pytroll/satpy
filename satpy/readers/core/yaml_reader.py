@@ -1143,6 +1143,25 @@ class GEOSegmentYAMLReader(GEOFlippableFileYAMLReader):
     passed to :meth:`satpy.scene.Scene.load` to control if padding is done (True by
     default). Passing `pad_data=False` will return data unpadded.
 
+    Passing ``pad_data="coverage"`` pads only the missing segments within the
+    segment range nominally covered by the files (e.g. the top segments of a
+    Meteosat rapid-scan coverage), instead of padding to the full disk. The covered range is
+    taken from the optional ``coverages`` entry of the file type in the reader YAML, which maps
+    the values of a filename field to the coverage info::
+
+        coverages:
+          filename_field: coverage
+          values:
+            Q4:
+              segment_range: [29, 40]  # (first, last) segment, in the full-disk numbering
+              rows: {1km: [7857, 11136], 2km: [3929, 5568]}  # optional, see below
+
+    If the file does not match any coverage, the full range ``(1, expected_segments)`` is used,
+    i.e. the same as ``pad_data=True``. The optional ``rows`` give the (start, end) rows (1-based,
+    inclusive) of the coverage for each grid type; they are needed by the
+    :class:`GEOVariableSegmentYAMLReader` to compute the correct size of the missing segments at
+    the edges of the coverage.
+
     When using this class in a reader's YAML configuration, segmented file
     types (files that may have multiple segments) should specify an extra
     ``expected_segments`` piece of file_type metadata. This tells this reader
@@ -1152,6 +1171,10 @@ class GEOSegmentYAMLReader(GEOFlippableFileYAMLReader):
     will default to 1 segment.
 
     """
+
+    # (first, last) range of segments to pad, in the full-disk numbering starting from 1.
+    # None means padding to the full disk.
+    _segment_range = None
 
     def create_filehandlers(self, filenames, fh_kwargs=None):
         """Create file handler objects and determine expected segments for each.
@@ -1184,14 +1207,17 @@ class GEOSegmentYAMLReader(GEOFlippableFileYAMLReader):
                 self.file_handlers[file_type] = sorted(self.file_handlers[file_type],
                                                        key=lambda x: x.filename_info.get("segment", 0))
 
-    def _load_dataset(self, dsid, ds_info, file_handlers, dim="y", pad_data=True):
+    def _load_dataset(self, dsid, ds_info, file_handlers, dim="y", pad_data=None):
         """Load only a piece of the dataset."""
-        if not pad_data:
+        pad_data = _get_pad_data_or_default(file_handlers, pad_data)
+        if pad_data is False:
             return FileYAMLReader._load_dataset(dsid, ds_info,
                                                 file_handlers)
 
+        self._segment_range = _get_padding_segment_range(file_handlers, pad_data)
+        first_segment = 1 if self._segment_range is None else self._segment_range[0]
         counter, expected_segments, slice_list, failure, projectable = \
-            _find_missing_segments(file_handlers, ds_info, dsid)
+            _find_missing_segments(file_handlers, ds_info, dsid, segment_range=self._segment_range)
 
         if projectable is None or failure:
             raise KeyError(
@@ -1199,9 +1225,10 @@ class GEOSegmentYAMLReader(GEOFlippableFileYAMLReader):
 
         filetype = file_handlers[0].filetype_info["file_type"]
         self.empty_segment = xr.full_like(projectable, np.nan)
+        # idx is the (0-based) segment index in the full-disk numbering
         for i, sli in enumerate(slice_list):
             if sli is None:
-                slice_list[i] = self._get_empty_segment(dim=dim, idx=i, filetype=filetype)
+                slice_list[i] = self._get_empty_segment(dim=dim, idx=first_segment - 1 + i, filetype=filetype)
 
         while expected_segments > counter:
             slice_list.append(self._get_empty_segment(dim=dim, idx=counter, filetype=filetype))
@@ -1220,10 +1247,12 @@ class GEOSegmentYAMLReader(GEOFlippableFileYAMLReader):
     def _get_empty_segment(self, **kwargs):
         return self.empty_segment
 
-    def _load_area_def(self, dsid, file_handlers, pad_data=True):
+    def _load_area_def(self, dsid, file_handlers, pad_data=None):
         """Load the area definition of *dsid* with padding."""
-        if not pad_data:
+        pad_data = _get_pad_data_or_default(file_handlers, pad_data)
+        if pad_data is False:
             return _load_area_def(dsid, file_handlers)
+        self._segment_range = _get_padding_segment_range(file_handlers, pad_data)
         return self._load_area_def_with_padding(dsid, file_handlers)
 
     def _load_area_def_with_padding(self, dsid, file_handlers):
@@ -1241,13 +1270,16 @@ class GEOSegmentYAMLReader(GEOFlippableFileYAMLReader):
 
     def _pad_later_segments_area(self, file_handlers, dsid):
         """Pad area definitions for missing segments that are later in sequence than the first available."""
-        expected_segments = file_handlers[0].filetype_info["expected_segments"]
+        if self._segment_range is None:
+            last_segment = file_handlers[0].filetype_info["expected_segments"]
+        else:
+            last_segment = self._segment_range[1]
         filetype = file_handlers[0].filetype_info["file_type"]
         available_segments = [int(fh.filename_info.get("segment", 1)) for
                               fh in file_handlers]
 
         area_defs = self._get_segments_areadef_with_later_padded(file_handlers, filetype, dsid, available_segments,
-                                                                 expected_segments)
+                                                                 last_segment)
 
         return area_defs
 
@@ -1269,13 +1301,14 @@ class GEOSegmentYAMLReader(GEOFlippableFileYAMLReader):
 
     def _pad_earlier_segments_area(self, file_handlers, dsid, area_defs):
         """Pad area definitions for missing segments that are earlier in sequence than the first available."""
+        first_segment = 1 if self._segment_range is None else self._segment_range[0]
         available_segments = [int(fh.filename_info.get("segment", 1)) for
                               fh in file_handlers]
         area = file_handlers[0].get_area_def(dsid)
         seg_size = area.shape
         filetype = file_handlers[0].filetype_info["file_type"]
 
-        for segment in range(available_segments[0] - 1, 0, -1):
+        for segment in range(available_segments[0] - 1, first_segment - 1, -1):
             area = self._get_new_areadef_for_padded_segment(area, filetype, seg_size, segment, padding_type="earlier")
             area_defs[segment] = area
             seg_size = area.shape
@@ -1283,7 +1316,7 @@ class GEOSegmentYAMLReader(GEOFlippableFileYAMLReader):
         return area_defs
 
     def _get_new_areadef_for_padded_segment(self, area, filetype, seg_size, segment, padding_type):
-        logger.debug("Padding to full disk with segment nr. %d", segment)
+        logger.debug("Padding with segment nr. %d", segment)
         new_height_px, new_ll_y, new_ur_y = self._get_y_area_extents_for_padded_segment(area, filetype, padding_type,
                                                                                         seg_size, segment)
 
@@ -1327,17 +1360,63 @@ def _stack_area_defs(area_def_dict):
     return area_def
 
 
-def _find_missing_segments(file_handlers, ds_info, dsid):
-    """Find missing segments."""
+def _get_pad_data_or_default(file_handlers, pad_data):
+    """Get the padding mode, using the default (full-disk padding, i.e. True) if *pad_data* is not given (None)."""
+    if pad_data is not None:
+        return pad_data
+    # 8< v1.0
+    if _get_coverage_info(file_handlers[0]) is not None:
+        warnings.warn(
+            "The default padding of partial coverages (e.g. FCI Q4 or SEVIRI RSS) will change in Satpy v1.0 "
+            "from padding to the full disk (pad_data=True) to padding only within the coverage "
+            "(pad_data='coverage'). Pass pad_data explicitly to Scene.load() to choose the padding mode "
+            "and silence this warning.",
+            FutureWarning,
+            stacklevel=2)
+    # >8 v1.0
+    return True
+
+
+def _get_padding_segment_range(file_handlers, pad_data):
+    """Get the (first, last) range of segments, in the full-disk numbering starting from 1, to be padded.
+
+    Returns None for the default full-disk padding (e.g. ``pad_data=True``).
+    """
+    if pad_data is True:
+        return None
+    if pad_data != "coverage":
+        raise ValueError(f"Unknown padding mode pad_data={pad_data}. "
+                         f"Use True, False or 'coverage'.")
+    coverage_info = _get_coverage_info(file_handlers[0])
+    if coverage_info is None:
+        return 1, file_handlers[0].filetype_info["expected_segments"]
+    return tuple(coverage_info["segment_range"])
+
+
+def _get_coverage_info(fh):
+    """Get the coverage info (``segment_range`` and optional ``rows``) from the file type matching the file, or None."""
+    coverages = fh.filetype_info.get("coverages")
+    if not coverages:
+        return None
+    return coverages["values"].get(fh.filename_info.get(coverages["filename_field"]))
+
+
+def _find_missing_segments(file_handlers, ds_info, dsid, segment_range=None):
+    """Find missing segments.
+
+    If *segment_range* ``(first, last)`` is given, only the segments within that range are considered,
+    otherwise the range goes from 1 to the expected number of segments.
+    """
     slice_list = []
     failure = True
-    counter = 1
+    counter = 1 if segment_range is None else segment_range[0]
+    first_segment = counter
     expected_segments = 1
 
     projectable = None
     for fh in file_handlers:
         if fh.filetype_info["file_type"] in ds_info["file_type"]:
-            expected_segments = fh.filetype_info["expected_segments"]
+            expected_segments = fh.filetype_info["expected_segments"] if segment_range is None else segment_range[1]
 
         while int(fh.filename_info.get("segment", 1)) > counter:
             slice_list.append(None)
@@ -1353,7 +1432,7 @@ def _find_missing_segments(file_handlers, ds_info, dsid):
                            exc_info=True)
 
     # The last segment is missing?
-    if len(slice_list) < expected_segments:
+    if len(slice_list) < expected_segments - first_segment + 1:
         slice_list.append(None)
 
     return counter, expected_segments, slice_list, failure, projectable
@@ -1417,7 +1496,8 @@ class GEOVariableSegmentYAMLReader(GEOSegmentYAMLReader):
         grid_width_to_grid_type = _get_grid_width_to_grid_type(filetype_fhs_sample.get_segment_position_info())
         self.segment_infos.update({filetype: {"available_segment_infos": [],
                                               "expected_segments": exp_segment_nr,
-                                              "grid_width_to_grid_type": grid_width_to_grid_type}})
+                                              "grid_width_to_grid_type": grid_width_to_grid_type,
+                                              "coverage_info": _get_coverage_info(filetype_fhs_sample)}})
 
     def _get_empty_segment(self, dim=None, idx=None, filetype=None):
         grid_width = self.empty_segment.shape[1]
@@ -1457,6 +1537,13 @@ def _get_grid_width_to_grid_type(seg_info):
 
 
 def _compute_optimal_missing_segment_heights(seg_infos, grid_type, expected_vertical_size):
+    """Compute the heights of the missing segments, fitting them in the full-disk.
+
+    If the nominal position of the files' coverage is known (``segment_range`` and ``rows`` in the
+    ``coverage_info`` of *seg_infos*), the start row of the first and the end row of the last segment
+    of the coverage are used as additional known values, so that missing segments at the edges of the coverage
+    get their correct size.
+    """
     # initialise positioning arrays
     segment_start_rows, segment_end_rows, segment_heights = _init_positioning_arrays_for_variable_padding(
         seg_infos["available_segment_infos"], grid_type, seg_infos["expected_segments"])
@@ -1464,15 +1551,35 @@ def _compute_optimal_missing_segment_heights(seg_infos, grid_type, expected_vert
     # populate start row of first segment and end row of last segment with known values
     segment_start_rows[0] = 1
     segment_end_rows[seg_infos["expected_segments"] - 1] = expected_vertical_size
+    group_boundaries = _populate_coverage_start_end_rows(seg_infos, grid_type, segment_start_rows, segment_end_rows,
+                                                         segment_heights)
 
-    # find missing segments and group contiguous missing segments together
+    # find missing segments and group contiguous missing segments together, without crossing the coverage edges
     missing_segments = np.where(segment_heights == 0)[0]
-    groups_missing_segments = np.split(missing_segments, np.where(np.diff(missing_segments) > 1)[0] + 1)
+    group_splits = (np.diff(missing_segments) > 1) | np.isin(missing_segments[1:], group_boundaries)
+    groups_missing_segments = np.split(missing_segments, np.where(group_splits)[0] + 1)
 
     for group in groups_missing_segments:
         _compute_positioning_data_for_missing_group(segment_start_rows, segment_end_rows, segment_heights, group)
 
     return segment_heights.astype("int")
+
+
+def _populate_coverage_start_end_rows(seg_infos, grid_type, segment_start_rows, segment_end_rows, segment_heights):
+    """Populate the known start/end rows of the coverage edges.
+
+    Returns the (0-based) segments that must start a new group of missing segments.
+    """
+    coverage_info = seg_infos.get("coverage_info")
+    if not coverage_info or grid_type not in coverage_info.get("rows", {}):
+        return []
+    first, last = coverage_info["segment_range"][0] - 1, coverage_info["segment_range"][1] - 1
+    start_row, end_row = coverage_info["rows"][grid_type]
+    if segment_heights[first] == 0:
+        segment_start_rows[first] = start_row
+    if segment_heights[last] == 0:
+        segment_end_rows[last] = end_row
+    return [first, last + 1]
 
 
 def _compute_positioning_data_for_missing_group(segment_start_rows, segment_end_rows, segment_heights, group):

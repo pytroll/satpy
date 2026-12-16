@@ -111,6 +111,8 @@ the specified parameters. So the above ``load`` call would load the ``0.6``
 (a visible/reflectance band) radiance data and ``10.8`` (an IR band)
 brightness temperature data.
 
+.. _padding_segments:
+
 For geostationary satellites that have the individual channel data
 separated to several files (segments) the missing segments are padded
 by default to full disk area.  This is made to simplify caching of
@@ -119,6 +121,21 @@ To disable this, the user can pass ``pad_data`` keyword argument when
 loading datasets::
 
     >>> scn.load([0.6, 10.8], pad_data=False)
+
+Some scans only cover a part of the disk, e.g. the rapid scans of FCI (Q4) and SEVIRI (RSS),
+or the FCI African coverage (AF). For these, using ``pad_data="coverage"`` pads only the missing
+segments within the segments nominally covered by the scan, instead of padding to the full disk::
+
+    >>> scn.load(["ir_105"], pad_data="coverage")
+
+This gives e.g. the rapid scan image without the empty, unscanned part of the disk, with the same
+size as if all coverage chunks would be present.
+For files without a partial coverage, ``pad_data="coverage"`` is the same as ``pad_data=True``.
+
+.. warning::
+
+    In Satpy v1.0, the default padding for files with a partial coverage will change from the full
+    disk (``pad_data=True``) to the coverage (``pad_data="coverage"``).
 
 For geostationary products, where the imagery is stored in the files in an unconventional orientation
 (e.g. MSG SEVIRI L1.5 data are stored with the southwest corner in the upper right), the keyword argument
