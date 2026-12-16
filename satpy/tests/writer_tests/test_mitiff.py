@@ -407,7 +407,7 @@ def _read_back_mitiff_and_check(filename, expected, test_shape=(100, 200)):
     pillow_tif = Image.open(filename)
     for frame_no in range(pillow_tif.n_frames):
         pillow_tif.seek(frame_no)
-        np.testing.assert_allclose(np.asarray(pillow_tif.getdata()).reshape(test_shape),
+        np.testing.assert_allclose(np.asarray(pillow_tif).reshape(test_shape),
                                    expected[frame_no], atol=1.e-6, rtol=0)
 
 
