@@ -27,7 +27,7 @@ dataset is set by 'fill_value' in the reader YAML files.
 """
 
 import logging
-from datetime import datetime, timezone
+from datetime import datetime
 
 import dask.array as da
 import defusedxml.ElementTree as ET
@@ -521,8 +521,7 @@ class BaseLandsatMetadataFileHandler(BaseFileHandler):
     @property
     def center_time(self):
         """Return center time."""
-        return datetime.strptime(self.root.find(".//IMAGE_ATTRIBUTES/SCENE_CENTER_TIME").text[:-2],
-                                 "%H:%M:%S.%f").replace(tzinfo=timezone.utc)
+        return datetime.strptime(self.root.find(".//IMAGE_ATTRIBUTES/SCENE_CENTER_TIME").text[:-2], "%H:%M:%S.%f")
 
     @property
     def start_time(self):
@@ -532,8 +531,7 @@ class BaseLandsatMetadataFileHandler(BaseFileHandler):
         It is constructed from the observation date (from the filename) and the center time (from the metadata).
         """
         return datetime(self._obs_date.year, self._obs_date.month, self._obs_date.day,
-                        self.center_time.hour, self.center_time.minute, self.center_time.second,
-                        tzinfo=timezone.utc)
+                        self.center_time.hour, self.center_time.minute, self.center_time.second)
 
     @property
     def end_time(self):
@@ -542,9 +540,7 @@ class BaseLandsatMetadataFileHandler(BaseFileHandler):
         This is actually the scene center time, as we don't have the end time.
         It is constructed from the observation date (from the filename) and the center time (from the metadata).
         """
-        return datetime(self._obs_date.year, self._obs_date.month, self._obs_date.day,
-                        self.center_time.hour, self.center_time.minute, self.center_time.second,
-                        tzinfo=timezone.utc)
+        return self.start_time
 
     @property
     def cloud_cover(self):
