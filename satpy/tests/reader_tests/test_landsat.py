@@ -2,7 +2,7 @@
 
 import os
 import shutil
-from datetime import datetime, timezone
+from datetime import datetime, timedelta
 from typing import NamedTuple
 
 import dask.array as da
@@ -42,23 +42,23 @@ ALL_LANDSAT_READERS = (
 x_size = 100
 y_size = 100
 
-oli_tirs_l1_date = datetime(2024, 5, 12, tzinfo=timezone.utc)
-oli_tirs_l2_date = datetime(2024, 6, 16, tzinfo=timezone.utc)
-etm_l1_date = datetime(2023, 12, 8, tzinfo=timezone.utc)
-etm_l2_date = datetime(2023, 8, 17, tzinfo=timezone.utc)
-tm_l1_date = datetime(1989, 8, 18, tzinfo=timezone.utc)
-tm_l2_date = datetime(2011, 8, 17, tzinfo=timezone.utc)
-mss_l1_landsat1_date = datetime(1972, 7, 29, tzinfo=timezone.utc)
-mss_l1_landsat4_date = datetime(1984, 4, 15, tzinfo=timezone.utc)
+oli_tirs_l1_date = datetime(2024, 5, 12)
+oli_tirs_l2_date = datetime(2024, 6, 16)
+etm_l1_date = datetime(2023, 12, 8)
+etm_l2_date = datetime(2023, 8, 17)
+tm_l1_date = datetime(1989, 8, 18)
+tm_l2_date = datetime(2011, 8, 17)
+mss_l1_landsat1_date = datetime(1972, 7, 29)
+mss_l1_landsat4_date = datetime(1984, 4, 15)
 
-oli_tirs_l1_datetime = datetime(2024, 5, 2, 18, 0, 24, tzinfo=timezone.utc)
-oli_tirs_l2_datetime = datetime(2024, 6, 16, 17, 10, 58, tzinfo=timezone.utc)
-etm_l1_datetime = datetime(2023, 12, 8, 11, 44, 51, tzinfo=timezone.utc)
-etm_l2_datetime = datetime(2023, 8, 17, 14, 54, 20, tzinfo=timezone.utc)
-tm_l1_datetime = datetime(1989, 8, 18, 4, 26, 11, tzinfo=timezone.utc)
-tm_l2_datetime = datetime(2011, 8, 17, 7, 10, 40, tzinfo=timezone.utc)
-mss_l1_landsat1_datetime = datetime(1972, 7, 29, 16, 49, 31, tzinfo=timezone.utc)
-mss_l1_landsat4_datetime = datetime(1984, 4, 15, 16, 38, 15, tzinfo=timezone.utc)
+oli_tirs_l1_datetime = datetime(2024, 5, 2, 18, 0, 24)
+oli_tirs_l2_datetime = datetime(2024, 6, 16, 17, 10, 58)
+etm_l1_datetime = datetime(2023, 12, 8, 11, 44, 51)
+etm_l2_datetime = datetime(2023, 8, 17, 14, 54, 20)
+tm_l1_datetime = datetime(1989, 8, 18, 4, 26, 11)
+tm_l2_datetime = datetime(2011, 8, 17, 7, 10, 40)
+mss_l1_landsat1_datetime = datetime(1972, 7, 29, 16, 49, 31)
+mss_l1_landsat4_datetime = datetime(1984, 4, 15, 16, 38, 15)
 
 oli_tirs_l1_extent = (619485.0, 2440485.0, 850515.0, 2675715.0)
 oli_tirs_l2_extent = (534885.0, 4665585.0, 765015.0, 4899315.0)
@@ -717,6 +717,44 @@ class TestLandsat:
         scn.load(["B4"])
         assert scn.start_time == date_time
         assert scn.end_time == date_time
+
+    @pytest.mark.parametrize(
+        ("reader", "date_time", "spectral_file", "mda_file"),
+        [
+            pytest.param(
+                "oli_tirs_l1_tif", oli_tirs_l1_datetime, lf("oli_tirs_l1_b4_file"), lf("oli_tirs_l1_mda_file"),
+                id="oli_tirs_l1",
+            ),
+            pytest.param(
+                "oli_tirs_l2_tif", oli_tirs_l2_datetime, lf("oli_tirs_l2_b4_file"), lf("oli_tirs_l2_mda_file"),
+                id="oli_tirs_l2",
+            ),
+        ],
+    )
+    def test_time_filtering(self, reader, date_time, spectral_file, mda_file):
+        """Test Scene filtering with timezone-naive start_time and end_time parameters."""
+        scn = Scene(
+            reader=reader,
+            filenames=[spectral_file, mda_file],
+            reader_kwargs={"filter_parameters": {
+                "start_time": date_time - timedelta(minutes=1),
+                "end_time": date_time + timedelta(minutes=1),
+            }},
+        )
+        assert "B4" in scn.available_dataset_names()
+
+        with (
+            pytest.warns(UserWarning, match="No handler for reading requirement"),
+            pytest.raises(ValueError, match="No dataset could be loaded"),
+        ):
+            Scene(
+                reader=reader,
+                filenames=[spectral_file, mda_file],
+                reader_kwargs={"filter_parameters": {
+                    "start_time": date_time + timedelta(hours=1),
+                    "end_time": date_time + timedelta(hours=2),
+                }},
+            )
 
     @pytest.mark.parametrize(
         (
