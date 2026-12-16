@@ -6,7 +6,6 @@ import contextlib
 import datetime as dt
 import os
 import sys
-import unittest
 import warnings
 from pathlib import Path
 from typing import Iterator
@@ -21,6 +20,7 @@ from satpy.dataset.data_dict import get_key
 from satpy.dataset.dataid import DataID, ModifierTuple, WavelengthRange
 from satpy.readers.core.grouping import find_files_and_readers
 from satpy.readers.core.remote import open_file_or_filename
+from satpy.tests.utils import patch_base_classes
 
 # NOTE:
 # The following fixtures are not defined in this file, but are used and injected by Pytest:
@@ -85,10 +85,10 @@ def make_dataid(**items):
     return DataID(local_id_keys_config, **items)
 
 
-class TestDatasetDict(unittest.TestCase):
+class TestDatasetDict:
     """Test DatasetDict and its methods."""
 
-    def setUp(self):
+    def setup_method(self):
         """Create a test DatasetDict."""
         from satpy import DatasetDict
         self.regular_dict = regular_dict = {
@@ -245,31 +245,20 @@ class TestDatasetDict(unittest.TestCase):
         assert d[0.5]["name"] == "testh"
 
 
-class TestReaderLoader(unittest.TestCase):
+class TestReaderLoader:
     """Test the `load_readers` function.
 
     Assumes that the VIIRS SDR reader exists and works.
     """
 
     @pytest.fixture(autouse=True)
-    def inject_fixtures(self, caplog, tmp_path):  # noqa: PT004
-        """Inject caplog to the test class."""
-        self._caplog = caplog
-        self._tmp_path = tmp_path
-
-    def setUp(self):
+    def _fake_handler(self):
         """Wrap HDF5 file handler with our own fake handler."""
         from satpy.readers.viirs_sdr import VIIRSSDRFileHandler
         from satpy.tests.reader_tests.test_viirs_sdr import FakeHDF5FileHandler2
 
-        # http://stackoverflow.com/questions/12219967/how-to-mock-a-base-class-with-python-mock-library
-        self.p = mock.patch.object(VIIRSSDRFileHandler, "__bases__", (FakeHDF5FileHandler2,))
-        self.fake_handler = self.p.start()
-        self.p.is_local = True
-
-    def tearDown(self):
-        """Stop wrapping the HDF5 file handler."""
-        self.p.stop()
+        with patch_base_classes(VIIRSSDRFileHandler, FakeHDF5FileHandler2):
+            yield
 
     def test_no_args(self):
         """Test no args provided.
@@ -395,8 +384,8 @@ class TestReaderLoader(unittest.TestCase):
             try:
                 load_readers(filenames=at_least_one_complete, reader="seviri_l1b_hrit")
             except ValueError:
-                self.fail("If at least one set of filenames is complete, no "
-                          "exception should be raised")
+                pytest.fail("If at least one set of filenames is complete, no "
+                            "exception should be raised")
 
     def test_all_filtered(self):
         """Test behaviour if no file matches the filter parameters."""
@@ -438,7 +427,7 @@ class TestReaderLoader(unittest.TestCase):
         assert "abi_l1b" in readers
         assert len(list(readers["abi_l1b"].available_dataset_ids)) == 0
 
-    def test_yaml_error_message(self):
+    def test_yaml_error_message(self, caplog, tmp_path):
         """Test that YAML errors are logged properly."""
         import logging
 
@@ -449,37 +438,32 @@ class TestReaderLoader(unittest.TestCase):
         reader_config += "  name: nonreader\n"
         reader_config += "  reader: !!python/name:notapackage.notareader.BadClass\n"
 
-        os.mkdir(self._tmp_path / "readers")
-        reader_fname = self._tmp_path / "readers" / "nonreader.yaml"
+        os.mkdir(tmp_path / "readers")
+        reader_fname = tmp_path / "readers" / "nonreader.yaml"
         with open(reader_fname, "w") as fid:
             fid.write(reader_config)
 
         filenames = ["foo.bar"]
         error_message = "No module named 'notapackage'"
 
-        with self._caplog.at_level(logging.ERROR):
-            with satpy.config.set({"config_path": [str(self._tmp_path)]}):
+        with caplog.at_level(logging.ERROR):
+            with satpy.config.set({"config_path": [str(tmp_path)]}):
                 with pytest.raises(ValueError, match="No supported files found"):
                     _ = load_readers(filenames=filenames, reader="nonreader")
-            assert error_message in self._caplog.text
+            assert error_message in caplog.text
 
 
 class TestFindFilesAndReaders:
     """Test the find_files_and_readers utility function."""
 
-    def setup_method(self):
+    @pytest.fixture(autouse=True)
+    def _fake_handler(self):
         """Wrap HDF5 file handler with our own fake handler."""
         from satpy.readers.viirs_sdr import VIIRSSDRFileHandler
         from satpy.tests.reader_tests.test_viirs_sdr import FakeHDF5FileHandler2
 
-        # http://stackoverflow.com/questions/12219967/how-to-mock-a-base-class-with-python-mock-library
-        self.p = mock.patch.object(VIIRSSDRFileHandler, "__bases__", (FakeHDF5FileHandler2,))
-        self.fake_handler = self.p.start()
-        self.p.is_local = True
-
-    def teardown_method(self):
-        """Stop wrapping the HDF5 file handler."""
-        self.p.stop()
+        with patch_base_classes(VIIRSSDRFileHandler, FakeHDF5FileHandler2):
+            yield
 
     def test_reader_name(self, viirs_file):
         """Test with default base_dir and reader specified."""
@@ -590,8 +574,8 @@ class TestFindFilesAndReaders:
         """Test that requesting pending old reader names raises a warning."""
         from satpy.readers.core.config import PENDING_OLD_READER_NAMES, get_valid_reader_names
         if not PENDING_OLD_READER_NAMES:
-            return unittest.skip("Skipping pending deprecated reader tests because "
-                                 "no pending deprecated readers.")
+            pytest.skip("Skipping pending deprecated reader tests because "
+                        "no pending deprecated readers.")
         test_reader = sorted(PENDING_OLD_READER_NAMES.keys())[0]
         with pytest.warns(FutureWarning, match=".*will be removed.*"):
             valid_reader_names = get_valid_reader_names([test_reader])
@@ -672,10 +656,10 @@ class TestYAMLFiles:
         assert len(reader_names) == len(list(glob_config("readers/*.yaml")))
 
 
-class TestGroupFiles(unittest.TestCase):
+class TestGroupFiles:
     """Test the 'group_files' utility function."""
 
-    def setUp(self):
+    def setup_method(self):
         """Set up test filenames to use."""
         input_files = [
             "OR_ABI-L1b-RadC-M3C01_G16_s20171171502203_e20171171504576_c20171171505018.nc",

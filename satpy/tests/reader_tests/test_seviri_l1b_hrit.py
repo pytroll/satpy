@@ -3,7 +3,6 @@
 
 import datetime as dt
 import os
-import unittest
 import warnings
 import zipfile
 from unittest import mock
@@ -22,7 +21,7 @@ from satpy.tests.reader_tests.test_seviri_l1b_calibration import TestFileHandler
 from satpy.tests.utils import RANDOM_GEN, assert_attrs_equal, make_dataid
 
 
-class TestHRITMSGBase(unittest.TestCase):
+class TestHRITMSGBase:
     """Baseclass for SEVIRI HRIT reader tests."""
 
     def assert_attrs_equal(self, attrs, attrs_exp):
@@ -33,7 +32,7 @@ class TestHRITMSGBase(unittest.TestCase):
 class TestHRITMSGFileHandlerHRV(TestHRITMSGBase):
     """Test the HRITFileHandler."""
 
-    def setUp(self):
+    def setup_method(self):
         """Set up the hrit file handler for testing HRV."""
         self.observation_start_time = dt.datetime(2006, 1, 1, 12, 15, 9, 304888)
         self.nlines = 464
@@ -125,7 +124,7 @@ class TestHRITMSGFileHandlerHRV(TestHRITMSGBase):
 class TestHRITMSGFileHandler(TestHRITMSGBase):
     """Test the HRITFileHandler."""
 
-    def setUp(self):
+    def setup_method(self):
         """Set up the hrit file handler for testing."""
         self.observation_start_time = dt.datetime(2006, 1, 1, 12, 15, 9, 304888)
         self.nlines = 464
@@ -274,10 +273,10 @@ class TestHRITMSGFileHandler(TestHRITMSGBase):
         assert "satellite_actual_longitude" not in reader.mda["orbital_parameters"]
 
 
-class TestHRITMSGPrologueFileHandler(unittest.TestCase):
+class TestHRITMSGPrologueFileHandler:
     """Test the HRIT prologue file handler."""
 
-    def setUp(self, *mocks):
+    def setup_method(self, *mocks):
         """Set up the test case."""
         fh = setup.get_fake_file_handler(
             observation_start_time=dt.datetime(2016, 3, 3, 0, 0),
@@ -316,23 +315,26 @@ class TestHRITMSGPrologueFileHandler(unittest.TestCase):
         reduce_mda.assert_called_once()
 
 
-class TestHRITMSGEpilogueFileHandler(unittest.TestCase):
+class TestHRITMSGEpilogueFileHandler:
     """Test the HRIT epilogue file handler."""
 
-    @mock.patch("satpy.readers.seviri_l1b_hrit.HRITMSGEpilogueFileHandler.read_epilogue")
-    @mock.patch("satpy.readers.core.hrit.HRITFileHandler.__init__", autospec=True)
-    def setUp(self, init, *mocks):
+    @pytest.fixture(autouse=True)
+    def _setup_file_handler(self):
         """Set up the test case."""
 
         def init_patched(self, *args, **kwargs):
             self.mda = {}
 
-        init.side_effect = init_patched
+        with (
+            mock.patch("satpy.readers.seviri_l1b_hrit.HRITMSGEpilogueFileHandler.read_epilogue"),
+            mock.patch("satpy.readers.core.hrit.HRITFileHandler.__init__", autospec=True) as init,
+        ):
+            init.side_effect = init_patched
 
-        self.reader = HRITMSGEpilogueFileHandler(filename="dummy_epilogue_filename",
-                                                 filename_info={"service": ""},
-                                                 filetype_info=None,
-                                                 calib_mode="nominal")
+            self.reader = HRITMSGEpilogueFileHandler(filename="dummy_epilogue_filename",
+                                                     filename_info={"service": ""},
+                                                     filetype_info=None,
+                                                     calib_mode="nominal")
 
     @mock.patch("satpy.readers.seviri_l1b_hrit.HRITMSGEpilogueFileHandler.read_epilogue")
     @mock.patch("satpy.readers.core.hrit.HRITFileHandler.__init__", autospec=True)

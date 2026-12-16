@@ -1,9 +1,8 @@
 """Module for testing the satpy.readers.meris_nc_sen3 module."""
-import unittest
 import unittest.mock as mock
 
 
-class TestMERISReader(unittest.TestCase):
+class TestMERISReader:
     """Test various meris_nc_sen3 filehandlers."""
 
     @mock.patch("xarray.open_dataset")
@@ -134,7 +133,7 @@ class TestMERISReader(unittest.TestCase):
         mocked_dataset.reset_mock()
 
 
-class TestBitFlags(unittest.TestCase):
+class TestBitFlags:
     """Test the bitflag reading."""
 
     def test_bitflags(self):

@@ -1,7 +1,6 @@
 """Tests for the goes imager nc reader (NOAA CLASS variant)."""
 
 import datetime
-import unittest
 from unittest import mock
 
 import numpy as np
@@ -17,15 +16,11 @@ from satpy.tests.utils import make_dataid
 # - request
 
 
-class GOESNCBaseFileHandlerTest(unittest.TestCase):
+class TestGOESNCBaseFileHandler:
     """Testing the file handler."""
 
-    longMessage = True
-
-    @mock.patch("satpy.readers.goes_imager_nc.xr")
-    @mock.patch.multiple("satpy.readers.goes_imager_nc.GOESNCBaseFileHandler",
-                         _get_sector=mock.MagicMock())
-    def setUp(self, xr_):
+    @pytest.fixture(autouse=True)
+    def _setup_file_handler(self):
         """Set up the tests."""
         from satpy.readers.goes_imager_nc import CALIB_COEFS, GOESNCBaseFileHandler
 
@@ -45,12 +40,17 @@ class GOESNCBaseFileHandlerTest(unittest.TestCase):
                                   dims=("time",)),
              "bands": xr.DataArray(data=np.array([self.band]))},
             attrs={"Satellite Sensor": "G-15"})
-        xr_.open_dataset.return_value = self.nc
 
-        # Instantiate reader using the mocked open_dataset() method. Also, make
-        # the reader believe all abstract methods have been implemented.
-        self.reader = GOESNCBaseFileHandler(filename="dummy", filename_info={},
-                                            filetype_info={})
+        with (
+            mock.patch("satpy.readers.goes_imager_nc.xr") as xr_,
+            mock.patch.object(GOESNCBaseFileHandler, "_get_sector"),
+        ):
+            xr_.open_dataset.return_value = self.nc
+
+            # Instantiate reader using the mocked open_dataset() method. Also, make
+            # the reader believe all abstract methods have been implemented.
+            self.reader = GOESNCBaseFileHandler(filename="dummy", filename_info={},
+                                                filetype_info={})
 
     def test_init(self):
         """Tests reader initialization."""

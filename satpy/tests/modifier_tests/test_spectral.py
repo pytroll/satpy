@@ -1,6 +1,5 @@
 """Tests for the spectral modifiers."""
 import datetime as dt
-import unittest
 from unittest import mock
 
 import dask.array as da
@@ -198,7 +197,7 @@ class TestNIRReflectance:
         np.testing.assert_allclose(res_np, exp_res, atol=2e-6)
 
 
-class TestNIREmissivePartFromReflectance(unittest.TestCase):
+class TestNIREmissivePartFromReflectance:
     """Test the NIR Emissive part from reflectance compositor."""
 
     @mock.patch("satpy.modifiers.spectral.sun_zenith_angle")

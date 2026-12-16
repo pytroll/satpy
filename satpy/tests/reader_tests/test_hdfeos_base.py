@@ -1,6 +1,5 @@
 """Tests for the HDF-EOS base functionality."""
 
-import unittest
 
 nrt_mda = """GROUP                  = INVENTORYMETADATA
   GROUPTYPE            = MASTERGROUP
@@ -649,7 +648,7 @@ END
 """  # noqa: E501
 
 
-class TestReadMDA(unittest.TestCase):
+class TestReadMDA:
     """Test reading metadata."""
 
     def test_read_mda(self):

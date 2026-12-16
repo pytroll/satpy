@@ -1,15 +1,17 @@
 """Module for testing the satpy.readers.clavrx module."""
 
 import os
-import unittest
 from unittest import mock
 
 import dask.array as da
 import numpy as np
+import pytest
 import xarray as xr
 from pyresample.geometry import SwathDefinition
 
+from satpy._config import config_search_paths
 from satpy.tests.reader_tests.test_hdf4_utils import FakeHDF4FileHandler
+from satpy.tests.utils import patch_base_classes
 
 DEFAULT_FILE_DTYPE = np.uint16
 DEFAULT_FILE_SHAPE = (10, 300)
@@ -103,29 +105,27 @@ class FakeHDF4FileHandlerPolar(FakeHDF4FileHandler):
         return file_content
 
 
-class TestCLAVRXReaderPolar(unittest.TestCase):
+class TestCLAVRXReaderPolar:
     """Test CLAVR-X Reader with Polar files."""
 
     yaml_file = "clavrx.yaml"
 
-    def setUp(self):
+    @pytest.fixture(autouse=True)
+    def _fake_handler(self):
         """Wrap HDF4 file handler with our own fake handler."""
-        from satpy._config import config_search_paths
         from satpy.readers.clavrx import CLAVRXHDF4FileHandler
-        self.reader_configs = config_search_paths(os.path.join("readers", self.yaml_file))
-        # http://stackoverflow.com/questions/12219967/how-to-mock-a-base-class-with-python-mock-library
-        self.p = mock.patch.object(CLAVRXHDF4FileHandler, "__bases__", (FakeHDF4FileHandlerPolar,))
-        self.fake_handler = self.p.start()
-        self.p.is_local = True
+        with patch_base_classes(CLAVRXHDF4FileHandler, FakeHDF4FileHandlerPolar):
+            yield
 
-    def tearDown(self):
-        """Stop wrapping the NetCDF4 file handler."""
-        self.p.stop()
+    @pytest.fixture
+    def reader_configs(self):
+        """Get the configuration files of the reader."""
+        return config_search_paths(os.path.join("readers", self.yaml_file))
 
-    def test_init(self):
+    def test_init(self, reader_configs):
         """Test basic init with no extra parameters."""
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "clavrx_npp_d20170520_t2053581_e2055223_b28822.level2.hdf",
         ])
@@ -134,10 +134,10 @@ class TestCLAVRXReaderPolar(unittest.TestCase):
         # make sure we have some files
         assert r.file_handlers
 
-    def test_available_datasets(self):
+    def test_available_datasets(self, reader_configs):
         """Test available_datasets with fake variables from YAML."""
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "clavrx_npp_d20170520_t2053581_e2055223_b28822.level2.hdf",
         ])
@@ -200,12 +200,12 @@ class TestCLAVRXReaderPolar(unittest.TestCase):
         assert new_ds_infos[8][0]
         assert new_ds_infos[8][1]["resolution"] == 742
 
-    def test_available_datasets_with_alias(self):
+    def test_available_datasets_with_alias(self, reader_configs):
         """Test availability of aliased dataset."""
         import xarray as xr
 
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         with mock.patch("satpy.readers.clavrx.SDS", xr.DataArray):
             loadables = r.select_files_from_pathnames([
                 "clavrx_npp_d20170520_t2053581_e2055223_b28822.level2.hdf",
@@ -217,12 +217,12 @@ class TestCLAVRXReaderPolar(unittest.TestCase):
             assert available_ds[6][1]["name"] == "M09"
             assert available_ds[6][1]["file_key"] == "refl_1_38um_nom"
 
-    def test_load_all(self):
+    def test_load_all(self, reader_configs):
         """Test loading all test datasets."""
         import xarray as xr
 
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         with mock.patch("satpy.readers.clavrx.SDS", xr.DataArray):
             loadables = r.select_files_from_pathnames([
                 "clavrx_npp_d20170520_t2053581_e2055223_b28822.level2.hdf",

@@ -15,10 +15,18 @@ Details of the data format can be found here:
 NOTE: The scene geometry data (SZA, VZA, SAA, VAA) is retrieved from the L1 TIFF files, which are derived from Band 04.
 The geometry differs between bands, so if you need precise geometry you should calculate this from the metadata instead.
 
+NOTE: The L1 reflectance coefficients from the metadata do not include the solar zenith angle, so the L1 readers
+provide 'unnormalized_reflectance'. The L2 surface reflectance is already normalized, so the L2 readers provide
+'reflectance'.
+
+NOTE: Counts, QA bands and gap masks keep the integer type of the files, with the fill value in the '_FillValue'
+attribute. The bit-field QA bands 'qa_radsat' and 'qa_cloud' have no fill value, as all their values are valid.
+The calibrated datasets and the angles are float32, with the fill values masked as NaN. The fill value of each
+dataset is set by 'fill_value' in the reader YAML files.
+
 """
 
 import logging
-import warnings
 from datetime import datetime, timezone
 
 import dask.array as da
@@ -32,16 +40,14 @@ from satpy.readers.core.remote import open_file_or_filename
 
 logger = logging.getLogger(__name__)
 
-PLATFORMS = {"01": "Landsat-1",
-             "02": "Landsat-2",
-             "03": "Landsat-3",
-             "04": "Landsat-4",
-             "05": "Landsat-5",
-             "07": "Landsat-7",
-             "08": "Landsat-8",
-             "09": "Landsat-9"}
-
-PAN_BANDLIST = ["B8"]
+PLATFORMS = {"LANDSAT_1": "Landsat-1",
+             "LANDSAT_2": "Landsat-2",
+             "LANDSAT_3": "Landsat-3",
+             "LANDSAT_4": "Landsat-4",
+             "LANDSAT_5": "Landsat-5",
+             "LANDSAT_7": "Landsat-7",
+             "LANDSAT_8": "Landsat-8",
+             "LANDSAT_9": "Landsat-9"}
 
 ANGLIST = ["satellite_azimuth_angle",
            "satellite_zenith_angle",
@@ -51,8 +57,13 @@ ANGLIST = ["satellite_azimuth_angle",
 ANGLIST_CHAN = ["sza", "saa", "vaa", "vza"]
 QALIST_CHAN = ["qa", "qa_radsat", "qa_aerosol", "qa_atmos_opacity", "qa_cloud", "qa_st"]
 
+# EPSG code and name of the polar stereographic projections used in the Antarctic and the Arctic instead of UTM, by
+# their latitude of true scale (TRUE_SCALE_LAT). These are the only two values allowed by the DFCB.
+POLAR_STEREOGRAPHIC = {-71.0: (3031, "Antarctic Polar Stereographic"),
+                       71.0: (3995, "Arctic Polar Stereographic")}
 
-class BaseLandsatReader(BaseFileHandler):
+
+class BaseLandsatFileHandler(BaseFileHandler):
     """Basic file handler for Landsat files (tif)."""
 
     @staticmethod
@@ -96,15 +107,11 @@ class BaseLandsatReader(BaseFileHandler):
         """Initialize the reader."""
         super().__init__(filename, filename_info, filetype_info)
 
-        # Check we have landsat data
-        if filename_info["platform_type"] != "L":
-            raise ValueError("This reader only supports Landsat data")
-
         # Get the channel name
         self.channel = self.get_btype(filetype_info["file_type"])
 
         # Data can be VIS, TIR or Combined. This flag denotes what the granule contains (O, T or C respectively).
-        self.chan_selector = filename_info["data_type"]
+        self.chan_selector = filename_info.get("data_type")
 
         self._obs_date = filename_info["observation_date"]
         self._mda = mda
@@ -112,8 +119,7 @@ class BaseLandsatReader(BaseFileHandler):
         # Retrieve some per-band useful metadata
         self.bsat = self._mda.band_saturation
         self.calinfo = self._mda.band_calibration
-        self.platform_name = PLATFORMS[filename_info["spacecraft_id"]]
-        self.collection = filename_info["collection_id"]
+        self.platform_name = self._mda.platform_name
 
     def get_dataset(self, key, info):
         """Load a dataset."""
@@ -130,14 +136,16 @@ class BaseLandsatReader(BaseFileHandler):
                                          "x": "auto"},
                                  mask_and_scale=False).squeeze()
 
-        self._mask_data(data, key["name"])
-
         attrs = self._collect_attrs(data, key["name"], info)
+        if self._is_integer_output(key):
+            self._set_fill_value(attrs, info["fill_value"])
+        else:
+            self._mask_fill_value(data, info["fill_value"])
 
         # Rename to Satpy convention
         data = data.rename({"band": "bands"})
 
-        data.attrs.update(attrs)
+        data.attrs = attrs
 
         # Calibrate if we're using a band rather than a QA or geometry dataset
         if "calibration" in key:
@@ -180,18 +188,29 @@ class BaseLandsatReader(BaseFileHandler):
             return
         raise ValueError(f"Requested channel {name} is not available in this granule")
 
-    def _mask_data(self, data, name):
-        # For calibration simplicity convert the fill value to np.nan
-        bands_9999 = ["TRAD", "DRAD", "URAD", "ATRAN", "EMIS", "EMSD", "CDIST", "qa_st", "qa_atmos_opacity"]
-        if self.collection == "02" and name in bands_9999:
-            # The fill value for several Landsat L2 bands is '-9999'
-            data.data = da.where(data.data == -9999, np.float32(np.nan), data.data)
-        else:
-            # The fill value for Landsat is '0'
-            data.data = da.where(data.data == 0, np.float32(np.nan), data.data)
+    @staticmethod
+    def _is_integer_output(key):
+        # Counts, QA bands and gap masks keep the integer type of the file, the other datasets are converted to float
+        return key.get("calibration", "counts") == "counts" and key["name"] not in ANGLIST
+
+    @staticmethod
+    def _set_fill_value(attrs, fill_value):
+        # Integer data is masked with the '_FillValue' attribute, the bit-field QA bands have no fill value
+        if fill_value is not None:
+            attrs["_FillValue"] = fill_value
+
+    @staticmethod
+    def _mask_fill_value(data, fill_value):
+        # Float data is masked with NaN, the fill values of the datasets are set in the reader YAML files
+        data.data = data.data.astype(np.float32)
+        if fill_value is not None:
+            data.data = da.where(data.data == fill_value, np.float32(np.nan), data.data)
 
     def _collect_attrs(self, data, name, info):
         attrs = data.attrs.copy()
+        # rioxarray adds the nodata value and the packing parameters of the file, they don't apply to the loaded data
+        for attr in ("_FillValue", "scale_factor", "add_offset"):
+            attrs.pop(attr, None)
         # Add useful metadata to the attributes.
         attrs["perc_cloud_cover"] = self._mda.cloud_cover
         # Add platform / sensor attributes
@@ -203,7 +222,7 @@ class BaseLandsatReader(BaseFileHandler):
         if "units" in info:
             attrs["units"] = info["units"]
 
-        # Only OLI bands have a saturation flag
+        # Only the bands with a saturation flag in the metadata file get one
         if name in self.bsat:
             attrs["saturated"] = self.bsat[name]
 
@@ -219,11 +238,14 @@ class BaseLandsatReader(BaseFileHandler):
 
     def get_area_def(self, dsid):
         """Get area definition of the image from the metadata."""
-        return self._mda.build_area_def(dsid["name"])
+        return self._mda.build_area_def(dsid["resolution"])
 
 
-class BaseLandsatL1Reader(BaseLandsatReader):
-    """Basic file handler for Landsat L1 files (tif)."""
+class LandsatL1FileHandler(BaseLandsatFileHandler):
+    """Basic file handler for Landsat L1 files (tif), adding the L1 calibration.
+
+    Not used directly: the sensor-specific subclasses (e.g. :class:`OLITIRSL1FileHandler`) are the file handlers.
+    """
 
     def calibrate(self, data, calibration):
         """Calibrate the data from counts into the desired units."""
@@ -245,8 +267,10 @@ class BaseLandsatL1Reader(BaseLandsatReader):
             data.data = data.data.astype(np.float32) * 100
             # 8< v1.0
             if calibration == "reflectance":
+                import warnings
+
                 warnings.warn(
-                    "The 'reflectance' calibration for OLI is missing Solar Zenith Angle (SZA) "
+                    "The 'reflectance' calibration for Landsat L1 is missing Solar Zenith Angle (SZA) "
                     "normalization and is actually unnormalized reflectance. To reflect this, "
                     "'reflectance' is deprecated; please use 'unnormalized_reflectance' instead. "
                     "The underlying data remain identical.",
@@ -261,26 +285,20 @@ class BaseLandsatL1Reader(BaseLandsatReader):
             return data
 
 
-class BaseLandsatL2Reader(BaseLandsatReader):
-    """Basic file handler for Landsat L2 files (tif)."""
+class LandsatL2FileHandler(BaseLandsatFileHandler):
+    """Basic file handler for Landsat L2 files (tif), adding the L2 calibration.
+
+    Not used directly: the sensor-specific subclasses (e.g. :class:`OLITIRSL2FileHandler`) are the file handlers.
+    """
 
     def calibrate(self, data, calibration):
         """Calibrate the data from counts into the desired units."""
         if calibration == "counts":
             return data
 
-        if calibration in [
-            # 8< v1.0
-            "reflectance",
-            # >8 v1.0
-            "unnormalized_reflectance",
-            "brightness_temperature"]:
+        if calibration in ["reflectance", "brightness_temperature"]:
             data.data = data.data * self.calinfo[self.channel][0] + self.calinfo[self.channel][1]
-            if calibration in [
-                # 8< v1.0
-                "reflectance",
-                # >8 v1.0
-                "unnormalized_reflectance"]:
+            if calibration == "reflectance":
                 data.data = data.data * 100
             data.data = data.data.astype(np.float32)
             return data
@@ -301,7 +319,7 @@ class BaseLandsatL2Reader(BaseLandsatReader):
             return data
 
 
-class OLITIRSCHReader(BaseLandsatL1Reader):
+class OLITIRSL1FileHandler(LandsatL1FileHandler):
     """File handler for Landsat OLI-TIRS L1 files (tif)."""
 
     @property
@@ -320,7 +338,7 @@ class OLITIRSCHReader(BaseLandsatL1Reader):
         return "OLI_TIRS"
 
 
-class OLITIRSL2CHReader(BaseLandsatL2Reader):
+class OLITIRSL2FileHandler(LandsatL2FileHandler):
     """File handler for Landsat OLI-TIRS L2 files (tif)."""
 
     @property
@@ -339,7 +357,7 @@ class OLITIRSL2CHReader(BaseLandsatL2Reader):
         return "OLI_TIRS"
 
 
-class ETMCHReader(BaseLandsatL1Reader):
+class ETML1FileHandler(LandsatL1FileHandler):
     """File handler for Landsat ETM+ L1 files (tif)."""
 
     @property
@@ -358,7 +376,7 @@ class ETMCHReader(BaseLandsatL1Reader):
         return "ETM+"
 
 
-class ETML2CHReader(BaseLandsatL2Reader):
+class ETML2FileHandler(LandsatL2FileHandler):
     """File handler for Landsat ETM+ L2 files (tif)."""
 
     @property
@@ -377,7 +395,7 @@ class ETML2CHReader(BaseLandsatL2Reader):
         return "ETM+"
 
 
-class TMCHReader(BaseLandsatL1Reader):
+class TML1FileHandler(LandsatL1FileHandler):
     """File handler for Landsat TM L1 files (tif)."""
 
     @property
@@ -396,7 +414,7 @@ class TMCHReader(BaseLandsatL1Reader):
         return "TM"
 
 
-class TML2CHReader(BaseLandsatL2Reader):
+class TML2FileHandler(LandsatL2FileHandler):
     """File handler for Landsat TM L2 files (tif)."""
 
     @property
@@ -415,7 +433,7 @@ class TML2CHReader(BaseLandsatL2Reader):
         return "TM"
 
 
-class MSSCHReader(BaseLandsatL1Reader):
+class MSSL1FileHandler(LandsatL1FileHandler):
     """File handler for Landsat MSS L1 files (tif)."""
 
     @property
@@ -474,21 +492,15 @@ class MSSCHReader(BaseLandsatL1Reader):
         return new_info
 
 
-class BaseLandsatMDReader(BaseFileHandler):
+class BaseLandsatMetadataFileHandler(BaseFileHandler):
     """Metadata file handler for Landsat files (tif)."""
 
     def __init__(self, filename, filename_info, filetype_info):
         """Init the reader."""
         super().__init__(filename, filename_info, filetype_info)
-        # Check we have landsat data
-        if filename_info["platform_type"] != "L":
-            raise ValueError("This reader only supports Landsat data")
-        self.platform_name = PLATFORMS[filename_info["spacecraft_id"]]
         self._obs_date = filename_info["observation_date"]
         self.root = ET.parse(open_file_or_filename(self.filename))
-        self.process_level = filename_info["process_level_correction"]
-        import bottleneck  # noqa
-        import geotiepoints  # noqa
+        self.platform_name = PLATFORMS[self.root.find(".//IMAGE_ATTRIBUTES/SPACECRAFT_ID").text]
 
     def get_cal_params(self, top_key, key_1, key_2):
         """Read the requested calibration parameters."""
@@ -551,57 +563,59 @@ class BaseLandsatMDReader(BaseFileHandler):
 
     @property
     def band_calibration(self):
-        """Return per-band saturation flag."""
+        """Return per-band calibration parameters."""
         raise NotImplementedError()
 
     def earth_sun_distance(self):
         """Return Earth-Sun distance."""
         return float(self.root.find(".//IMAGE_ATTRIBUTES/EARTH_SUN_DISTANCE").text)
 
-    def build_area_def(self, bname):
-        """Build area definition from metadata."""
+    def build_area_def(self, resolution):
+        """Build the area definition of the datasets with the given resolution (in meters) from the metadata.
+
+        The datasets at the resolution of the panchromatic band (B8, and the ETM+ gap mask B8_GM) are on the
+        panchromatic grid, all others on the reflective grid, as the thermal bands are resampled to it in the files.
+        """
         from pyresample.geometry import AreaDefinition
 
-        # Here we assume that the thermal bands have the same resolution as the reflective bands,
-        # with only the panchromatic band (b08) having a different resolution.
-        if bname in PAN_BANDLIST and self.platform_name in ["Landsat-7", "Landsat-8", "Landsat-9"]:
-            pixoff = float(self.root.find(".//PROJECTION_ATTRIBUTES/GRID_CELL_SIZE_PANCHROMATIC").text) / 2.
-            x_size = float(self.root.find(".//PROJECTION_ATTRIBUTES/PANCHROMATIC_SAMPLES").text)
-            y_size = float(self.root.find(".//PROJECTION_ATTRIBUTES/PANCHROMATIC_LINES").text)
-        else:
-            pixoff = float(self.root.find(".//PROJECTION_ATTRIBUTES/GRID_CELL_SIZE_REFLECTIVE").text) / 2.
-            x_size = float(self.root.find(".//PROJECTION_ATTRIBUTES/REFLECTIVE_SAMPLES").text)
-            y_size = float(self.root.find(".//PROJECTION_ATTRIBUTES/REFLECTIVE_LINES").text)
+        # Products without a panchromatic band (MSS and level 2) have no panchromatic grid
+        pan_cell_size = self._projection_attribute("GRID_CELL_SIZE_PANCHROMATIC")
+        grid = "PANCHROMATIC" if pan_cell_size is not None and resolution == float(pan_cell_size) else "REFLECTIVE"
+        pixoff = float(self._projection_attribute(f"GRID_CELL_SIZE_{grid}")) / 2.
+        x_size = float(self._projection_attribute(f"{grid}_SAMPLES"))
+        y_size = float(self._projection_attribute(f"{grid}_LINES"))
 
         # Get remaining geoinfo from file
-        datum = self.root.find(".//PROJECTION_ATTRIBUTES/DATUM").text
+        datum = self._projection_attribute("DATUM")
 
         # Reading utm zone or get specific crs for arctic and antarctic
-        if self.root.find(".//PROJECTION_ATTRIBUTES/UTM_ZONE") is not None:
-            utm_zone = self.root.find(".//PROJECTION_ATTRIBUTES/UTM_ZONE").text
-            pcs_id = f"{datum} / UTM zone {utm_zone}N"
-            proj_code = f"EPSG:326{utm_zone.zfill(2)}"
+        utm_zone = self._projection_attribute("UTM_ZONE")
+        if utm_zone is not None:
+            epsg, pcs_name = f"326{utm_zone.zfill(2)}", f"UTM zone {utm_zone}N"
         else:
-            lat_ts = self.root.find(".//PROJECTION_ATTRIBUTES/TRUE_SCALE_LAT").text
-            if lat_ts == "-71.00000":
-                # Antarctic
-                proj_code = "EPSG:3031"
-            if lat_ts == "71.00000":
-                # Arctic
-                proj_code = "EPSG:3995"
-            pcs_id = f"{datum} / EPSG: {proj_code[5:]}N"
+            true_scale_lat = float(self._projection_attribute("TRUE_SCALE_LAT"))
+            if true_scale_lat not in POLAR_STEREOGRAPHIC:
+                raise ValueError(f"Unsupported polar stereographic projection with TRUE_SCALE_LAT = {true_scale_lat}")
+            epsg, pcs_name = POLAR_STEREOGRAPHIC[true_scale_lat]
+        pcs_id = f"{datum} / {pcs_name}"
+        proj_code = f"EPSG:{epsg}"
 
         # We need to subtract / add half a pixel from the corner to get the correct extent (pixel centers)
-        ext_p1 = float(self.root.find(".//PROJECTION_ATTRIBUTES/CORNER_UL_PROJECTION_X_PRODUCT").text) - pixoff
-        ext_p2 = float(self.root.find(".//PROJECTION_ATTRIBUTES/CORNER_LR_PROJECTION_Y_PRODUCT").text) - pixoff
-        ext_p3 = float(self.root.find(".//PROJECTION_ATTRIBUTES/CORNER_LR_PROJECTION_X_PRODUCT").text) + pixoff
-        ext_p4 = float(self.root.find(".//PROJECTION_ATTRIBUTES/CORNER_UL_PROJECTION_Y_PRODUCT").text) + pixoff
+        ext_p1 = float(self._projection_attribute("CORNER_UL_PROJECTION_X_PRODUCT")) - pixoff
+        ext_p2 = float(self._projection_attribute("CORNER_LR_PROJECTION_Y_PRODUCT")) - pixoff
+        ext_p3 = float(self._projection_attribute("CORNER_LR_PROJECTION_X_PRODUCT")) + pixoff
+        ext_p4 = float(self._projection_attribute("CORNER_UL_PROJECTION_Y_PRODUCT")) + pixoff
 
         # Create area definition
         area_extent = (ext_p1, ext_p2, ext_p3, ext_p4)
 
         # Return the area extent
-        return AreaDefinition(f"EPSG_{proj_code[5:]}", pcs_id, pcs_id, proj_code, x_size, y_size, area_extent)
+        return AreaDefinition(f"EPSG_{epsg}", pcs_id, pcs_id, proj_code, x_size, y_size, area_extent)
+
+    def _projection_attribute(self, name):
+        # The text of a field of the PROJECTION_ATTRIBUTES group, or None if the product doesn't have the field
+        element = self.root.find(f".//PROJECTION_ATTRIBUTES/{name}")
+        return None if element is None else element.text
 
 
 def _parse_band_num(elem, key):
@@ -613,7 +627,7 @@ def _parse_band_num(elem, key):
     return band_num
 
 
-class LandsatL1MDReader(BaseLandsatMDReader):
+class LandsatL1MetadataFileHandler(BaseLandsatMetadataFileHandler):
     """Metadata file handler for Landsat L1 files (tif)."""
 
     @property
@@ -626,7 +640,7 @@ class LandsatL1MDReader(BaseLandsatMDReader):
         return {key: tuple([*radcal[key], *topcal[key]]) for key in radcal}
 
 
-class LandsatL2MDReader(BaseLandsatMDReader):
+class LandsatL2MetadataFileHandler(BaseLandsatMetadataFileHandler):
     """Metadata file handler for Landsat L2 files (tif)."""
 
     @property

@@ -1,7 +1,6 @@
 """The HRIT electrol reader tests package."""
 
 import datetime
-import unittest
 from unittest import mock
 
 import dask.array as da
@@ -27,7 +26,7 @@ i32_t = np.int32
 u32_t = np.uint32
 
 
-class Testrecarray2dict(unittest.TestCase):
+class Testrecarray2dict:
     """Test the function that converts numpy record arrays into dicts for use within SatPy."""
 
     def test_fun(self):
@@ -44,7 +43,7 @@ class Testrecarray2dict(unittest.TestCase):
         assert expected == recarray2dict(outer_da)
 
 
-class TestHRITGOMSProFileHandler(unittest.TestCase):
+class TestHRITGOMSProFileHandler:
     """Test the HRIT Prologue FileHandler."""
 
     # Below are variable definitions used in testing the prologue reader.
@@ -109,7 +108,7 @@ class TestHRITGOMSProFileHandler(unittest.TestCase):
                                       self.reader.prologue["ImageCalibration"])
 
 
-class TestHRITGOMSEpiFileHandler(unittest.TestCase):
+class TestHRITGOMSEpiFileHandler:
     """Test the HRIT Epilogue FileHandler."""
 
     @mock.patch("satpy.readers.electrol_hrit.np.fromfile")
@@ -150,7 +149,7 @@ class TestHRITGOMSEpiFileHandler(unittest.TestCase):
 
 @mock.patch("satpy.readers.electrol_hrit.HRITGOMSFileHandler.__init__", return_value=None)
 @mock.patch("satpy.readers.electrol_hrit.HRITFileHandler.get_dataset", return_value={})
-class TestHRITGOMSFileHandler(unittest.TestCase):
+class TestHRITGOMSFileHandler:
     """A test of the ELECTRO-L main file handler functions."""
 
     @mock.patch("satpy.readers.electrol_hrit.HRITGOMSFileHandler.calibrate")

@@ -6,7 +6,6 @@ import io
 import os
 import sys
 import tarfile
-import unittest
 from collections import defaultdict
 from unittest import mock
 
@@ -46,24 +45,13 @@ class _GlobHelper(object):
         return [pattern + ".{:03d}".format(idx) for idx in range(num_results)]
 
 
-class TestDemo(unittest.TestCase):
+class TestDemo:
     """Test demo data download functions."""
 
-    def setUp(self):
-        """Create temporary directory to save files to."""
-        import tempfile
-        self.base_dir = tempfile.mkdtemp()
-        self.prev_dir = os.getcwd()
-        os.chdir(self.base_dir)
-
-    def tearDown(self):
-        """Remove the temporary directory created for a test."""
-        os.chdir(self.prev_dir)
-        try:
-            import shutil
-            shutil.rmtree(self.base_dir, ignore_errors=True)
-        except OSError:
-            pass
+    @pytest.fixture(autouse=True)
+    def _run_in_tmp_path(self, monkeypatch, tmp_path):
+        """Run each test in its own temporary working directory."""
+        monkeypatch.chdir(tmp_path)
 
     @mock.patch("satpy.demo._google_cloud_platform.gcsfs")
     def test_get_us_midlatitude_cyclone_abi(self, gcsfs_mod):
@@ -118,7 +106,7 @@ class TestDemo(unittest.TestCase):
         assert 5 * 16 == len(filenames)
 
 
-class TestGCPUtils(unittest.TestCase):
+class TestGCPUtils:
     """Test Google Cloud Platform utilities."""
 
     @mock.patch("satpy.demo._google_cloud_platform.urlopen")
@@ -441,40 +429,40 @@ def test_fs():
         assert not os.path.isfile("missingfile")
 
 
-class TestSEVIRIHRITDemoDownload(unittest.TestCase):
+class TestSEVIRIHRITDemoDownload:
     """Test case for downloading an hrit tarball."""
 
-    def setUp(self):
-        """Set up the test case."""
-        from satpy.demo.seviri_hrit import generate_subset_of_filenames
-        self.subdir = os.path.join(".", "seviri_hrit", "20180228_1500")
-        self.files = generate_subset_of_filenames(base_dir=self.subdir)
+    subdir = os.path.join(".", "seviri_hrit", "20180228_1500")
 
-        self.patcher = mock.patch("satpy.demo.utils.requests.get", autospec=True)
-        self.get_mock = self.patcher.start()
-
+    @pytest.fixture(autouse=True)
+    def get_mock(self):
+        """Mock the requests made for downloading and reset the request log."""
         _FakeRequest.requests_log = []
+        with mock.patch("satpy.demo.utils.requests.get", autospec=True) as get_mock:
+            yield get_mock
 
-    def tearDown(self):
-        """Tear down the test case."""
-        self.patcher.stop()
+    @pytest.fixture
+    def expected_files(self):
+        """Get the names of all the files expected to be downloaded."""
+        from satpy.demo.seviri_hrit import generate_subset_of_filenames
+        return generate_subset_of_filenames(base_dir=self.subdir)
 
-    def test_download_gets_files_with_contents(self):
+    def test_download_gets_files_with_contents(self, get_mock, expected_files):
         """Test downloading SEVIRI HRIT data with content."""
         from satpy.demo import download_seviri_hrit_20180228_1500
-        self.get_mock.side_effect = _FakeRequest
+        get_mock.side_effect = _FakeRequest
         with mock_filesystem():
             files = download_seviri_hrit_20180228_1500()
             assert len(files) == 114
-            assert set(files) == set(self.files)
+            assert set(files) == set(expected_files)
             for the_file in files:
                 with open(the_file, mode="r") as fd:
                     assert fd.read().decode("utf8") == os.path.basename(the_file)
 
-    def test_download_from_zenodo(self):
+    def test_download_from_zenodo(self, get_mock):
         """Test downloading SEVIRI HRIT data from zenodo."""
         from satpy.demo import download_seviri_hrit_20180228_1500
-        self.get_mock.side_effect = _FakeRequest
+        get_mock.side_effect = _FakeRequest
         with mock_filesystem():
             download_seviri_hrit_20180228_1500()
             assert _FakeRequest.requests_log[0].startswith("https://zenodo.org")
@@ -493,16 +481,16 @@ class TestSEVIRIHRITDemoDownload(unittest.TestCase):
                 "H-000-MSG4__-MSG4________-IR_108___-000002___-201802281500-__",
             ])
 
-    def test_do_not_download_same_file_twice(self):
+    def test_do_not_download_same_file_twice(self, get_mock):
         """Test that files are not downloaded twice."""
         from satpy.demo import download_seviri_hrit_20180228_1500
-        get_mock = mock.MagicMock()
-        self.get_mock.return_value.__enter__ = get_mock
+        enter_mock = mock.MagicMock()
+        get_mock.return_value.__enter__ = enter_mock
         with mock_filesystem():
             files = download_seviri_hrit_20180228_1500(subset={"HRV": [1, 2, 3], "IR_108": [1, 2], "EPI": None})
             new_files = download_seviri_hrit_20180228_1500(subset={"HRV": [1, 2, 3], "IR_108": [1, 2], "EPI": None})
             assert set(files) == set(new_files)
-            assert get_mock.call_count == 6
+            assert enter_mock.call_count == 6
 
     def test_download_to_output_directory(self):
         """Test downloading to an output directory."""

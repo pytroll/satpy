@@ -1,7 +1,6 @@
 """Test the MSG common (native and hrit format) functionionalities."""
 
 import datetime as dt
-import unittest
 
 import dask.array as da
 import numpy as np
@@ -36,7 +35,7 @@ def chebyshev4(c, x, domain):
     return c[0] + c[1]*t + c[2]*(2*t**2 - 1) + c[3]*(4*t**3 - 3*t) - 0.5*c[0]
 
 
-class SeviriBaseTest(unittest.TestCase):
+class TestSeviriBase:
     """Test SEVIRI base."""
 
     def test_dec10216(self):

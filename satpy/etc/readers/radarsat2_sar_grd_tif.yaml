@@ -1,0 +1,96 @@
+reader:
+  name: radarsat2_sar_grd_tif
+  short_name: RADARSAT-2 SAR GRD
+  long_name: RADARSAT-2 SAR Ground Range Detected (GeoTIFF)
+  description: >
+    Reader for RADARSAT-2 SAR ground range products. The format is described in the
+    `RADARSAT-2 Product Format Definition
+    <https://earth.esa.int/eogateway/documents/20142/0/Radarsat-2-Product-Format-Definition.pdf/1ca0cf1e-5a15-a29b-6187-9e5cb1650048>`_.
+  status: Beta
+  supports_fsspec: true
+  sensors: [sar]
+  default_channels: []
+  reader: !!python/name:satpy.readers.core.yaml_reader.FileYAMLReader
+  data_identification_keys:
+    name:
+      required: true
+    polarization:
+      transitive: true
+    resolution:
+      transitive: false
+    calibration:
+      enum:
+        - gamma
+        - sigma_nought
+        - beta_nought
+      transitive: true
+    quantity:
+      enum:
+        - natural
+        - dB
+      transitive: true
+    modifiers:
+      default: []
+      type: !!python/name:satpy.dataset.dataid.ModifierTuple
+
+  coord_identification_keys:
+    name:
+      required: true
+    polarization:
+      transitive: true
+    resolution:
+      transitive: false
+
+file_types:
+  rs02_product:
+    file_reader: !!python/name:satpy.readers.radarsat2_sar_grd_tif.SARRS02ProductFileHandler
+    file_patterns: ['RS2_{product_name}/product.xml']
+  rs02_calibration_beta:
+    file_reader: !!python/name:satpy.readers.radarsat2_sar_grd_tif.SARRS02CalibrationFileHandler
+    file_patterns: ['RS2_{product_name}/lutBeta.xml']
+    requires: [rs02_product]
+  rs02_calibration_sigma:
+    file_reader: !!python/name:satpy.readers.radarsat2_sar_grd_tif.SARRS02CalibrationFileHandler
+    file_patterns: ['RS2_{product_name}/lutSigma.xml']
+    requires: [rs02_product]
+  rs02_calibration_gamma:
+    file_reader: !!python/name:satpy.readers.radarsat2_sar_grd_tif.SARRS02CalibrationFileHandler
+    file_patterns: ['RS2_{product_name}/lutGamma.xml']
+    requires: [rs02_product]
+  rs02_measurement:
+    file_reader: !!python/name:satpy.readers.radarsat2_sar_grd_tif.SARRS02MeasurementFileHandler
+    file_patterns: ['RS2_{product_name}/imagery_{polarization:2s}.tif']
+    requires: [rs02_product, rs02_calibration_beta, rs02_calibration_sigma, rs02_calibration_gamma]
+
+# The resolution of the datasets is the pixel spacing of the product and is set when the files are read.
+datasets:
+  longitude:
+    name: longitude
+    file_type: rs02_product
+    standard_name: longitude
+    units: degrees_east
+
+  latitude:
+    name: latitude
+    file_type: rs02_product
+    standard_name: latitude
+    units: degrees_north
+
+  measurement:
+    name: measurement
+    sensor: sar
+    wavelength: [5.400, 5.405, 5.410]
+    polarization: [hh, hv, vv, vh]
+    calibration:
+      gamma:
+        standard_name: backscatter
+        units: 1
+      sigma_nought:
+        standard_name: backscatter
+        units: 1
+      beta_nought:
+        standard_name: backscatter
+        units: 1
+    quantity: [natural, dB]
+    coordinates: [longitude, latitude]
+    file_type: rs02_measurement

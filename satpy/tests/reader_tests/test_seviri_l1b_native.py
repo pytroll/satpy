@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import datetime as dt
 import os
-import unittest
 import warnings
 import zipfile
 from unittest import mock
@@ -741,7 +740,7 @@ def test_is_roi(actual, expected):
     assert actual == expected
 
 
-class TestNativeMSGFileHandler(unittest.TestCase):
+class TestNativeMSGFileHandler:
     """Test the NativeMSGFileHandler."""
 
     def test_get_available_channels(self):
@@ -1095,7 +1094,7 @@ class TestNativeMSGDataset:
             "orbital_parameters"]
 
 
-class TestNativeMSGPadder(unittest.TestCase):
+class TestNativeMSGPadder:
     """Test Padder of the native l1b seviri reader."""
 
     @staticmethod
