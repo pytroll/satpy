@@ -26,15 +26,15 @@ from trollsift import compose, parse
 from satpy import Scene
 from satpy.readers.core.config import configs_for_reader
 from satpy.readers.core.landsat import (
-    ETMCHReader,
-    ETML2CHReader,
-    LandsatL1MDReader,
-    LandsatL2MDReader,
-    MSSCHReader,
-    OLITIRSCHReader,
-    OLITIRSL2CHReader,
-    TMCHReader,
-    TML2CHReader,
+    ETML1FileHandler,
+    ETML2FileHandler,
+    LandsatL1MetadataFileHandler,
+    LandsatL2MetadataFileHandler,
+    MSSL1FileHandler,
+    OLITIRSL1FileHandler,
+    OLITIRSL2FileHandler,
+    TML1FileHandler,
+    TML2FileHandler,
 )
 from satpy.readers.core.loading import load_reader
 
@@ -162,7 +162,8 @@ class LandsatProduct:
 PRODUCTS = [
     LandsatProduct(
         id="oli_tirs_l1", reader="oli_tirs_l1_tif", prefix="LC08_L1TP_026200_20240502_20240513_02_T2",
-        mtl="oli_tirs_l1_metadata.xml", channel_handler=OLITIRSCHReader, metadata_handler=LandsatL1MDReader,
+        mtl="oli_tirs_l1_metadata.xml",
+        channel_handler=OLITIRSL1FileHandler, metadata_handler=LandsatL1MetadataFileHandler,
         platform_name="Landsat-8", sensor="OLI_TIRS", start_time=datetime(2024, 5, 2, 18, 0, 24, tzinfo=timezone.utc),
         earth_sun_distance=1.0079981, cloud_cover=0.85,
         zone=40, extent=(619485.0, 2440485.0, 850515.0, 2675715.0),
@@ -177,7 +178,8 @@ PRODUCTS = [
     ),
     LandsatProduct(
         id="oli_tirs_l2", reader="oli_tirs_l2_tif", prefix="LC09_L2SP_029030_20240616_20240617_02_T1",
-        mtl="oli_tirs_l2_metadata.xml", channel_handler=OLITIRSL2CHReader, metadata_handler=LandsatL2MDReader,
+        mtl="oli_tirs_l2_metadata.xml",
+        channel_handler=OLITIRSL2FileHandler, metadata_handler=LandsatL2MetadataFileHandler,
         platform_name="Landsat-9", sensor="OLI_TIRS", start_time=datetime(2024, 6, 16, 17, 10, 58, tzinfo=timezone.utc),
         earth_sun_distance=1.0158933, cloud_cover=29.27,
         zone=14, extent=(534885.0, 4665585.0, 765015.0, 4899315.0),
@@ -188,7 +190,8 @@ PRODUCTS = [
     ),
     LandsatProduct(
         id="etm_l1", reader="etm_l1_tif", prefix="LE07_L1TP_230080_20231208_20240103_02_T1",
-        mtl="etm_l1_metadata.xml", channel_handler=ETMCHReader, metadata_handler=LandsatL1MDReader,
+        mtl="etm_l1_metadata.xml",
+        channel_handler=ETML1FileHandler, metadata_handler=LandsatL1MetadataFileHandler,
         platform_name="Landsat-7", sensor="ETM+", start_time=datetime(2023, 12, 8, 11, 44, 51, tzinfo=timezone.utc),
         earth_sun_distance=0.9850987, cloud_cover=10.0,
         zone=20, extent=(240885.0, -3301215.0, 483015.0, -3091485.0),
@@ -203,7 +206,8 @@ PRODUCTS = [
     ),
     LandsatProduct(
         id="etm_l2", reader="etm_l2_tif", prefix="LE07_L2SP_028030_20230817_20230912_02_T1",
-        mtl="etm_l2_metadata.xml", channel_handler=ETML2CHReader, metadata_handler=LandsatL2MDReader,
+        mtl="etm_l2_metadata.xml",
+        channel_handler=ETML2FileHandler, metadata_handler=LandsatL2MetadataFileHandler,
         platform_name="Landsat-7", sensor="ETM+", start_time=datetime(2023, 8, 17, 14, 54, 20, tzinfo=timezone.utc),
         earth_sun_distance=1.0124651, cloud_cover=0.0,
         zone=15, extent=(85785.0, 4680885.0, 336915.0, 4904115.0),
@@ -214,7 +218,8 @@ PRODUCTS = [
     ),
     LandsatProduct(
         id="tm_l1", reader="tm_l1_tif", prefix="LT04_L1TP_143021_19890818_20200916_02_T1",
-        mtl="tm_l1_metadata.xml", channel_handler=TMCHReader, metadata_handler=LandsatL1MDReader,
+        mtl="tm_l1_metadata.xml",
+        channel_handler=TML1FileHandler, metadata_handler=LandsatL1MetadataFileHandler,
         platform_name="Landsat-4", sensor="TM", start_time=datetime(1989, 8, 18, 4, 26, 11, tzinfo=timezone.utc),
         earth_sun_distance=1.0122057, cloud_cover=10.0,
         zone=46, extent=(322185.0, 6085185.0, 567615.0, 6311415.0),
@@ -226,7 +231,8 @@ PRODUCTS = [
     ),
     LandsatProduct(
         id="tm_l2", reader="tm_l2_tif", prefix="LT05_L2SP_165054_20110817_20200820_02_T1",
-        mtl="tm_l2_metadata.xml", channel_handler=TML2CHReader, metadata_handler=LandsatL2MDReader,
+        mtl="tm_l2_metadata.xml",
+        channel_handler=TML2FileHandler, metadata_handler=LandsatL2MetadataFileHandler,
         platform_name="Landsat-5", sensor="TM", start_time=datetime(2011, 8, 17, 7, 10, 40, tzinfo=timezone.utc),
         earth_sun_distance=1.0125021, cloud_cover=1.0,
         zone=38, extent=(258285.0, 855285.0, 495315.0, 1064415.0),
@@ -236,7 +242,8 @@ PRODUCTS = [
     ),
     LandsatProduct(
         id="mss_l1_landsat1", reader="mss_l1_tif", prefix="LM01_L1TP_032030_19720729_20200909_02_T2",
-        mtl="mss_l1_landsat1_metadata.xml", channel_handler=MSSCHReader, metadata_handler=LandsatL1MDReader,
+        mtl="mss_l1_landsat1_metadata.xml",
+        channel_handler=MSSL1FileHandler, metadata_handler=LandsatL1MetadataFileHandler,
         platform_name="Landsat-1", sensor="MSS", start_time=datetime(1972, 7, 29, 16, 49, 31, tzinfo=timezone.utc),
         earth_sun_distance=1.0152109, cloud_cover=0.0,
         zone=14, extent=(442110.0, 4667550.0, 673530.0, 4887990.0),
@@ -248,7 +255,8 @@ PRODUCTS = [
     ),
     LandsatProduct(
         id="mss_l1_landsat4", reader="mss_l1_tif", prefix="LM04_L1TP_029030_19840415_20200903_02_T2",
-        mtl="mss_l1_landsat4_metadata.xml", channel_handler=MSSCHReader, metadata_handler=LandsatL1MDReader,
+        mtl="mss_l1_landsat4_metadata.xml",
+        channel_handler=MSSL1FileHandler, metadata_handler=LandsatL1MetadataFileHandler,
         platform_name="Landsat-4", sensor="MSS", start_time=datetime(1984, 4, 15, 16, 38, 15, tzinfo=timezone.utc),
         earth_sun_distance=1.0035512, cloud_cover=2.0,
         zone=14, extent=(540030.0, 4679970.0, 774450.0, 4888350.0),
@@ -731,7 +739,7 @@ def _polar_metadata_handler(directory, true_scale_lat):
     mtl = directory / "LC08_L1GT_132122_20220301_20220308_02_T2_MTL.xml"
     with open(os.path.join(ETC_DIR, "antarctic_metadata.xml")) as antarctic_mtl:
         mtl.write_text(antarctic_mtl.read().replace("-71.00000", true_scale_lat))
-    return LandsatL1MDReader(os.fspath(mtl), _filename_info("oli_tirs_l1_tif", mtl), {})
+    return LandsatL1MetadataFileHandler(os.fspath(mtl), _filename_info("oli_tirs_l1_tif", mtl), {})
 
 
 @pytest.mark.parametrize(("true_scale_lat", "epsg", "description"), [

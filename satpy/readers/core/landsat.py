@@ -63,7 +63,7 @@ POLAR_STEREOGRAPHIC = {-71.0: (3031, "Antarctic Polar Stereographic"),
                        71.0: (3995, "Arctic Polar Stereographic")}
 
 
-class BaseLandsatReader(BaseFileHandler):
+class BaseLandsatFileHandler(BaseFileHandler):
     """Basic file handler for Landsat files (tif)."""
 
     @staticmethod
@@ -226,7 +226,7 @@ class BaseLandsatReader(BaseFileHandler):
         if "units" in info:
             attrs["units"] = info["units"]
 
-        # Only OLI bands have a saturation flag
+        # Only the bands with a saturation flag in the metadata file get one
         if name in self.bsat:
             attrs["saturated"] = self.bsat[name]
 
@@ -245,8 +245,11 @@ class BaseLandsatReader(BaseFileHandler):
         return self._mda.build_area_def(dsid["resolution"])
 
 
-class BaseLandsatL1Reader(BaseLandsatReader):
-    """Basic file handler for Landsat L1 files (tif)."""
+class LandsatL1FileHandler(BaseLandsatFileHandler):
+    """Basic file handler for Landsat L1 files (tif), adding the L1 calibration.
+
+    Not used directly: the sensor-specific subclasses (e.g. :class:`OLITIRSL1FileHandler`) are the file handlers.
+    """
 
     def calibrate(self, data, calibration):
         """Calibrate the data from counts into the desired units."""
@@ -286,8 +289,11 @@ class BaseLandsatL1Reader(BaseLandsatReader):
             return data
 
 
-class BaseLandsatL2Reader(BaseLandsatReader):
-    """Basic file handler for Landsat L2 files (tif)."""
+class LandsatL2FileHandler(BaseLandsatFileHandler):
+    """Basic file handler for Landsat L2 files (tif), adding the L2 calibration.
+
+    Not used directly: the sensor-specific subclasses (e.g. :class:`OLITIRSL2FileHandler`) are the file handlers.
+    """
 
     def calibrate(self, data, calibration):
         """Calibrate the data from counts into the desired units."""
@@ -317,7 +323,7 @@ class BaseLandsatL2Reader(BaseLandsatReader):
             return data
 
 
-class OLITIRSCHReader(BaseLandsatL1Reader):
+class OLITIRSL1FileHandler(LandsatL1FileHandler):
     """File handler for Landsat OLI-TIRS L1 files (tif)."""
 
     @property
@@ -336,7 +342,7 @@ class OLITIRSCHReader(BaseLandsatL1Reader):
         return "OLI_TIRS"
 
 
-class OLITIRSL2CHReader(BaseLandsatL2Reader):
+class OLITIRSL2FileHandler(LandsatL2FileHandler):
     """File handler for Landsat OLI-TIRS L2 files (tif)."""
 
     @property
@@ -355,7 +361,7 @@ class OLITIRSL2CHReader(BaseLandsatL2Reader):
         return "OLI_TIRS"
 
 
-class ETMCHReader(BaseLandsatL1Reader):
+class ETML1FileHandler(LandsatL1FileHandler):
     """File handler for Landsat ETM+ L1 files (tif)."""
 
     @property
@@ -374,7 +380,7 @@ class ETMCHReader(BaseLandsatL1Reader):
         return "ETM+"
 
 
-class ETML2CHReader(BaseLandsatL2Reader):
+class ETML2FileHandler(LandsatL2FileHandler):
     """File handler for Landsat ETM+ L2 files (tif)."""
 
     @property
@@ -393,7 +399,7 @@ class ETML2CHReader(BaseLandsatL2Reader):
         return "ETM+"
 
 
-class TMCHReader(BaseLandsatL1Reader):
+class TML1FileHandler(LandsatL1FileHandler):
     """File handler for Landsat TM L1 files (tif)."""
 
     @property
@@ -412,7 +418,7 @@ class TMCHReader(BaseLandsatL1Reader):
         return "TM"
 
 
-class TML2CHReader(BaseLandsatL2Reader):
+class TML2FileHandler(LandsatL2FileHandler):
     """File handler for Landsat TM L2 files (tif)."""
 
     @property
@@ -431,7 +437,7 @@ class TML2CHReader(BaseLandsatL2Reader):
         return "TM"
 
 
-class MSSCHReader(BaseLandsatL1Reader):
+class MSSL1FileHandler(LandsatL1FileHandler):
     """File handler for Landsat MSS L1 files (tif)."""
 
     @property
@@ -490,7 +496,7 @@ class MSSCHReader(BaseLandsatL1Reader):
         return new_info
 
 
-class BaseLandsatMDReader(BaseFileHandler):
+class BaseLandsatMetadataFileHandler(BaseFileHandler):
     """Metadata file handler for Landsat files (tif)."""
 
     def __init__(self, filename, filename_info, filetype_info):
@@ -503,8 +509,6 @@ class BaseLandsatMDReader(BaseFileHandler):
         self._obs_date = filename_info["observation_date"]
         self.root = ET.parse(open_file_or_filename(self.filename))
         self.process_level = filename_info["process_level_correction"]
-        import bottleneck  # noqa
-        import geotiepoints  # noqa
 
     def get_cal_params(self, top_key, key_1, key_2):
         """Read the requested calibration parameters."""
@@ -567,7 +571,7 @@ class BaseLandsatMDReader(BaseFileHandler):
 
     @property
     def band_calibration(self):
-        """Return per-band saturation flag."""
+        """Return per-band calibration parameters."""
         raise NotImplementedError()
 
     def earth_sun_distance(self):
@@ -631,7 +635,7 @@ def _parse_band_num(elem, key):
     return band_num
 
 
-class LandsatL1MDReader(BaseLandsatMDReader):
+class LandsatL1MetadataFileHandler(BaseLandsatMetadataFileHandler):
     """Metadata file handler for Landsat L1 files (tif)."""
 
     @property
@@ -644,7 +648,7 @@ class LandsatL1MDReader(BaseLandsatMDReader):
         return {key: tuple([*radcal[key], *topcal[key]]) for key in radcal}
 
 
-class LandsatL2MDReader(BaseLandsatMDReader):
+class LandsatL2MetadataFileHandler(BaseLandsatMetadataFileHandler):
     """Metadata file handler for Landsat L2 files (tif)."""
 
     @property
