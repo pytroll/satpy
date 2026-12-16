@@ -510,7 +510,7 @@ def _create_truncated_ahi_hrit(hrit_path, num_rows, num_cols, num_valid_pixels):
 
 @pytest.mark.parametrize("path_type", [str, Path])
 def test_truncated_file_filled(tmp_path, caplog, path_type):
-    """Test that pixels missing from a truncated file are masked if requested."""
+    """Test that pixels missing from a truncated file are masked by default."""
     num_rows, num_cols = 20, 50
     num_valid = 5 * num_cols + 10
     hrit_path = tmp_path / "IMG_DK01IR4_202509261940"
@@ -519,7 +519,6 @@ def test_truncated_file_filled(tmp_path, caplog, path_type):
         path_type(hrit_path),
         {"start_time": dt.datetime.now(), "area": FULL_DISK},
         {},
-        fill_truncated=True,
     )
 
     key = make_dataid(name="IR4", calibration="brightness_temperature")
@@ -533,11 +532,16 @@ def test_truncated_file_filled(tmp_path, caplog, path_type):
     assert "HRIT file is truncated" in caplog.text
 
 
-def test_truncated_file_fails_by_default(tmp_path):
-    """Test that a truncated file isn't filled unless requested."""
+def test_truncated_file_fails_if_not_filled(tmp_path):
+    """Test that a truncated file raises an error if filling is disabled."""
     hrit_path = tmp_path / "IMG_DK01IR4_202509261940"
     _create_truncated_ahi_hrit(hrit_path, 20, 50, 260)
-    reader = HRITJMAFileHandler(hrit_path, {"start_time": dt.datetime.now(), "area": FULL_DISK}, {})
+    reader = HRITJMAFileHandler(
+        hrit_path,
+        {"start_time": dt.datetime.now(), "area": FULL_DISK},
+        {},
+        fill_truncated=False,
+    )
 
     key = make_dataid(name="IR4", calibration="brightness_temperature")
     res = reader.get_dataset(key, {"units": "K", "sensor": "ahi"})

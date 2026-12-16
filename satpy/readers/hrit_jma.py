@@ -75,14 +75,15 @@ Gzip-compressed MTSAT files can be decompressed on the fly using
 Truncated files
 ---------------
 
-Reading a file that is missing data at the end, for example due to an
-incomplete transfer, raises an error by default. To read the data that is
-there and mask the missing pixels, use the ``fill_truncated`` keyword argument:
+By default, if a file is missing data at the end, for example due to an
+incomplete transfer, the data that is there is read and the missing pixels are
+masked. A warning is logged when this happens. To raise an error instead, set
+the ``fill_truncated`` keyword argument to ``False``:
 
 .. code-block:: python
 
     scn = Scene(filenames=filenames, reader='ahi_hrit',
-                reader_kwargs={'fill_truncated': True})
+                reader_kwargs={'fill_truncated': False})
 
 Only image data can be missing, the header has to be complete. Times in the
 metadata come from the header and are those of the complete file. With the
@@ -221,13 +222,13 @@ class HRITJMAFileHandler(HRITFileHandler):
     The first value represents the exact start time, and the last one the exact end time of the data
     acquisition.
 
-    By default, an error is raised when the data of a truncated file are computed. To mask the
-    missing pixels instead, use ``reader_kwargs={'fill_truncated': True}``.
+    By default, pixels missing from the end of a truncated file are masked. To raise an error
+    instead when the data are computed, use ``reader_kwargs={'fill_truncated': False}``.
 
     """
 
     def __init__(self, filename, filename_info, filetype_info, use_acquisition_time_as_start_time=False,
-                 fill_truncated=False):
+                 fill_truncated=True):
         """Initialize the reader."""
         super(HRITJMAFileHandler, self).__init__(filename, filename_info,
                                                  filetype_info,
