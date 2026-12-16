@@ -40,14 +40,14 @@ from satpy.readers.core.remote import open_file_or_filename
 
 logger = logging.getLogger(__name__)
 
-PLATFORMS = {"01": "Landsat-1",
-             "02": "Landsat-2",
-             "03": "Landsat-3",
-             "04": "Landsat-4",
-             "05": "Landsat-5",
-             "07": "Landsat-7",
-             "08": "Landsat-8",
-             "09": "Landsat-9"}
+PLATFORMS = {"LANDSAT_1": "Landsat-1",
+             "LANDSAT_2": "Landsat-2",
+             "LANDSAT_3": "Landsat-3",
+             "LANDSAT_4": "Landsat-4",
+             "LANDSAT_5": "Landsat-5",
+             "LANDSAT_7": "Landsat-7",
+             "LANDSAT_8": "Landsat-8",
+             "LANDSAT_9": "Landsat-9"}
 
 ANGLIST = ["satellite_azimuth_angle",
            "satellite_zenith_angle",
@@ -107,15 +107,11 @@ class BaseLandsatFileHandler(BaseFileHandler):
         """Initialize the reader."""
         super().__init__(filename, filename_info, filetype_info)
 
-        # Check we have landsat data
-        if filename_info["platform_type"] != "L":
-            raise ValueError("This reader only supports Landsat data")
-
         # Get the channel name
         self.channel = self.get_btype(filetype_info["file_type"])
 
         # Data can be VIS, TIR or Combined. This flag denotes what the granule contains (O, T or C respectively).
-        self.chan_selector = filename_info["data_type"]
+        self.chan_selector = filename_info.get("data_type")
 
         self._obs_date = filename_info["observation_date"]
         self._mda = mda
@@ -123,7 +119,7 @@ class BaseLandsatFileHandler(BaseFileHandler):
         # Retrieve some per-band useful metadata
         self.bsat = self._mda.band_saturation
         self.calinfo = self._mda.band_calibration
-        self.platform_name = PLATFORMS[filename_info["spacecraft_id"]]
+        self.platform_name = self._mda.platform_name
 
     def get_dataset(self, key, info):
         """Load a dataset."""
@@ -502,13 +498,9 @@ class BaseLandsatMetadataFileHandler(BaseFileHandler):
     def __init__(self, filename, filename_info, filetype_info):
         """Init the reader."""
         super().__init__(filename, filename_info, filetype_info)
-        # Check we have landsat data
-        if filename_info["platform_type"] != "L":
-            raise ValueError("This reader only supports Landsat data")
-        self.platform_name = PLATFORMS[filename_info["spacecraft_id"]]
         self._obs_date = filename_info["observation_date"]
         self.root = ET.parse(open_file_or_filename(self.filename))
-        self.process_level = filename_info["process_level_correction"]
+        self.platform_name = PLATFORMS[self.root.find(".//IMAGE_ATTRIBUTES/SPACECRAFT_ID").text]
 
     def get_cal_params(self, top_key, key_1, key_2):
         """Read the requested calibration parameters."""

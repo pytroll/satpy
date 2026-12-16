@@ -12,7 +12,7 @@ import xarray as xr
 from pyresample.geometry import AreaDefinition
 from pytest_lazy_fixtures.lazy_fixture import lf
 
-from satpy import Scene
+from satpy import Scene, find_files_and_readers
 from satpy.readers.core.config import configs_for_reader
 from satpy.readers.core.landsat import (
     ETML1FileHandler,
@@ -28,6 +28,16 @@ from satpy.readers.core.landsat import (
 from satpy.readers.core.loading import load_reader
 
 ETC_DIR = os.path.join(os.path.dirname(__file__), "landsat_metadata")
+
+ALL_LANDSAT_READERS = (
+    "oli_tirs_l1_tif",
+    "oli_tirs_l2_tif",
+    "etm_l1_tif",
+    "etm_l2_tif",
+    "tm_l1_tif",
+    "tm_l2_tif",
+    "mss_l1_tif",
+)
 
 x_size = 100
 y_size = 100
@@ -948,9 +958,6 @@ class TestLandsat:
         filename_info,
     ):
         """Test loading a Landsat Scene with bad data."""
-        bad_fname_info = filename_info.copy()
-        bad_fname_info["platform_type"] = "B"
-
         bad_ftype_info = self.ftype_info.copy()
         bad_ftype_info["file_type"] = "granule-b05"
 
@@ -959,16 +966,8 @@ class TestLandsat:
         # Test that metadata reader initialises with correct filename
         good_mda = MD_reader_class(mda_file, filename_info, ftype)
 
-        # Check metadata reader fails if platform type is wrong
-        with pytest.raises(ValueError, match="This reader only supports Landsat data"):
-            MD_reader_class(mda_file, bad_fname_info, ftype)
-
-        # Test that metadata reader initialises with correct filename
+        # Test that channel reader initialises with correct filename
         CH_reader_class(spectral_file, filename_info, self.ftype_info, good_mda)
-
-        # Check metadata reader fails if platform type is wrong
-        with pytest.raises(ValueError, match="This reader only supports Landsat data"):
-            CH_reader_class(spectral_file, bad_fname_info, self.ftype_info, good_mda)
 
         with pytest.raises(ValueError, match="Invalid file type: granule-b05"):
             CH_reader_class(spectral_file, filename_info, bad_ftype_info, good_mda)
@@ -1454,3 +1453,98 @@ class TestLandsat:
     def _check_no_file_attrs(data_arr, names):
         # rioxarray adds these attributes from the GeoTIFF, they don't apply to the loaded data
         assert not set(names) & set(data_arr.attrs)
+
+    @pytest.mark.parametrize(("expected_reader", "all_files"), l1_reader_params + l2_reader_params)
+    def test_autodetect_find_files_and_readers(self, expected_reader, all_files):
+        """Test auto-detection picks only the single matching Landsat reader and loads data."""
+        found = find_files_and_readers(base_dir=os.path.dirname(all_files[0]), reader=ALL_LANDSAT_READERS)
+        assert list(found) == [expected_reader]
+        assert set(found[expected_reader]) == set(all_files)
+
+        scn = Scene(filenames=found)
+        scn.load(["B4"], calibration="counts")
+        assert "B4" in scn
+
+    @pytest.mark.parametrize(
+        ("filenames", "expected_reader"),
+        [
+            pytest.param(
+                ["LT08_L1GT_026200_20240502_20240513_02_T2_B10.TIF",
+                 "LT08_L1GT_026200_20240502_20240513_02_T2_MTL.xml",
+                 "LT09_L1GT_026200_20240502_20240513_02_T2_B11.TIF",
+                 "LT09_L1GT_026200_20240502_20240513_02_T2_MTL.xml"],
+                "oli_tirs_l1_tif",
+                id="tirs_only_l1",
+            ),
+            pytest.param(
+                ["LO08_L1TP_026200_20240502_20240513_02_T2_B4.TIF",
+                 "LO09_L1TP_026200_20240502_20240513_02_T2_MTL.xml"],
+                "oli_tirs_l1_tif",
+                id="oli_only_l1",
+            ),
+            pytest.param(
+                ["LO08_L2SR_029030_20240616_20240617_02_T1_SR_B4.TIF",
+                 "LO09_L2SR_029030_20240616_20240617_02_T1_MTL.xml"],
+                "oli_tirs_l2_tif",
+                id="oli_only_l2",
+            ),
+            pytest.param(
+                ["LT04_L1TP_143021_19890818_20200916_02_T1_B4.TIF",
+                 "LT04_L1TP_143021_19890818_20200916_02_T1_QA_PIXEL.TIF",
+                 "LT05_L1TP_143021_19890818_20200916_02_T1_QA_RADSAT.TIF",
+                 "LT05_L1TP_143021_19890818_20200916_02_T1_MTL.xml"],
+                "tm_l1_tif",
+                id="tm_l1",
+            ),
+            pytest.param(
+                ["LT04_L2SP_165054_20110817_20200820_02_T1_SR_B4.TIF",
+                 "LT05_L2SP_165054_20110817_20200820_02_T1_QA_PIXEL.TIF",
+                 "LT05_L2SP_165054_20110817_20200820_02_T1_MTL.xml"],
+                "tm_l2_tif",
+                id="tm_l2",
+            ),
+            pytest.param(
+                ["LE07_L1TP_230080_20231208_20240103_02_T1_B4.TIF",
+                 "LE07_L1TP_230080_20231208_20240103_02_T1_QA_PIXEL.TIF",
+                 "LE07_L1TP_230080_20231208_20240103_02_T1_QA_RADSAT.TIF",
+                 "LE07_L1TP_230080_20231208_20240103_02_T1_MTL.xml"],
+                "etm_l1_tif",
+                id="etm_l1",
+            ),
+            pytest.param(
+                ["LE07_L2SP_028030_20230817_20230912_02_T1_SR_B4.TIF",
+                 "LE07_L2SP_028030_20230817_20230912_02_T1_QA_PIXEL.TIF",
+                 "LE07_L2SP_028030_20230817_20230912_02_T1_MTL.xml"],
+                "etm_l2_tif",
+                id="etm_l2",
+            ),
+            pytest.param(
+                ["LM01_L1TP_032030_19720729_20200909_02_T2_B4.TIF",
+                 "LM02_L1TP_032030_19720729_20200909_02_T2_QA_PIXEL.TIF",
+                 "LM05_L1TP_032030_19720729_20200909_02_T2_MTL.xml"],
+                "mss_l1_tif",
+                id="mss_l1",
+            ),
+            pytest.param(
+                ["BC08_L1TP_026200_20240502_20240513_02_T2_B4.TIF",
+                 "BC08_L1TP_026200_20240502_20240513_02_T2_MTL.xml",
+                 "LC09_L2SP_029030_20240616_20240617_02_T1_EXTRA_MTL.xml"],
+                None,
+                id="non_matching",
+            ),
+        ],
+    )
+    def test_autodetect_filename_matching(self, filenames, expected_reader):
+        """Test filename patterns across all Landsat readers are mutually disjoint."""
+        matched = {}
+        for reader_name in ALL_LANDSAT_READERS:
+            rdr = load_reader(next(configs_for_reader(reader_name)))
+            selected = rdr.select_files_from_pathnames(filenames)
+            if selected:
+                matched[reader_name] = selected
+
+        if expected_reader is None:
+            assert matched == {}
+        else:
+            assert list(matched) == [expected_reader]
+            assert set(matched[expected_reader]) == set(filenames)
