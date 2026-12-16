@@ -1,5 +1,6 @@
 """Base classes and utilities for all readers configured by YAML files."""
 
+import datetime as dt
 import glob
 import itertools
 import logging
@@ -397,6 +398,9 @@ class GenericYAMLReader(AbstractYAMLReader):
                 fend = fend.replace(year=fstart.year,
                                     month=fstart.month,
                                     day=fstart.day)
+                if fend < fstart:
+                    # the file ends on the day after it starts
+                    fend += dt.timedelta(days=1)
                 filename_info["end_time"] = fend
             if self.metadata_matches(filename_info):
                 yield filename, filename_info
