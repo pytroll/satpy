@@ -338,7 +338,7 @@ class HRITSegment:
     def _fill_truncated(self, data):
         """Fill in data missing from the end of the file or raise an error if not allowed to."""
         _, (expected_size,) = self._get_input_info()
-        if data.size >= expected_size:
+        if data.size == expected_size:
             return data
 
         msg = (f"HRIT file is truncated, only {data.nbytes} of {expected_size * data.itemsize} "
