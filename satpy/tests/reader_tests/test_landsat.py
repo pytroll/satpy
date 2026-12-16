@@ -13,7 +13,7 @@ from pyresample.geometry import AreaDefinition
 from pytest_lazy_fixtures.lazy_fixture import lf
 
 from satpy import Scene, find_files_and_readers
-from satpy.readers.core.config import configs_for_reader
+from satpy.readers.core.config import configs_for_reader, read_reader_config
 from satpy.readers.core.landsat import (
     ETML1FileHandler,
     ETML2FileHandler,
@@ -1548,3 +1548,27 @@ class TestLandsat:
         else:
             assert list(matched) == [expected_reader]
             assert set(matched[expected_reader]) == set(filenames)
+
+    @pytest.mark.parametrize(
+        ("reader", "all_files", "expected_sensor"),
+        [
+            pytest.param("oli_tirs_l1_tif", lf("oli_tirs_l1_all_files"), "oli_tirs", id="oli_tirs_l1"),
+            pytest.param("oli_tirs_l2_tif", lf("oli_tirs_l2_all_files"), "oli_tirs", id="oli_tirs_l2"),
+            pytest.param("etm_l1_tif", lf("etm_l1_all_files"), "etm+", id="etm_l1"),
+            pytest.param("etm_l2_tif", lf("etm_l2_all_files"), "etm+", id="etm_l2"),
+            pytest.param("tm_l1_tif", lf("tm_l1_all_files"), "tm", id="tm_l1"),
+            pytest.param("tm_l2_tif", lf("tm_l2_all_files"), "tm", id="tm_l2"),
+            pytest.param("mss_l1_tif", lf("mss_l1_landsat1_all_files"), "mss", id="mss_l1_landsat1"),
+            pytest.param("mss_l1_tif", lf("mss_l1_landsat4_all_files"), "mss", id="mss_l1_landsat4"),
+        ],
+    )
+    def test_sensor_names(self, reader, all_files, expected_sensor):
+        """Test reader configs, Scenes, and loaded datasets use lowercase sensor names."""
+        assert read_reader_config(next(configs_for_reader(reader)))["sensors"] == [expected_sensor]
+
+        scn = Scene(reader=reader, filenames=all_files)
+        assert scn.sensor_names == {expected_sensor}
+
+        scn.load(["B4"], calibration="counts")
+        assert scn["B4"].attrs["sensor"] == expected_sensor
+        assert scn.sensor_names == {expected_sensor}

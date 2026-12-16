@@ -171,7 +171,7 @@ class BaseLandsatFileHandler(BaseFileHandler):
         raise ValueError(f"Requested channel {name} does not match the reader channel {self.channel}")
 
     def _check_oli_tirs_spectral(self, name):
-        if self.sensor != "OLI_TIRS":
+        if self.sensor != "oli_tirs":
             return
         if name not in self.spectral_bands:
             return
@@ -180,7 +180,7 @@ class BaseLandsatFileHandler(BaseFileHandler):
         raise ValueError(f"Requested channel {name} is not available in this granule")
 
     def _check_oli_tirs_thermal(self, name):
-        if self.sensor != "OLI_TIRS":
+        if self.sensor != "oli_tirs":
             return
         if name not in self.thermal_bands:
             return
@@ -335,7 +335,7 @@ class OLITIRSL1FileHandler(LandsatL1FileHandler):
     @property
     def sensor(self):
         """Sensor name."""
-        return "OLI_TIRS"
+        return "oli_tirs"
 
 
 class OLITIRSL2FileHandler(LandsatL2FileHandler):
@@ -354,7 +354,7 @@ class OLITIRSL2FileHandler(LandsatL2FileHandler):
     @property
     def sensor(self):
         """Sensor name."""
-        return "OLI_TIRS"
+        return "oli_tirs"
 
 
 class ETML1FileHandler(LandsatL1FileHandler):
@@ -373,7 +373,7 @@ class ETML1FileHandler(LandsatL1FileHandler):
     @property
     def sensor(self):
         """Sensor name."""
-        return "ETM+"
+        return "etm+"
 
 
 class ETML2FileHandler(LandsatL2FileHandler):
@@ -392,7 +392,7 @@ class ETML2FileHandler(LandsatL2FileHandler):
     @property
     def sensor(self):
         """Sensor name."""
-        return "ETM+"
+        return "etm+"
 
 
 class TML1FileHandler(LandsatL1FileHandler):
@@ -411,7 +411,7 @@ class TML1FileHandler(LandsatL1FileHandler):
     @property
     def sensor(self):
         """Sensor name."""
-        return "TM"
+        return "tm"
 
 
 class TML2FileHandler(LandsatL2FileHandler):
@@ -430,7 +430,7 @@ class TML2FileHandler(LandsatL2FileHandler):
     @property
     def sensor(self):
         """Sensor name."""
-        return "TM"
+        return "tm"
 
 
 class MSSL1FileHandler(LandsatL1FileHandler):
@@ -452,7 +452,7 @@ class MSSL1FileHandler(LandsatL1FileHandler):
     @property
     def sensor(self):
         """Sensor name."""
-        return "MSS"
+        return "mss"
 
     def available_datasets(self, configured_datasets=None):
         """Set up wavelength to B4 band."""
