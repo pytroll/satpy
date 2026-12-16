@@ -509,7 +509,7 @@ composites:
     standard_name: geo_color_high_clouds
     compositor: !!python/name:satpy.composites.mask.HighCloudCompositor
     prerequisites:
-      - name: C13
+      - name: B13
 
   _geo_color_eum_high_clouds:
     standard_name: geo_color_eum_high_clouds
@@ -518,7 +518,7 @@ composites:
     transition_max: 300
     transition_gamma: 1.0
     prerequisites:
-      - name: C13
+      - name: B13
 
   _geo_color_low_clouds:
     standard_name: geo_color_low_clouds
