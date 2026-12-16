@@ -101,7 +101,8 @@ def _create_surface_reflectance_file(
         start_time: dt.datetime,
         include_veg_indices: bool = False,
 ) -> Path:
-    fn = f"SurfRefl_v1r2_npp_s{start_time:%Y%m%d%H%M%S}0_e{END_TIME:%Y%m%d%H%M%S}0_c202305302025590.nc"
+    end_time = start_time + (END_TIME - START_TIME)
+    fn = f"SurfRefl_v1r2_npp_s{start_time:%Y%m%d%H%M%S}0_e{end_time:%Y%m%d%H%M%S}0_c202305302025590.nc"
     sr_vars = _create_surf_refl_variables()
     if include_veg_indices:
         sr_vars.update(_create_veg_index_variables())
@@ -452,7 +453,8 @@ class TestVIIRSJRRReader:
             scn = Scene(reader="viirs_edr", filenames=data_files)
             scn.load(["surf_refl_I01", "surf_refl_M01"])
         assert scn.start_time == START_TIME
-        assert scn.end_time == END_TIME
+        # the second file starts 5 minutes after the first and so ends 5 minutes later too
+        assert scn.end_time == END_TIME + dt.timedelta(minutes=5 if is_multiple else 0)
         _check_surf_refl_data_arr(scn["surf_refl_I01"], multiple_files=is_multiple)
         _check_surf_refl_data_arr(scn["surf_refl_M01"], multiple_files=is_multiple)
 

@@ -393,7 +393,7 @@ class GenericYAMLReader(AbstractYAMLReader):
         for filename, filename_info in filename_items:
             fend = filename_info.get("end_time")
             fstart = filename_info.setdefault("start_time", fend)
-            if fend and fend < fstart and fend.date() != fstart.date():
+            if fend and fend < fstart:
                 # correct for filenames with 1 date and 2 times
                 fend = fend.replace(year=fstart.year,
                                     month=fstart.month,
