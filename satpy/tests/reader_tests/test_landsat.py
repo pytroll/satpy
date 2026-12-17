@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from typing import NamedTuple
 
 import dask.array as da
+import defusedxml.ElementTree as ET
 import numpy as np
 import pytest
 import xarray as xr
@@ -606,6 +607,42 @@ def make_polar_mda(directory, true_scale_lat):
     with open(os.path.join(ETC_DIR, "antarctic_metadata.xml")) as antarctic_mtl:
         mtl_file.write_text(antarctic_mtl.read().replace("-71.00000", true_scale_lat))
     return LandsatL1MetadataFileHandler(os.fspath(mtl_file), get_filename_info(oli_tirs_l1_date, "L1GT", "08", "C"), {})
+
+
+def write_tirs_only_mtl(mtl_file, include_thermal_grid=True):
+    """Write a TIRS-only (LT08) MTL metadata XML file without panchromatic or reflective grids."""
+    tree = ET.parse(os.path.join(ETC_DIR, "oli_tirs_l1_metadata.xml"))
+    root = tree.getroot()
+
+    proj_attrs = root.find(".//PROJECTION_ATTRIBUTES")
+    tags_to_remove = [
+        "GRID_CELL_SIZE_PANCHROMATIC",
+        "GRID_CELL_SIZE_REFLECTIVE",
+        "PANCHROMATIC_LINES",
+        "PANCHROMATIC_SAMPLES",
+        "REFLECTIVE_LINES",
+        "REFLECTIVE_SAMPLES",
+    ]
+    if not include_thermal_grid:
+        tags_to_remove.extend(["GRID_CELL_SIZE_THERMAL", "THERMAL_LINES", "THERMAL_SAMPLES"])
+    for tag in tags_to_remove:
+        elem = proj_attrs.find(tag)
+        if elem is not None:
+            proj_attrs.remove(elem)
+
+    img_attrs = root.find(".//IMAGE_ATTRIBUTES")
+    for elem in list(img_attrs):
+        if elem.tag.startswith("SATURATION_BAND_"):
+            img_attrs.remove(elem)
+
+    rescaling = root.find(".//LEVEL1_RADIOMETRIC_RESCALING")
+    for elem in list(rescaling):
+        if elem.tag.startswith("REFLECTANCE_") or (
+            elem.tag.startswith("RADIANCE_") and not elem.tag.endswith(("_BAND_10", "_BAND_11"))
+        ):
+            rescaling.remove(elem)
+
+    tree.write(mtl_file, encoding="unicode")
 
 
 class TestLandsat:
@@ -1464,6 +1501,30 @@ class TestLandsat:
         mda = make_polar_mda(tmp_path, "-70.00000")
 
         with pytest.raises(ValueError, match="Unsupported polar stereographic projection with TRUE_SCALE_LAT = -70.0"):
+            mda.build_area_def(30)
+
+    def test_tirs_only_area_def(self, tmp_path, thermal_data, oli_tirs_l1_area):
+        """Test loading a TIRS-only (LT08) granule whose metadata only has the thermal grid."""
+        b11_file = tmp_path / "LT08_L1GT_026200_20240502_20240513_02_T2_B11.TIF"
+        mtl_file = tmp_path / "LT08_L1GT_026200_20240502_20240513_02_T2_MTL.xml"
+        create_tif_file(thermal_data, "B11", oli_tirs_l1_area, b11_file, oli_tirs_l1_date)
+        write_tirs_only_mtl(mtl_file)
+
+        scn = Scene(reader="oli_tirs_l1_tif", filenames=[os.fspath(b11_file), os.fspath(mtl_file)])
+        scn.load(["B11"])
+
+        assert scn["B11"].shape == (y_size, x_size)
+        assert scn["B11"].attrs["area"] == oli_tirs_l1_area
+
+    def test_area_def_missing_grid(self, tmp_path):
+        """Test building an area definition fails clearly when no grid attributes exist."""
+        mtl_file = tmp_path / "LT08_L1GT_026200_20240502_20240513_02_T2_MTL.xml"
+        write_tirs_only_mtl(mtl_file, include_thermal_grid=False)
+        mda = LandsatL1MetadataFileHandler(
+            os.fspath(mtl_file), get_filename_info(oli_tirs_l1_date, "L1GT", "08", "T"), {}
+        )
+
+        with pytest.raises(ValueError, match="No reflective or thermal grid found in metadata"):
             mda.build_area_def(30)
 
     @pytest.mark.parametrize("case", integer_cases)

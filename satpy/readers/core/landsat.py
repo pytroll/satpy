@@ -570,14 +570,23 @@ class BaseLandsatMetadataFileHandler(BaseFileHandler):
         """Build the area definition of the datasets with the given resolution (in meters) from the metadata.
 
         The datasets at the resolution of the panchromatic band (B8, and the ETM+ gap mask B8_GM) are on the
-        panchromatic grid, all others on the reflective grid, as the thermal bands are resampled to it in the files.
+        panchromatic grid, all others are on the reflective or thermal grid, as the thermal bands are resampled to it in
+        the files.
         """
         from pyresample.geometry import AreaDefinition
 
-        # Products without a panchromatic band (MSS and level 2) have no panchromatic grid
+        # Products without a panchromatic band (MSS, TIRS-only, and level 2) have no panchromatic grid.
+        # TIRS-only granules have no reflective grid either, only the thermal grid.
         pan_cell_size = self._projection_attribute("GRID_CELL_SIZE_PANCHROMATIC")
-        grid = "PANCHROMATIC" if pan_cell_size is not None and resolution == float(pan_cell_size) else "REFLECTIVE"
-        pixoff = float(self._projection_attribute(f"GRID_CELL_SIZE_{grid}")) / 2.
+        if pan_cell_size is not None and resolution == float(pan_cell_size):
+            grid, cell_size = "PANCHROMATIC", pan_cell_size
+        elif (cell_size := self._projection_attribute("GRID_CELL_SIZE_REFLECTIVE")) is not None:
+            grid = "REFLECTIVE"
+        elif (cell_size := self._projection_attribute("GRID_CELL_SIZE_THERMAL")) is not None:
+            grid = "THERMAL"
+        else:
+            raise ValueError("No reflective or thermal grid found in metadata")
+        pixoff = float(cell_size) / 2.
         x_size = float(self._projection_attribute(f"{grid}_SAMPLES"))
         y_size = float(self._projection_attribute(f"{grid}_LINES"))
 
