@@ -137,15 +137,14 @@ class HSAFNCFileHandler(BaseFileHandler):
         """Get the area definition of the band."""
         area_def = get_area_def(self._area_name)
 
-        if area_def.crs.to_cf()["longitude_of_projection_origin"] != self._lon_0:
+        crs_dict = area_def.crs.to_json_dict()
+        lon_0_param = next(param for param in crs_dict["conversion"]["parameters"]
+                           if param["name"] == "Longitude of natural origin")
+        if lon_0_param["value"] != self._lon_0:
             LOG.warning("Subsatellite longitude does not match the `lon_0` value in the AreaDefinition projection"
                         f" '{self._area_name}'. `lon_0` will now be adapted to the value from the loaded data.")
 
-            crs_dict = area_def.crs.to_json_dict()
-            for param in crs_dict["conversion"]["parameters"]:
-                if param["name"] == "Longitude of natural origin":
-                    param["value"] = self._lon_0
-
+            lon_0_param["value"] = self._lon_0
             area_def = area_def.copy(projection=CRS.from_json_dict(crs_dict))
 
         return area_def
