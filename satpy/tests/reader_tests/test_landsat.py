@@ -526,6 +526,7 @@ product_files = {
     "oli_tirs_l2": ("oli_tirs_l2_tif", "LC09_L2SP_029030_20240616_20240617_02_T1", "oli_tirs_l2_metadata.xml"),
     "etm_l1": ("etm_l1_tif", "LE07_L1TP_230080_20231208_20240103_02_T1", "etm_l1_metadata.xml"),
     "etm_l2": ("etm_l2_tif", "LE07_L2SP_028030_20230817_20230912_02_T1", "etm_l2_metadata.xml"),
+    "tm_l2": ("tm_l2_tif", "LT05_L2SP_165054_20110817_20200820_02_T1", "tm_l2_metadata.xml"),
 }
 # The reader takes the area from the metadata file, this one is only needed to write the GeoTIFF
 fill_value_file_area = AreaDefinition("geotiff_area", "WGS84 / UTM zone 15N", "WGS84 / UTM zone 15N", "EPSG:32615",
@@ -555,8 +556,8 @@ integer_cases = [
     pytest.param(FillValueCase("oli_tirs_l2", "SR_QA_AEROSOL", "qa_aerosol", None, np.uint8, 1),
                  id="oli_tirs_l2-qa_aerosol"),
     pytest.param(FillValueCase("etm_l2", "SR_CLOUD_QA", "qa_cloud", None, np.uint8, None), id="etm_l2-qa_cloud"),
-    pytest.param(FillValueCase("etm_l2", "SR_ATMOS_OPACITY", "qa_atmos_opacity", None, np.int16, -9999),
-                 id="etm_l2-qa_atmos_opacity"),
+    pytest.param(FillValueCase("etm_l2", "SR_ATMOS_OPACITY", "qa_atmos_opacity", "counts", np.int16, -9999),
+                 id="etm_l2-qa_atmos_opacity-counts"),
     pytest.param(FillValueCase("etm_l1", "GM_B4", "B4_GM", None, np.uint8, 0), id="etm_l1-B4_GM"),
     pytest.param(FillValueCase("oli_tirs_l1", "B4", "B4", "counts", np.uint16, 0), id="oli_tirs_l1-B4-counts"),
     pytest.param(FillValueCase("etm_l2", "ST_TRAD", "TRAD", "counts", np.int16, -9999), id="etm_l2-TRAD-counts"),
@@ -567,6 +568,10 @@ float_cases = [
     pytest.param(FillValueCase("oli_tirs_l1", "SZA", "solar_zenith_angle", None, np.int16, 0),
                  id="oli_tirs_l1-solar_zenith_angle"),
     pytest.param(FillValueCase("etm_l2", "ST_TRAD", "TRAD", "radiance", np.int16, -9999), id="etm_l2-TRAD-radiance"),
+    pytest.param(
+        FillValueCase("etm_l2", "SR_ATMOS_OPACITY", "qa_atmos_opacity", "atmospheric_opacity", np.int16, -9999),
+        id="etm_l2-qa_atmos_opacity-atmospheric_opacity",
+    ),
 ]
 
 
@@ -1312,6 +1317,32 @@ class TestLandsat:
 
         assert scn["B4"].attrs["standard_name"] == "surface_bidirectional_reflectance"
     # >8 v1.0
+
+    @pytest.mark.parametrize("product", ["etm_l2", "tm_l2"])
+    def test_qa_atmos_opacity_calibration(self, tmp_path, product):
+        """Test qa_atmos_opacity supports scaled atmospheric_opacity (default) and unscaled counts."""
+        data = (np.arange(y_size * x_size, dtype=np.int16) % 1000).reshape(y_size, x_size)
+        data[0] = -9999
+
+        data_arr = load_dataset(tmp_path, product, "SR_ATMOS_OPACITY", "qa_atmos_opacity", None, data,
+                                fill_value_file_area)
+        assert data_arr.dtype == np.float32
+        assert data_arr.attrs["calibration"] == "atmospheric_opacity"
+        assert data_arr.attrs["standard_name"] == "atmospheric_opacity"
+        assert data_arr.attrs["units"] == "1"
+        assert np.isnan(data_arr.values[0]).all()
+        np.testing.assert_allclose(data_arr.values[1:], data[1:].astype(np.float32) * 0.001, rtol=1e-6)
+
+        counts_dir = tmp_path / "counts"
+        counts_dir.mkdir()
+        counts_arr = load_dataset(counts_dir, product, "SR_ATMOS_OPACITY", "qa_atmos_opacity", "counts", data,
+                                  fill_value_file_area)
+        assert counts_arr.dtype == np.int16
+        assert counts_arr.attrs["calibration"] == "counts"
+        assert counts_arr.attrs["standard_name"] == "counts"
+        assert counts_arr.attrs["units"] == "1"
+        assert counts_arr.attrs["_FillValue"] == -9999
+        np.testing.assert_array_equal(counts_arr.values, data)
 
     @pytest.mark.parametrize(
         ("reader", "all_files"),

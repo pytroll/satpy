@@ -303,7 +303,7 @@ class LandsatL2FileHandler(BaseLandsatFileHandler):
             data.data = data.data.astype(np.float32)
             return data
 
-        if calibration == "radiance":
+        if calibration in ["radiance", "atmospheric_opacity"]:
             data.data = data.data * 0.001
             data.data = data.data.astype(np.float32)
             return data
