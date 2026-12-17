@@ -45,8 +45,8 @@ class SunZenithCorrectorBase(ModifierBase):
                     )
                     return vis
 
-        if not info.get("optional_datasets"):
-            # we were not given SZA, generate cos(SZA)
+        if len(projectables) < 2:
+            # we were not given SZA as a prerequisite or an optional prerequisite, generate cos(SZA)
             logger.debug("Computing sun zenith angles.")
             from .angles import get_cos_sza
             coszen = get_cos_sza(vis)

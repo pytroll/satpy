@@ -66,6 +66,8 @@ datasets:
     file_units: "degrees_north"
     standard_name: latitude
     coordinates: [dnb_longitude, dnb_latitude]
+  # Reflective bands have two entries each because `modifiers` applies to a whole entry: the SDR
+  # `reflectance` is already divided by cos(SZA), while `unnormalized_reflectance` and `radiance` are not.
   I01:
     name: I01
     wavelength: [0.600, 0.640, 0.680]
@@ -82,6 +84,18 @@ datasets:
         file_units: "1"
         units: "%"
         sunz_corrected: true
+  I01_unmodified:
+    name: I01
+    wavelength: [0.600, 0.640, 0.680]
+    dataset_groups: [SVI01]
+    file_type: generic_file
+    resolution: 371
+    coordinates: [i_longitude, i_latitude]
+    calibration:
+      unnormalized_reflectance:
+        standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
+        file_units: "1"
+        units: "%"
       radiance:
         standard_name: toa_outgoing_radiance_per_unit_wavelength
         file_units: W m-2 um-1 sr-1
@@ -101,6 +115,18 @@ datasets:
         file_units: "1"
         units: "%"
         sunz_corrected: true
+  I02_unmodified:
+    name: I02
+    wavelength: [0.845, 0.865, 0.884]
+    dataset_groups: [SVI02]
+    file_type: generic_file
+    resolution: 371
+    coordinates: [i_longitude, i_latitude]
+    calibration:
+      unnormalized_reflectance:
+        standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
+        file_units: "1"
+        units: "%"
       radiance:
         standard_name: toa_outgoing_radiance_per_unit_wavelength
         file_units: W m-2 um-1 sr-1
@@ -120,6 +146,18 @@ datasets:
         file_units: "1"
         units: "%"
         sunz_corrected: true
+  I03_unmodified:
+    name: I03
+    wavelength: [1.580, 1.610, 1.640]
+    dataset_groups: [SVI03]
+    file_type: generic_file
+    resolution: 371
+    coordinates: [i_longitude, i_latitude]
+    calibration:
+      unnormalized_reflectance:
+        standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
+        file_units: "1"
+        units: "%"
       radiance:
         standard_name: toa_outgoing_radiance_per_unit_wavelength
         file_units: W m-2 um-1 sr-1
@@ -167,6 +205,18 @@ datasets:
         file_units: "1"
         units: "%"
         sunz_corrected: true
+  M01_unmodified:
+    name: M01
+    wavelength: [0.402, 0.412, 0.422]
+    dataset_groups: [SVM01]
+    file_type: generic_file
+    resolution: 742
+    coordinates: [m_longitude, m_latitude]
+    calibration:
+      unnormalized_reflectance:
+        standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
+        file_units: "1"
+        units: "%"
       radiance:
         standard_name: toa_outgoing_radiance_per_unit_wavelength
         file_units: W m-2 um-1 sr-1
@@ -186,6 +236,18 @@ datasets:
         file_units: "1"
         units: "%"
         sunz_corrected: true
+  M02_unmodified:
+    name: M02
+    wavelength: [0.436, 0.445, 0.454]
+    dataset_groups: [SVM02]
+    file_type: generic_file
+    resolution: 742
+    coordinates: [m_longitude, m_latitude]
+    calibration:
+      unnormalized_reflectance:
+        standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
+        file_units: "1"
+        units: "%"
       radiance:
         standard_name: toa_outgoing_radiance_per_unit_wavelength
         file_units: W m-2 um-1 sr-1
@@ -205,6 +267,18 @@ datasets:
         file_units: "1"
         units: "%"
         sunz_corrected: true
+  M03_unmodified:
+    name: M03
+    wavelength: [0.478, 0.488, 0.498]
+    dataset_groups: [SVM03]
+    file_type: generic_file
+    resolution: 742
+    coordinates: [m_longitude, m_latitude]
+    calibration:
+      unnormalized_reflectance:
+        standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
+        file_units: "1"
+        units: "%"
       radiance:
         standard_name: toa_outgoing_radiance_per_unit_wavelength
         file_units: W m-2 um-1 sr-1
@@ -224,6 +298,18 @@ datasets:
         file_units: "1"
         units: "%"
         sunz_corrected: true
+  M04_unmodified:
+    name: M04
+    wavelength: [0.545, 0.555, 0.565]
+    dataset_groups: [SVM04]
+    file_type: generic_file
+    resolution: 742
+    coordinates: [m_longitude, m_latitude]
+    calibration:
+      unnormalized_reflectance:
+        standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
+        file_units: "1"
+        units: "%"
       radiance:
         standard_name: toa_outgoing_radiance_per_unit_wavelength
         file_units: W m-2 um-1 sr-1
@@ -243,6 +329,18 @@ datasets:
         file_units: "1"
         units: "%"
         sunz_corrected: true
+  M05_unmodified:
+    name: M05
+    wavelength: [0.662, 0.672, 0.682]
+    dataset_groups: [SVM05]
+    file_type: generic_file
+    resolution: 742
+    coordinates: [m_longitude, m_latitude]
+    calibration:
+      unnormalized_reflectance:
+        standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
+        file_units: "1"
+        units: "%"
       radiance:
         standard_name: toa_outgoing_radiance_per_unit_wavelength
         file_units: W m-2 um-1 sr-1
@@ -262,6 +360,18 @@ datasets:
         file_units: "1"
         units: "%"
         sunz_corrected: true
+  M06_unmodified:
+    name: M06
+    wavelength: [0.739, 0.746, 0.754]
+    dataset_groups: [SVM06]
+    file_type: generic_file
+    resolution: 742
+    coordinates: [m_longitude, m_latitude]
+    calibration:
+      unnormalized_reflectance:
+        standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
+        file_units: "1"
+        units: "%"
       radiance:
         standard_name: toa_outgoing_radiance_per_unit_wavelength
         file_units: W m-2 um-1 sr-1
@@ -281,6 +391,18 @@ datasets:
         file_units: "1"
         units: "%"
         sunz_corrected: true
+  M07_unmodified:
+    name: M07
+    wavelength: [0.846, 0.865, 0.885]
+    dataset_groups: [SVM07]
+    file_type: generic_file
+    resolution: 742
+    coordinates: [m_longitude, m_latitude]
+    calibration:
+      unnormalized_reflectance:
+        standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
+        file_units: "1"
+        units: "%"
       radiance:
         standard_name: toa_outgoing_radiance_per_unit_wavelength
         file_units: W m-2 um-1 sr-1
@@ -300,6 +422,18 @@ datasets:
         file_units: "1"
         units: "%"
         sunz_corrected: true
+  M08_unmodified:
+    name: M08
+    wavelength: [1.230, 1.240, 1.250]
+    dataset_groups: [SVM08]
+    file_type: generic_file
+    resolution: 742
+    coordinates: [m_longitude, m_latitude]
+    calibration:
+      unnormalized_reflectance:
+        standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
+        file_units: "1"
+        units: "%"
       radiance:
         standard_name: toa_outgoing_radiance_per_unit_wavelength
         file_units: W m-2 um-1 sr-1
@@ -319,6 +453,18 @@ datasets:
         file_units: "1"
         units: "%"
         sunz_corrected: true
+  M09_unmodified:
+    name: M09
+    wavelength: [1.371, 1.378, 1.386]
+    dataset_groups: [SVM09]
+    file_type: generic_file
+    resolution: 742
+    coordinates: [m_longitude, m_latitude]
+    calibration:
+      unnormalized_reflectance:
+        standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
+        file_units: "1"
+        units: "%"
       radiance:
         standard_name: toa_outgoing_radiance_per_unit_wavelength
         file_units: W m-2 um-1 sr-1
@@ -338,6 +484,18 @@ datasets:
         file_units: "1"
         units: "%"
         sunz_corrected: true
+  M10_unmodified:
+    name: M10
+    wavelength: [1.580, 1.610, 1.640]
+    dataset_groups: [SVM10]
+    file_type: generic_file
+    resolution: 742
+    coordinates: [m_longitude, m_latitude]
+    calibration:
+      unnormalized_reflectance:
+        standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
+        file_units: "1"
+        units: "%"
       radiance:
         standard_name: toa_outgoing_radiance_per_unit_wavelength
         file_units: W m-2 um-1 sr-1
@@ -357,6 +515,18 @@ datasets:
         file_units: "1"
         units: "%"
         sunz_corrected: true
+  M11_unmodified:
+    name: M11
+    wavelength: [2.225, 2.250, 2.275]
+    dataset_groups: [SVM11]
+    file_type: generic_file
+    resolution: 742
+    coordinates: [m_longitude, m_latitude]
+    calibration:
+      unnormalized_reflectance:
+        standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
+        file_units: "1"
+        units: "%"
       radiance:
         standard_name: toa_outgoing_radiance_per_unit_wavelength
         file_units: W m-2 um-1 sr-1
