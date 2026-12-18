@@ -147,18 +147,10 @@ palette colors for continuous data. To save a palettized image with mode
 ``P``, pass ``keep_palette=True`` to
 :meth:`Scene.save_datasets <satpy.scene.Scene.save_datasets>`.
 
-.. 8< v1.0
-
-.. deprecated:: 0.39
-
-   :class:`satpy.composites.lookup.ColorizeCompositor` and
-   :class:`satpy.composites.lookup.PaletteCompositor` applied the colormap
-   during compositing. They are deprecated in favor of a
-   :class:`~satpy.composites.core.SingleBandCompositor` with a
-   :func:`~satpy.enhancements.colormap.colorize` or
-   :func:`~satpy.enhancements.colormap.palettize` enhancement as shown above.
-
-.. >8 v1.0
+To migrate from the colormap compositors removed in Satpy 1.0, use
+:class:`~satpy.composites.core.SingleBandCompositor` with a
+:func:`~satpy.enhancements.colormap.colorize` or
+:func:`~satpy.enhancements.colormap.palettize` enhancement as shown above.
 
 DifferenceCompositor
 --------------------
