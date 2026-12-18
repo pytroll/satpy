@@ -644,15 +644,6 @@ def test_read_real_segment_zipped(compressed_seviri_hrit_files):
     res.compute()
 
 
-def to_upath(fsfile):
-    """Convert FSFile instance to UPath."""
-    from upath import UPath
-    fsfile_fs = fsfile.fs.to_dict()
-    fsfile_fs.pop("cls")
-    path = UPath(os.fspath(fsfile), **fsfile_fs)
-    return path
-
-
 @pytest.mark.filterwarnings("ignore:UPath 'zip' filesystem not explicitly implemented:UserWarning")
 def test_read_real_segment_zipped_with_upath(compressed_seviri_hrit_files):
     """Test reading a remote hrit segment passed as UPath."""
@@ -660,16 +651,13 @@ def test_read_real_segment_zipped_with_upath(compressed_seviri_hrit_files):
 
     info = dict(start_time=dt.datetime(2018, 2, 28, 15, 0), service="")
 
-    prologue = FSFile(fsspec.open(compressed_seviri_hrit_files["prologue"]))
-    prologue = to_upath(prologue)
+    prologue = FSFile(fsspec.open(compressed_seviri_hrit_files["prologue"])).to_upath()
     prologue_fh = HRITMSGPrologueFileHandler(prologue, info, dict())
 
-    epilogue = FSFile(fsspec.open(compressed_seviri_hrit_files["epilogue"]))
-    epilogue = to_upath(epilogue)
+    epilogue = FSFile(fsspec.open(compressed_seviri_hrit_files["epilogue"])).to_upath()
     epilogue_fh = HRITMSGEpilogueFileHandler(epilogue, info, dict())
 
-    segment = FSFile(fsspec.open(compressed_seviri_hrit_files["segment"]))
-    segment = to_upath(segment)
+    segment = FSFile(fsspec.open(compressed_seviri_hrit_files["segment"])).to_upath()
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", category=UserWarning, message="No orbit polynomial valid")
         filehandler = HRITMSGFileHandler(segment, info, dict(), prologue_fh, epilogue_fh)
