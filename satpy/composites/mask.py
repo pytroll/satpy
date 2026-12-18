@@ -25,15 +25,11 @@ class MaskingCompositor(GenericCompositor):
 
     _supported_modes = {"LA", "RGBA"}
 
-    def __init__(self, name, transparency=None, conditions=None, mode="LA",
+    def __init__(self, name, *, conditions=None, mode="LA",
                  **kwargs):
         """Collect custom configuration values.
 
         Kwargs:
-            transparency (dict): transparency for each cloud type as
-                                 key-value pairs in a dictionary.
-                                 Will be converted to `conditions`.
-                                 DEPRECATED.
             conditions (list): list of three items determining the masking
                                settings.
             mode (str, optional): Image mode to return.  For single-band input,
@@ -66,7 +62,7 @@ class MaskingCompositor(GenericCompositor):
                             {'method': 'isnan',
                              'transparency': 100}]
           >>> compositor = MaskingCompositor("masking compositor",
-                                             transparency=transparency)
+                                             conditions=conditions)
           >>> result = compositor([data, mask])
 
 
@@ -84,18 +80,9 @@ class MaskingCompositor(GenericCompositor):
         alpha channel, it will be discarded.
 
         """
-        if transparency:
-            LOG.warning("Using 'transparency' is deprecated in "
-                        "MaskingCompositor, use 'conditions' instead.")
-            self.conditions = []
-            for key, transp in transparency.items():
-                self.conditions.append({"method": "equal",
-                                        "value": key,
-                                        "transparency": transp})
-            LOG.info("Converted 'transparency' to 'conditions': %s",
-                     str(self.conditions))
-        else:
-            self.conditions = conditions
+        if "transparency" in kwargs:
+            raise TypeError("The 'transparency' argument was removed. Use 'conditions' instead.")
+        self.conditions = conditions
         if self.conditions is None:
             raise ValueError("Masking conditions not defined.")
         if mode not in self._supported_modes:

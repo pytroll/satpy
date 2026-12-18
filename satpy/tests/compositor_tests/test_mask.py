@@ -232,10 +232,8 @@ class TestMaskingCompositor:
         transparency = {0: 100, 1: 50}
         conditions = [{"method": "equal", "value": 0, "transparency": 100},
                       {"method": "equal", "value": 1, "transparency": 50}]
-        comp = MaskingCompositor("name", transparency=transparency.copy())
-        assert not hasattr(comp, "transparency")
-        # Transparency should be converted to conditions
-        assert comp.conditions == conditions
+        with pytest.raises(TypeError, match="transparency.*conditions"):
+            MaskingCompositor("name", transparency=transparency)
 
         # conditions defined
         comp = MaskingCompositor("name", conditions=conditions.copy())
