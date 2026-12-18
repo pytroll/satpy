@@ -4,7 +4,6 @@ from __future__ import annotations
 import logging
 import os
 import typing
-import warnings
 
 from satpy.aux_download import DataDownloadMixin
 from satpy.plugin_base import Plugin
@@ -57,21 +56,8 @@ class Writer(Plugin, DataDownloadMixin):
         Plugin.__init__(self, **kwargs)
         self.info = self.config.get("writer", {})
 
-        if "file_pattern" in self.info:
-            warnings.warn(
-                "Writer YAML config is using 'file_pattern' which "
-                "has been deprecated, use 'filename' instead.",
-                stacklevel=2
-            )
-            self.info["filename"] = self.info.pop("file_pattern")
-
-        if "file_pattern" in kwargs:
-            warnings.warn(
-                "'file_pattern' has been deprecated, use 'filename' instead.",
-                DeprecationWarning,
-                stacklevel=2
-            )
-            filename = kwargs.pop("file_pattern")
+        if "file_pattern" in self.info or "file_pattern" in kwargs:
+            raise ValueError("The 'file_pattern' writer option was removed. Use 'filename' instead.")
 
         # Use options from the config file if they weren't passed as arguments
         self.name = self.info.get("name", None) if name is None else name
