@@ -249,6 +249,53 @@ def test_make_fake_scene():
     assert sc["nine"].attrs.keys() >= {"please", "answer", "bad words", "area"}
 
 
+@pytest.fixture
+def reader_image():
+    """Create a small lazy image with reader metadata and projected coordinates."""
+    from satpy.tests.utils import FAKE_FILEHANDLER_END, FAKE_FILEHANDLER_START, make_fake_scene
+
+    attrs = {"platform_name": "test-platform", "sensor": "test-sensor", "units": "K",
+             "start_time": FAKE_FILEHANDLER_START, "end_time": FAKE_FILEHANDLER_END}
+    return make_fake_scene({"band": np.zeros((2, 3))}, daskify=True, common_attrs=attrs)["band"]
+
+
+def test_assert_reader_dataarray(reader_image):
+    """Check gridded and swath data without triggering Dask computations."""
+    from pyresample.geometry import SwathDefinition
+
+    from satpy.tests.utils import assert_maximum_dask_computes, assert_reader_dataarray
+
+    with assert_maximum_dask_computes(0):
+        assert_reader_dataarray(reader_image)
+        swath = reader_image.drop_vars(["x", "y"])
+        swath.attrs["area"] = SwathDefinition(lons=swath, lats=swath)
+        assert_reader_dataarray(swath)
+
+
+@pytest.mark.parametrize("key", ["area", "platform_name", "sensor", "start_time", "end_time", "units"])
+def test_assert_reader_dataarray_missing_attribute(reader_image, key):
+    """Identify the missing reader attribute."""
+    from satpy.tests.utils import assert_reader_dataarray
+
+    del reader_image.attrs[key]
+    with pytest.raises(AssertionError, match=key):
+        assert_reader_dataarray(reader_image)
+
+
+def test_assert_reader_dataarray_geometry(reader_image):
+    """Reject transposed, cropped or shifted images with stale area metadata."""
+    from satpy.tests.utils import assert_reader_dataarray
+
+    with pytest.raises(AssertionError, match="dimensions"):
+        assert_reader_dataarray(reader_image.transpose())
+    with pytest.raises(AssertionError, match="Area shape"):
+        assert_reader_dataarray(reader_image.isel(y=slice(1)))
+    with pytest.raises(AssertionError, match="Missing coordinate: y"):
+        assert_reader_dataarray(reader_image.drop_vars("y"))
+    with pytest.raises(AssertionError, match="x coordinate does not match area"):
+        assert_reader_dataarray(reader_image.assign_coords(x=reader_image.x + 1))
+
+
 class TestCheckSatpy:
     """Test the 'check_satpy' function."""
 

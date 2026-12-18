@@ -130,3 +130,4 @@ The following people have made contributions to this project:
 - [Mehmet Yağız Maktav (myagizmaktav)](https://github.com/myagizmaktav)
 - [maoji-y](https://github.com/maoji-y)
 - [rmz-oz (rmz-oz)](https://github.com/rmz-oz)
+- [mahdi-taghi](https://github.com/mahdi-taghi)
