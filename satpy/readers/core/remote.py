@@ -62,6 +62,10 @@ class FSFile(os.PathLike):
         try:
             kwargs = self._fs.to_dict()
             kwargs.pop("cls")
+            # fsspec's to_dict() includes the positional "args" of the filesystem;
+            # passing them as a keyword ends up in storage_options and breaks
+            # e.g. s3fs/aiobotocore
+            kwargs.pop("args", None)
         except AttributeError:
             kwargs = dict()
         return UPath(self._file, **kwargs)
