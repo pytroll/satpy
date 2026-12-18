@@ -523,15 +523,17 @@ class LandsatFiles:
         counts = self.counts[name]
         return np.where(counts == _fill_value(name), np.nan, counts.astype(np.float64))
 
-    # The file handlers are created directly, without a Scene, to test their errors.
-    # ``info_overrides`` replace values of the filename info, e.g. ``data_type="T"`` for a TIRS-only granule.
+    # The file handlers are created directly, without a Scene, to test their properties and errors.
 
-    def metadata_handler(self, **info_overrides):
+    def metadata_handler(self):
         """Create the metadata file handler."""
-        return self.product.metadata_handler(self.mtl, self.filename_info | info_overrides, {})
+        return self.product.metadata_handler(self.mtl, self.filename_info, {})
 
     def channel_handler(self, name, file_type=None, **info_overrides):
-        """Create the file handler of dataset ``name``, by default with the file type matching its name."""
+        """Create the file handler of dataset ``name``, by default with the file type matching its name.
+
+        ``info_overrides`` replace values of the filename info, e.g. ``data_type="T"`` for a TIRS-only granule.
+        """
         ftype_info = {"file_type": file_type or f"granule_{name}"}
         return self.product.channel_handler(self.paths[name], self.filename_info | info_overrides, ftype_info,
                                             self.metadata_handler())
@@ -573,7 +575,8 @@ def landsat_files(product, granules):
 # ----------------------------------------------------
 # Loading tests --------------------------------------
 # ----------------------------------------------------
-# Loading datasets through a Scene: availability of every dataset, and the attributes of the loaded bands.
+# Loading datasets through a Scene: auto-detection of the reader, availability of every dataset, the attributes of the
+# loaded bands, and filtering the files by time.
 
 # Attributes compared as dicts in a single assert, so that a failure shows all the differences at once
 
@@ -611,26 +614,6 @@ def test_all_datasets_load(product, landsat_files):
 
     scn.load(scn.available_dataset_names())
     assert {data_id["name"] for data_id in scn.keys()} == set(landsat_files.paths)
-
-
-def _bands_with_calibration(data_ids, calibration):
-    return {data_id["name"] for data_id in data_ids if data_id.get("calibration") == calibration}
-
-
-@pytest.mark.parametrize("product", product_params(), indirect=True)
-def test_unnormalized_reflectance_availability(product, landsat_files):
-    """Test that every level-1 reflective band, and no level-2 band, has the unnormalized reflectance calibration."""
-    # The calibration tests only load B4, the other bands are checked here from the reader configuration
-    data_ids = Scene(reader=product.reader, filenames=landsat_files.all_paths).all_dataset_ids()
-    unnormalized_bands = _bands_with_calibration(data_ids, "unnormalized_reflectance")
-    if product.level == 2:
-        assert not unnormalized_bands
-        return
-    # Every level-1 band has radiance, and the reflective bands are the ones without brightness temperature
-    reflective_bands = (_bands_with_calibration(data_ids, "radiance")
-                        - _bands_with_calibration(data_ids, "brightness_temperature"))
-    assert reflective_bands
-    assert unnormalized_bands == reflective_bands
 
 
 # The files are given to the Scene as paths, or as FSFile objects like files on remote file systems
@@ -734,27 +717,27 @@ def test_integer_datasets(product, landsat_files):
         np.testing.assert_array_equal(scn[name].values, counts, err_msg=name)
 
 
-@pytest.mark.parametrize("reader", READERS)
-def test_fill_values_configured(reader):
-    """Test every dataset of the reader YAML file has the fill value from the product guide."""
-    # The reader takes the fill values from its YAML file, a dataset without one fails to load
-    datasets = _reader_config(reader)["datasets"]
-
-    assert {name: info.get("fill_value", "missing") for name, info in datasets.items()} == {
-        name: _fill_value(name) for name in datasets}
-
+# ----------------------------------------------------
+# Reader configuration tests -------------------------
+# ----------------------------------------------------
+# The reader YAML files, checked without data files: their sensor names, wavelengths and fill values, and the file
+# patterns which tell the readers apart.
 
 @pytest.mark.parametrize("reader", READERS)
 def test_reader_config(reader):
-    """Test the reader YAML file has the lowercase sensor name and wavelengths in (min, central, max) order."""
+    """Test the sensor name, the wavelengths and the fill values of the datasets in the reader YAML file."""
+    datasets = _reader_config(reader)["datasets"]
     # Uppercase sensor names broke finding the sensor's composites and enhancements on case-sensitive file systems
     assert read_reader_config(next(configs_for_reader(reader)))["sensors"] == [
         next(product.sensor for product in PRODUCTS if product.reader == reader)]
     # The central wavelength of OLI-TIRS B11 used to be outside of the range
-    wavelengths = {name: info["wavelength"] for name, info in _reader_config(reader)["datasets"].items()
-                   if "wavelength" in info}
+    wavelengths = {name: info["wavelength"] for name, info in datasets.items() if "wavelength" in info}
     assert wavelengths
     assert {name: wl for name, wl in wavelengths.items() if not wl[0] < wl[1] < wl[2]} == {}
+    # The reader takes the fill values from its YAML file, which must be those of the product guide. A dataset without
+    # one fails to load.
+    assert {name: info.get("fill_value", "missing") for name, info in datasets.items()} == {
+        name: _fill_value(name) for name in datasets}
 
 
 # Files of the platforms and granule contents without a test granule, and the reader expected to recognise them
@@ -789,7 +772,8 @@ def test_file_patterns(expected_reader, filenames):
 # ----------------------------------------------------
 # Metadata and area tests ----------------------------
 # ----------------------------------------------------
-# Values read from the metadata file, and the areas built from it: UTM, panchromatic and polar stereographic.
+# Values read from the metadata file, and the areas built from it: panchromatic, polar stereographic and TIRS-only
+# (thermal grid). The UTM areas of the other bands are checked by test_basic_load.
 
 @pytest.mark.parametrize("product", product_params(), indirect=True)
 def test_metadata(product, landsat_files):
@@ -802,18 +786,11 @@ def test_metadata(product, landsat_files):
     assert product.calibration.items() <= mda.band_calibration.items()
 
 
-@pytest.mark.parametrize("product", product_params(), indirect=True)
-def test_area_def(product, landsat_files):
-    """Test the area of the bands built from the metadata file."""
-    # The reader builds the area from the resolution of the dataset, the panchromatic grid is covered by test_pan_band
-    resolution = landsat_files.config["datasets"][SPECTRAL]["resolution"]
-    assert landsat_files.metadata_handler().build_area_def(resolution) == product.area
-
-
 @pytest.mark.parametrize("product", product_params("pan_extent"), indirect=True)
 def test_pan_band(product, landsat_files):
     """Test the panchromatic band and its ETM+ gap mask get their own, finer area."""
-    # The area is chosen by the resolution of the dataset, B8_GM used to get the reflective area (#3589)
+    # The area is chosen by the resolution of the dataset, B8_GM used to get the reflective area (#3589). The area of
+    # the other bands is checked by test_basic_load.
     names = sorted(PAN_DATASETS & landsat_files.paths.keys())
     scn = landsat_files.load(names, calibration="counts")
 
@@ -821,14 +798,37 @@ def test_pan_band(product, landsat_files):
         name: (PAN_SHAPE, product.pan_area) for name in names}
 
 
-def _polar_metadata_handler(directory, true_scale_lat):
-    # The Antarctic metadata file with another TRUE_SCALE_LAT, from which the reader picks the projection. There is no
-    # Arctic test file, so it is made from the Antarctic one by changing the sign of the latitude, which keeps the
-    # extents the same.
+# There are no Arctic and no TIRS-only test files, they are made from the Antarctic and the OLI-TIRS level-1 ones
+OLI_TIRS_L1 = next(product for product in PRODUCTS if product.id == "oli_tirs_l1")
+TIRS_ONLY_PREFIX = "LT08" + OLI_TIRS_L1.prefix[4:]
+
+
+def _polar_mtl(directory, true_scale_lat):
+    # The Antarctic metadata file with another TRUE_SCALE_LAT, from which the reader picks the projection. The Arctic
+    # one is made by changing the sign of the latitude, which keeps the extents the same.
     mtl = directory / "LC08_L1GT_132122_20220301_20220308_02_T2_MTL.xml"
     with open(os.path.join(ETC_DIR, "antarctic_metadata.xml")) as antarctic_mtl:
         mtl.write_text(antarctic_mtl.read().replace("-71.00000", true_scale_lat))
-    return LandsatL1MetadataFileHandler(os.fspath(mtl), _filename_info("oli_tirs_l1_tif", mtl), {})
+    return os.fspath(mtl)
+
+
+def _tirs_only_mtl(directory, grids=("PANCHROMATIC", "REFLECTIVE")):
+    # TIRS-only metadata files have neither the panchromatic nor the reflective grid, no saturation flags and only the
+    # rescaling factors of the thermal bands. The removed ``grids`` can include the thermal grid, for a metadata file
+    # without any grid.
+    tree = ET.parse(os.path.join(ETC_DIR, OLI_TIRS_L1.mtl))
+    projection, image, rescaling = (tree.find(f".//{section}") for section in (
+        "PROJECTION_ATTRIBUTES", "IMAGE_ATTRIBUTES", "LEVEL1_RADIOMETRIC_RESCALING"))
+    grid_tags = {f"{prefix}{grid}{suffix}" for grid in grids
+                 for prefix, suffix in (("GRID_CELL_SIZE_", ""), ("", "_LINES"), ("", "_SAMPLES"))}
+    removed = ([(projection, elem) for elem in projection if elem.tag in grid_tags]
+               + [(image, elem) for elem in image if elem.tag.startswith("SATURATION_BAND_")]
+               + [(rescaling, elem) for elem in rescaling if not elem.tag.endswith(("_BAND_10", "_BAND_11"))])
+    for parent, elem in removed:
+        parent.remove(elem)
+    mtl = os.fspath(directory / f"{TIRS_ONLY_PREFIX}_MTL.xml")
+    tree.write(mtl, encoding="unicode")
+    return mtl
 
 
 @pytest.mark.parametrize(("true_scale_lat", "epsg", "description"), [
@@ -839,7 +839,8 @@ def _polar_metadata_handler(directory, true_scale_lat):
 ])
 def test_polar_area_def(tmp_path, true_scale_lat, epsg, description):
     """Test the polar stereographic areas used instead of UTM in the Antarctic and the Arctic."""
-    mda = _polar_metadata_handler(tmp_path, true_scale_lat)
+    mtl = _polar_mtl(tmp_path, true_scale_lat)
+    mda = LandsatL1MetadataFileHandler(mtl, _filename_info(OLI_TIRS_L1.reader, mtl), {})
 
     # The reflective (30 m) and panchromatic (15 m) grids
     areas = {resolution: mda.build_area_def(resolution) for resolution in (30, 15)}
@@ -849,92 +850,75 @@ def test_polar_area_def(tmp_path, true_scale_lat, epsg, description):
         15: (epsg, description, (-138307.5, 590392.5, 61207.5, 808807.5))}
 
 
-def test_polar_area_def_unsupported(tmp_path):
-    """Test a TRUE_SCALE_LAT other than the two allowed by the format raises a clear error."""
-    mda = _polar_metadata_handler(tmp_path, "-70.00000")
-
-    with pytest.raises(ValueError, match="Unsupported polar stereographic projection with TRUE_SCALE_LAT = -70.0"):
-        mda.build_area_def(30)
-
-
-# There is no TIRS-only test granule, it is made from the OLI-TIRS one
-OLI_TIRS_L1 = next(product for product in PRODUCTS if product.id == "oli_tirs_l1")
-TIRS_ONLY_PREFIX = "LT08" + OLI_TIRS_L1.prefix[4:]
-
-
-def _tirs_only_mtl(directory, grids=("PANCHROMATIC", "REFLECTIVE")):
-    # TIRS-only metadata files have neither the panchromatic nor the reflective grid, and only the calibration of the
-    # thermal bands. The removed ``grids`` can include the thermal grid, to get a metadata file without any grid.
-    tree = ET.parse(os.path.join(ETC_DIR, OLI_TIRS_L1.mtl))
-    root = tree.getroot()
-    grid_tags = {f"{prefix}{grid}{suffix}" for grid in grids
-                 for prefix, suffix in (("GRID_CELL_SIZE_", ""), ("", "_LINES"), ("", "_SAMPLES"))}
-    for section in ("PROJECTION_ATTRIBUTES", "IMAGE_ATTRIBUTES", "LEVEL1_RADIOMETRIC_RESCALING"):
-        parent = root.find(f".//{section}")
-        for elem in list(parent):
-            if elem.tag in grid_tags or elem.tag.startswith(("SATURATION_BAND_", "REFLECTANCE_")) or (
-                    elem.tag.startswith("RADIANCE_") and not elem.tag.endswith(("_BAND_10", "_BAND_11"))):
-                parent.remove(elem)
-    mtl = os.fspath(directory / f"{TIRS_ONLY_PREFIX}_MTL.xml")
-    tree.write(mtl, encoding="unicode")
-    return mtl
-
-
-def test_tirs_only_area_def(granules, tmp_path):
-    """Test the thermal bands of TIRS-only granules get the area of the thermal grid, the only one in their metadata."""
+def test_tirs_only_granule(granules, tmp_path):
+    """Test the thermal bands of TIRS-only granules calibrate and get the thermal grid, the only one in the metadata."""
     # Building the area failed when the metadata file had no reflective grid
-    thermal_file = granules(OLI_TIRS_L1).paths[OLI_TIRS_L1.thermal]
-    tirs_only_file = shutil.copy(thermal_file, tmp_path / os.path.basename(thermal_file).replace(OLI_TIRS_L1.prefix,
-                                                                                                  TIRS_ONLY_PREFIX))
+    name = OLI_TIRS_L1.thermal
+    landsat_files = granules(OLI_TIRS_L1)
+    tirs_only_file = shutil.copy(landsat_files.paths[name], tmp_path / os.path.basename(
+        landsat_files.paths[name]).replace(OLI_TIRS_L1.prefix, TIRS_ONLY_PREFIX))
     scn = Scene(reader=OLI_TIRS_L1.reader, filenames=[os.fspath(tirs_only_file), _tirs_only_mtl(tmp_path)])
-    scn.load([OLI_TIRS_L1.thermal], calibration="counts")
+    scn.load([name], calibration="brightness_temperature")
 
-    assert scn[OLI_TIRS_L1.thermal].attrs["area"] == OLI_TIRS_L1.area
+    assert scn[name].attrs["area"] == OLI_TIRS_L1.area
+    # The calibration coefficients of the thermal band are found without those of the OLI bands
+    expected = _l1_brightness_temperature(landsat_files.counts_with_nan(name), OLI_TIRS_L1.calibration[name])
+    np.testing.assert_allclose(scn[name].values, expected, rtol=1e-5, atol=1e-4)
 
 
-def test_area_def_without_grid(tmp_path):
-    """Test a metadata file without any grid raises a clear error."""
-    mtl = _tirs_only_mtl(tmp_path, grids=("PANCHROMATIC", "REFLECTIVE", "THERMAL"))
+@pytest.mark.parametrize(("write_mtl", "arg", "match"), [
+    pytest.param(_polar_mtl, "-70.00000", "Unsupported polar stereographic projection with TRUE_SCALE_LAT = -70.0",
+                 id="unsupported_polar_projection"),
+    pytest.param(_tirs_only_mtl, ("PANCHROMATIC", "REFLECTIVE", "THERMAL"),
+                 "No reflective or thermal grid found in metadata", id="no_grid"),
+])
+def test_area_def_errors(tmp_path, write_mtl, arg, match):
+    """Test metadata files with a polar projection the format doesn't allow, or without any grid, raise clear errors."""
+    mtl = write_mtl(tmp_path, arg)
     mda = LandsatL1MetadataFileHandler(mtl, _filename_info(OLI_TIRS_L1.reader, mtl), {})
 
-    with pytest.raises(ValueError, match="No reflective or thermal grid found in metadata"):
+    with pytest.raises(ValueError, match=match):
         mda.build_area_def(30)
 
 
 # ----------------------------------------------------
 # File handler tests ---------------------------------
 # ----------------------------------------------------
-# The file handlers, created directly without a Scene: their bands, and the errors they raise for invalid file
-# types, channels which are not in the file and unknown calibrations.
+# The file handlers, created directly without a Scene: their spectral and thermal bands, and the errors they raise for
+# invalid file types, channels which are not in the file and unknown calibrations.
 
-def _available_bands_with_calibration(landsat_files, *calibrations):
-    scn = Scene(reader=landsat_files.product.reader, filenames=landsat_files.all_paths)
-    return set().union(*(_bands_with_calibration(scn.available_dataset_ids(), cal) for cal in calibrations))
+def _bands_with_calibration(data_ids, calibration):
+    return {data_id["name"] for data_id in data_ids if data_id.get("calibration") == calibration}
 
 
 @pytest.mark.parametrize("product", product_params(), indirect=True)
-def test_channel_handler_bands(landsat_files):
-    """Test the spectral and thermal bands of the file handler are the bands available from the reader YAML file."""
-    # The spectral bands are those with a reflectance calibration, the thermal bands those with a brightness temperature
+def test_band_calibrations(product, landsat_files):
+    """Test the spectral and thermal bands of the file handler have the calibrations of their kind in the YAML file."""
+    # The calibration tests only load B4 and one thermal band, the calibrations of the other bands are checked here
     handler = landsat_files.channel_handler(SPECTRAL)
+    spectral, thermal = set(handler.spectral_bands), set(handler.thermal_bands)
+    if product.level == 1:
+        # Level-1 reflectance is not normalized by the solar zenith angle, and every level-1 band has radiance
+        expected = {"unnormalized_reflectance": spectral, "reflectance": set(), "radiance": spectral | thermal}
+    else:
+        expected = {"unnormalized_reflectance": set(), "reflectance": spectral}
+    # 8< v1.0
+    # The deprecated level-1 'reflectance' is the unnormalized reflectance
+    expected["reflectance"] = spectral
+    # >8 v1.0
+    expected["brightness_temperature"] = thermal
 
-    assert (set(handler.spectral_bands), set(handler.thermal_bands)) == (
-        _available_bands_with_calibration(landsat_files, "reflectance", "unnormalized_reflectance"),
-        _available_bands_with_calibration(landsat_files, "brightness_temperature"))
+    data_ids = Scene(reader=product.reader, filenames=landsat_files.all_paths).available_dataset_ids()
+    assert {calibration: _bands_with_calibration(data_ids, calibration) for calibration in expected} == expected
 
 
 @pytest.mark.parametrize("product", product_params(), indirect=True)
-def test_channel_handler_rejects_invalid_file_type(landsat_files):
-    """Test the channel file handler refuses invalid file types."""
+def test_channel_handler_errors(landsat_files):
+    """Test the channel file handler refuses invalid file types, the band of another file and unknown calibrations."""
     with pytest.raises(ValueError, match="Invalid file type: granule-b05"):
         landsat_files.channel_handler(SPECTRAL, file_type="granule-b05")
 
-
-@pytest.mark.parametrize("product", product_params(), indirect=True)
-def test_channel_handler_rejects_bad_requests(landsat_files):
-    """Test the channel file handler refuses a band from the file of another band, and unknown calibrations."""
     handler = landsat_files.channel_handler(SPECTRAL)
-
     with pytest.raises(ValueError, match=f"Requested channel B5 does not match the reader channel {SPECTRAL}"):
         handler.get_dataset({"name": "B5", "calibration": "counts"}, {})
     # Unknown calibrations used to return None instead of the data
