@@ -144,6 +144,8 @@ file_types:
       variable_transforms:
         accumulation_start_times:
           seconds_to_datetime: true
+        flash_accumulation:
+          astype: float32
       swath_coordinates:
         azimuth: 'x'
         elevation: 'y'
