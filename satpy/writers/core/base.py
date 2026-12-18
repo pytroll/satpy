@@ -158,10 +158,7 @@ class Writer(Plugin, DataDownloadMixin):
             datasets: Iterable of `xarray.DataArray` objects to save using
                 this writer.
             compute: If `True` (default), compute all the saves to
-                disk. If `False` then the return value is either
-                a :doc:`dask:delayed` object or two lists to
-                be passed to a :func:`dask.array.store` call.
-                See return values below for more details.
+                disk. If `False`, return the Dask work for later computation.
             **kwargs: Keyword arguments to pass to `save_dataset`. See that
                 documentation for more details.
 
@@ -169,12 +166,13 @@ class Writer(Plugin, DataDownloadMixin):
             Value returned depends on `compute` keyword argument. If
             `compute` is `True` the value is the result of either a
             :func:`dask.array.store` operation or a :doc:`dask:delayed`
-            compute, typically this is `None`. If `compute` is `False` then
-            the result is either a :doc:`dask:delayed` object that can be
-            computed with `delayed.compute()` or a two element tuple of
-            sources and targets to be passed to :func:`dask.array.store`. If
-            `targets` is provided then it is the caller's responsibility to
-            close any objects that have a "close" method.
+            compute, typically this is `None`.
+            If `compute` is `False`, the result is a list of Dask arrays or delayed
+            objects, or a tuple of two lists containing sources and targets.
+            Pass it as an element of the iterable given to
+            :func:`~satpy.writers.core.compute.compute_writer_results`.
+            When computing directly, the caller must close any targets that
+            have a ``close`` method.
 
         """
         sources = []
@@ -218,9 +216,7 @@ class Writer(Plugin, DataDownloadMixin):
             fill_value: Replace invalid values in the dataset with this fill
                 value if applicable to this writer.
             compute: If `True` (default), compute and save the dataset.
-                If `False` return either a :doc:`dask:delayed`
-                object or tuple of (source, target). See the
-                return values below for more information.
+                If `False`, return the Dask work for later computation.
             units: If not None, will convert the dataset to
                 the given unit using pint-xarray before
                 saving. Default is not to do any
@@ -231,12 +227,12 @@ class Writer(Plugin, DataDownloadMixin):
             Value returned depends on `compute`. If `compute` is `True` then
             the return value is the result of computing a
             :doc:`dask:delayed` object or running :func:`dask.array.store`.
-            If `compute` is `False` then the returned value is either a
-            :doc:`dask:delayed` object that can be computed using
-            `delayed.compute()` or a tuple of (source, target) that should be
-            passed to :func:`dask.array.store`. If target is provided the
-            caller is responsible for calling `target.close()` if the target
-            has this method.
+            If `compute` is `False`, the result is a list of Dask arrays or delayed
+            objects, or a tuple of two lists containing sources and targets.
+            Pass it as an element of the iterable given to
+            :func:`~satpy.writers.core.compute.compute_writer_results`.
+            When computing directly, the caller must close any targets that
+            have a ``close`` method.
 
         """
         raise NotImplementedError(

@@ -158,9 +158,9 @@ class GeoTIFFWriter(ImageWriter):
                 creation ``filename`` keyword argument, this filename does not
                 get formatted with data attributes.
             compute: Compute dask arrays and save the image
-                immediately. If ``False`` then the return value can be passed
-                to :func:`~satpy.writers.core.compute.compute_writer_results` to do the
-                computation. This is useful when multiple images may share
+                immediately. If ``False``, pass the return value as an element
+                of the iterable given to :func:`~satpy.writers.core.compute.compute_writer_results`.
+                This is useful when multiple images may share
                 input calculations where dask can benefit from not repeating
                 them multiple times. Defaults to ``True`` in the writer by
                 itself, but is typically passed as ``False`` by callers where

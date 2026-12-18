@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import os
-import warnings
 from collections.abc import Iterable
 from typing import Any
 
@@ -30,7 +29,6 @@ def split_results(
     3. A two-element tuple where the first element is a collection of dask
        Arrays and the second is a collection of array-like file objects of
        the same size.
-    4. A list made up of the above.
 
     """
     sources = []
@@ -44,29 +42,8 @@ def split_results(
         elif isinstance(result, list):
             delayeds_or_arrays.extend(result)
         else:
-            # Satpy 1.0 error message:
-            # raise ValueError(f"Unexpected result from Satpy writer: {result!r}")
-            # Satpy <1.0 warning:
-            warnings.warn(f"Unexpected result from Satpy writer: {result!r}. "
-                          "This form of result is no longer supported and will be removed in Satpy 1.0. "
-                          "See docstring for expected values and https://github.com/pytroll/satpy/pull/3215 "
-                          "for details.",
-                          stacklevel=2)
-            flat_results = _flatten(result)
-            sources.extend([res for res in flat_results if isinstance(res, da.Array)])
-            targets.extend([res for res in flat_results if not isinstance(res, (da.Array, Delayed))])
-            delayeds_or_arrays.extend([res for res in flat_results if isinstance(res, Delayed)])
+            raise ValueError(f"Unexpected result from Satpy writer: {result!r}")
     return sources, targets, delayeds_or_arrays
-
-
-def _flatten(results):
-    # Remove in Satpy 1.0
-    out = []
-    if isinstance(results, (list, tuple)):
-        for itm in results:
-            out.extend(_flatten(itm))
-        return out
-    return [results]
 
 
 def group_results_by_output_file(sources, targets):
@@ -91,11 +68,12 @@ def group_results_by_output_file(sources, targets):
         ...         targ.close()
         ...     return obj
         >>> (srcs, targs) = sc.save_datasets(writer="ninjogeotiff", compute=False, **ninjo_tags)
+        >>> wrapped = []
         >>> for (src, targ) in group_results_by_output_file(srcs, targs):
         ...     delayed_store = da.store(src, targ, compute=False)
         ...     wrapped_store = closer(delayed_store, targ)
         ...     wrapped.append(wrapped_store)
-        >>> compute_writer_results(wrapped)
+        >>> compute_writer_results([wrapped])
 
     In the wrapper you can do other useful tasks, such as writing a log message
     or moving files to a different directory.
