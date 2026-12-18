@@ -24,6 +24,7 @@ reader:
         - emissivity
         - cloud_distance
         - atmospheric_transmittance
+        - atmospheric_opacity
         - counts
       transitive: true
     modifiers:
@@ -415,6 +416,13 @@ datasets:
     name: qa_atmos_opacity
     sensor: tm
     resolution: 30
+    calibration:
+      atmospheric_opacity:
+        standard_name: atmospheric_opacity
+        units: "1"
+      counts:
+        standard_name: counts
+        units: "1"
     file_type: granule_qa_atmos_opacity
     fill_value: -9999
 
