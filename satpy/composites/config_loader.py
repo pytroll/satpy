@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 import os
 import warnings
+from contextvars import ContextVar
 from functools import lru_cache, update_wrapper
 from typing import Callable, Iterable
 
@@ -17,6 +18,7 @@ from satpy.dataset.dataid import minimal_default_keys_config
 from satpy.utils import recursive_dict_update
 
 logger = logging.getLogger(__name__)
+_loading_sensors: ContextVar[tuple[str, ...]] = ContextVar("_loading_sensors", default=())
 
 
 def _convert_dep_info_to_data_query(dep_info):
@@ -156,6 +158,24 @@ class _ModifierConfigHelper:
                                "'{}'".format(composite_configs))
 
 
+def _load_sensor_dependencies(sensor_name, composite_configs):
+    sensor_deps = sensor_name.split("/")[:-1]
+    if not sensor_deps:
+        return {}, {}, None
+
+    loading = _loading_sensors.get()
+    for sensor_dep in sensor_deps:
+        if sensor_dep in loading:
+            cycle = " -> ".join((*loading[loading.index(sensor_dep):], sensor_dep))
+            raise ValueError(
+                f"Circular sensor dependency detected while loading composite configuration: "
+                f"{cycle} (sensor_name={sensor_name!r} in {composite_configs})."
+            )
+        dep_comps, dep_mods, dep_id_keys = load_compositor_configs_for_sensor(sensor_dep)
+    # the last parent should include all of its parents so only add the last one
+    return dep_comps.copy(), dep_mods.copy(), dep_id_keys
+
+
 def _load_config(composite_configs):
     if not isinstance(composite_configs, (list, tuple)):
         composite_configs = [composite_configs]
@@ -171,18 +191,9 @@ def _load_config(composite_configs):
                      composite_configs)
         return {}, {}, {}
 
-    sensor_compositors = {}
-    sensor_modifiers = {}
-
-    dep_id_keys = None
-    sensor_deps = sensor_name.split("/")[:-1]
-    if sensor_deps:
-        # get dependent
-        for sensor_dep in sensor_deps:
-            dep_comps, dep_mods, dep_id_keys = load_compositor_configs_for_sensor(sensor_dep)
-        # the last parent should include all of its parents so only add the last one
-        sensor_compositors.update(dep_comps)
-        sensor_modifiers.update(dep_mods)
+    sensor_compositors, sensor_modifiers, dep_id_keys = _load_sensor_dependencies(
+        sensor_name, composite_configs
+    )
 
     id_keys = _get_sensor_id_keys(conf, dep_id_keys)
     mod_config_helper = _ModifierConfigHelper(sensor_modifiers, id_keys)
@@ -261,7 +272,12 @@ def load_compositor_configs_for_sensor(sensor_name: str) -> tuple[dict[str, dict
         logger.debug("No composite config found called %s",
                      config_filename)
         return {}, {}, minimal_default_keys_config
-    return _load_config(composite_configs)
+    loading = _loading_sensors.get()
+    token = _loading_sensors.set((*loading, sensor_name))
+    try:
+        return _load_config(composite_configs)
+    finally:
+        _loading_sensors.reset(token)
 
 
 def load_compositor_configs_for_sensors(sensor_names: Iterable[str]) -> tuple[dict[str, dict], dict[str, dict]]:
