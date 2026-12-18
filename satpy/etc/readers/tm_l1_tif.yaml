@@ -8,26 +8,6 @@ reader:
   sensors: [tm]
   default_channels: []
   reader: !!python/name:satpy.readers.core.yaml_reader.FileYAMLReader
-  data_identification_keys:
-    name:
-      required: true
-    wavelength:
-      type: !!python/name:satpy.dataset.dataid.WavelengthRange
-    resolution:
-      transitive: false
-    calibration:
-      enum:
-        # 8< v1.0
-        - reflectance
-        # >8 v1.0
-        - unnormalized_reflectance
-        - brightness_temperature
-        - radiance
-        - counts
-      transitive: true
-    modifiers:
-      default: []
-      type: !!python/name:satpy.dataset.dataid.ModifierTuple
 
 file_types:
     # Spectral bands
@@ -147,7 +127,7 @@ datasets:
   B1:
     name: B1
     sensor: tm
-    wavelength: [0.450, 0.48, 0.520]
+    wavelength: [0.450, 0.485, 0.520]
     resolution: 30
     calibration:
       # 8< v1.0

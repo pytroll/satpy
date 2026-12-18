@@ -700,6 +700,8 @@ class TestLandsat:
         assert scn[spectral_name].shape == (100, 100)
         assert scn[spectral_name].attrs["area"] == area
         assert scn[spectral_name].attrs["saturated"]
+        assert "band" not in scn[spectral_name].coords
+        assert "bands" not in scn[spectral_name].coords
         if thermal_name is not None:
             assert scn[thermal_name].shape == (100, 100)
             assert scn[thermal_name].attrs["area"] == area
@@ -1343,6 +1345,37 @@ class TestLandsat:
         assert counts_arr.attrs["units"] == "1"
         assert counts_arr.attrs["_FillValue"] == -9999
         np.testing.assert_array_equal(counts_arr.values, data)
+
+    @pytest.mark.parametrize("reader", ALL_LANDSAT_READERS)
+    def test_wavelengths(self, reader):
+        """Test that all configured Landsat dataset wavelengths satisfy min < central < max."""
+        yaml_reader = load_reader(next(configs_for_reader(reader)))
+        for data_id in yaml_reader.all_ids:
+            if (wl := data_id.get("wavelength")) is not None:
+                assert wl.min < wl.central < wl.max
+
+    @pytest.mark.parametrize(
+        ("CH_reader_class", "MD_reader_class", "spectral_file", "mda_file", "filename_info"),
+        [
+            pytest.param(
+                OLITIRSL1FileHandler, LandsatL1MetadataFileHandler,
+                lf("oli_tirs_l1_b4_file"), lf("oli_tirs_l1_mda_file"),
+                get_filename_info(oli_tirs_l1_date, "L1TP", "08", "C"), id="oli_tirs_l1",
+            ),
+            pytest.param(
+                OLITIRSL2FileHandler, LandsatL2MetadataFileHandler,
+                lf("oli_tirs_l2_b4_file"), lf("oli_tirs_l2_mda_file"),
+                get_filename_info(oli_tirs_l2_date, "L2SP", "09", "C"), id="oli_tirs_l2",
+            ),
+        ],
+    )
+    def test_unknown_calibration(self, CH_reader_class, MD_reader_class, spectral_file, mda_file, filename_info):
+        """Test that calibrate raises ValueError on an unknown calibration."""
+        good_mda = MD_reader_class(mda_file, filename_info, {})
+        rdr = CH_reader_class(spectral_file, filename_info, self.ftype_info, good_mda)
+
+        with pytest.raises(ValueError, match="Unknown calibration: invalid"):
+            rdr.calibrate(xr.DataArray(da.zeros((2, 2))), "invalid")
 
     @pytest.mark.parametrize(
         ("reader", "all_files"),

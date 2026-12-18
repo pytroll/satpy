@@ -402,7 +402,7 @@ datasets:
   B11:
     name: B11
     sensor: oli_tirs
-    wavelength: [11.5, 11.205, 12.51]
+    wavelength: [11.5, 12.005, 12.51]
     resolution: 30
     calibration:
       brightness_temperature:
