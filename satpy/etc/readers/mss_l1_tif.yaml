@@ -8,25 +8,6 @@ reader:
   sensors: [mss]
   default_channels: []
   reader: !!python/name:satpy.readers.core.yaml_reader.FileYAMLReader
-  data_identification_keys:
-    name:
-      required: true
-    wavelength:
-      type: !!python/name:satpy.dataset.dataid.WavelengthRange
-    resolution:
-      transitive: false
-    calibration:
-      enum:
-        # 8< v1.0
-        - reflectance
-        # >8 v1.0
-        - unnormalized_reflectance
-        - radiance
-        - counts
-      transitive: true
-    modifiers:
-      default: []
-      type: !!python/name:satpy.dataset.dataid.ModifierTuple
 
 file_types:
     # Spectral bands
