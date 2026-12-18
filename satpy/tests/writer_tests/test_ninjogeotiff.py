@@ -686,7 +686,11 @@ def test_write_and_read_file_units(image_small_mid_atlantic_K_L, tmp_path, caplo
     assert ("Writing F to ninjogeotiff headers, but data attributes have unit K. No conversion applied.") in caplog.text
 
 
-def test_write_and_read_polar_stereographic_central_meridian(image_small_mid_atlantic_L, tmp_path):
+@pytest.mark.parametrize("params", [
+    pytest.param({"k_0": 0.994}, id="variant-A"),  # EPSG: 8802
+    pytest.param({"lat_ts": 60}, id="variant-B"),  # EPSG: 8833
+])
+def test_write_and_read_polar_stereographic_central_meridian(image_small_mid_atlantic_L, tmp_path, params):
     """Test polar stereographic central meridian is written to the GEOTIFF."""
     import rasterio
 
@@ -694,7 +698,7 @@ def test_write_and_read_polar_stereographic_central_meridian(image_small_mid_atl
 
     area = create_area_def(
         "test-area-polar-stereo-lon-10",
-        {"proj": "stere", "lat_0": 90, "lon_0": 10, "lat_ts": 60, "ellps": "WGS84"},
+        {"proj": "stere", "lat_0": 90, "lon_0": 10, "ellps": "WGS84", **params},
         units="m",
         shape=(10, 20),
         resolution=1000,
@@ -825,6 +829,16 @@ def test_get_central_meridian(ntg1, ntg2, ntg3, ntg_latlon, ntg_northpole):
         # latlon area has no central meridian
         ntg_latlon.get_central_meridian()
     assert ntg_northpole.get_central_meridian() == pytest.approx(0.0)
+
+
+def test_get_central_meridian_missing(ntg1, monkeypatch):
+    """Raise KeyError when the CRS lacks a central meridian."""
+    area = Mock()
+    area.crs.coordinate_operation.params = []
+    monkeypatch.setitem(ntg1.dataset.attrs, "area", area)
+
+    with pytest.raises(KeyError, match="Central meridian not found"):
+        ntg1.get_central_meridian()
 
 
 def test_get_color_depth(ntg1, ntg2, ntg3, ntg_weird, ntg_rgba, ntg_cmyk):
