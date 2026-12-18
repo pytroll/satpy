@@ -195,4 +195,4 @@ class TestHSAFNCReader:
         area = data.attrs["area"]
         assert isinstance(area, AreaDefinition)
         assert area.area_id == "msg_seviri_iodc_3km"
-        assert area.proj_dict["lon_0"] == 0.0
+        assert area.crs.to_cf()["longitude_of_projection_origin"] == 0.0

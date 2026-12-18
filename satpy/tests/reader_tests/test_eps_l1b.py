@@ -49,12 +49,13 @@ def create_sections(structure):
 class BaseTestCaseEPSL1B():
     """Base class for EPS l1b test case."""
 
-    def _create_structure(self):
+    @classmethod
+    def _create_structure(cls):
         structure = [(1, ("mphr", 0)), (1, ("sphr", 0)), (11, ("ipr", 0)),
                      (1, ("geadr", 1)), (1, ("geadr", 2)), (1, ("geadr", 3)),
                      (1, ("geadr", 4)), (1, ("geadr", 5)), (1, ("geadr", 6)),
                      (1, ("geadr", 7)), (1, ("giadr", 1)), (1, ("giadr", 2)),
-                     (1, ("veadr", 1)), (self.scan_lines, ("mdr", 2))]
+                     (1, ("veadr", 1)), (cls.scan_lines, ("mdr", 2))]
         sections = create_sections(structure)
         return sections
 
@@ -72,18 +73,19 @@ class TestEPSL1B(BaseTestCaseEPSL1B):
     earth_views = 2048
 
     @pytest.fixture(scope="class")
-    def file_handler(self, tmp_dir):
+    @classmethod
+    def file_handler(cls, tmp_dir):
         """Set up the tests."""
         # ipr is not present in the xml format ?
 
-        sections = self._create_structure()
+        sections = cls._create_structure()
         sections[("mphr", 0)]["TOTAL_MDR"] = (b"TOTAL_MDR                     =   " +
-                                              bytes(str(self.scan_lines), encoding="ascii") +
+                                              bytes(str(cls.scan_lines), encoding="ascii") +
                                               b"\n")
         sections[("mphr", 0)]["SPACECRAFT_ID"] = b"SPACECRAFT_ID                 = M03\n"
         sections[("mphr", 0)]["INSTRUMENT_ID"] = b"INSTRUMENT_ID                 = AVHR\n"
         sections[("sphr", 0)]["EARTH_VIEWS_PER_SCANLINE"] = (b"EARTH_VIEWS_PER_SCANLINE      =  " +
-                                                             bytes(str(self.earth_views), encoding="ascii") +
+                                                             bytes(str(cls.earth_views), encoding="ascii") +
                                                              b"\n")
         sections[("sphr", 0)]["NAV_SAMPLE_RATE"] = b"NAV_SAMPLE_RATE               =  20\n"
 
@@ -206,18 +208,19 @@ class TestWrongScanlinesEPSL1B(BaseTestCaseEPSL1B):
     earth_views = 2048
 
     @pytest.fixture(scope="class")
-    def file_handler(self, tmp_dir):
+    @classmethod
+    def file_handler(cls, tmp_dir):
         """Set up the tests."""
         # ipr is not present in the xml format ?
 
-        sections = self._create_structure()
+        sections = cls._create_structure()
         sections[("mphr", 0)]["TOTAL_MDR"] = (b"TOTAL_MDR                     =   " +
-                                              bytes(str(self.scan_lines - 2), encoding="ascii") +
+                                              bytes(str(cls.scan_lines - 2), encoding="ascii") +
                                               b"\n")
         sections[("mphr", 0)]["SPACECRAFT_ID"] = b"SPACECRAFT_ID                 = M03\n"
         sections[("mphr", 0)]["INSTRUMENT_ID"] = b"INSTRUMENT_ID                 = AVHR\n"
         sections[("sphr", 0)]["EARTH_VIEWS_PER_SCANLINE"] = (b"EARTH_VIEWS_PER_SCANLINE      =  " +
-                                                             bytes(str(self.earth_views), encoding="ascii") +
+                                                             bytes(str(cls.earth_views), encoding="ascii") +
                                                              b"\n")
         sections[("sphr", 0)]["NAV_SAMPLE_RATE"] = b"NAV_SAMPLE_RATE               =  20\n"
         _fd, fname = mkstemp(dir=tmp_dir)

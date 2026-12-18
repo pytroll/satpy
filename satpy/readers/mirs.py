@@ -316,9 +316,9 @@ class MiRSL2ncHandler(BaseFileHandler):
         if data_arr_dtype.type == np.float32:
             return np.float32(np.nan)
         if np.issubdtype(data_arr_dtype, np.timedelta64):
-            return np.timedelta64("NaT")
+            return np.timedelta64("NaT", np.datetime_data(data_arr_dtype))
         if np.issubdtype(data_arr_dtype, np.datetime64):
-            return np.datetime64("NaT")
+            return np.datetime64("NaT", np.datetime_data(data_arr_dtype))
         return np.float32(np.nan)
 
     @staticmethod
