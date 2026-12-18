@@ -28,6 +28,11 @@ def _is_coord_var(data_arr: xr.DataArray, coord_name: str) -> bool:
     return data_arr.coords[coord_name].dims == (coord_name,)
 
 
+def _has_dims_of(data_arr: xr.DataArray, coord: xr.DataArray) -> bool:
+    """Return whether an array has the dimensions of a coordinate, with the same sizes."""
+    return coord.ndim > 0 and all(data_arr.sizes.get(dim) == size for dim, size in coord.sizes.items())
+
+
 class IncompatibleAreas(Exception):
     """Error raised upon compositing things of different shapes."""
 
@@ -124,14 +129,16 @@ class CompositeBase:
         - If all have an area, the areas should be all the same.
 
         In addition, negligible non-dimensional coordinates are dropped (see
-        :meth:`drop_coordinates`) and dask chunks are unified (see
+        :meth:`drop_coordinates`), the acquisition time is shared (see
+        :meth:`share_acq_time`) and dask chunks are unified (see
         :func:`satpy.utils.unify_chunks`).
 
         Args:
             data_arrays: Arrays to be checked
 
         Returns:
-            Arrays with negligible non-dimensional coordinates removed.
+            Arrays with negligible non-dimensional coordinates removed and a
+            common acquisition time coordinate, if any.
 
         Raises:
             :class:`IncompatibleAreas`:
@@ -141,6 +148,7 @@ class CompositeBase:
         """
         self.check_geolocation(data_arrays)
         new_arrays = self.drop_coordinates(data_arrays)
+        new_arrays = self.share_acq_time(data_arrays, new_arrays)
         new_arrays = self.align_geo_coordinates(new_arrays)
         new_arrays = list(unify_chunks(*new_arrays))
         return new_arrays
@@ -214,6 +222,33 @@ class CompositeBase:
                 new_arrays.append(ds)
 
         return new_arrays
+
+    @staticmethod
+    def share_acq_time(data_arrays: Sequence[xr.DataArray], new_arrays: Sequence[xr.DataArray]) -> list[xr.DataArray]:
+        """Give to all the arrays the acquisition time of the first array that has one.
+
+        The ``acq_time`` coordinate (see :ref:`reading`) is slightly different
+        from one band to the other, which is why :meth:`drop_coordinates`
+        removes it: coordinates that differ cannot be kept when arrays are
+        combined. The arrays are observed together though, so the time of one
+        of them is kept for all of them. As they then share the very same
+        coordinate, combining them does not require to compute it if it is a
+        dask array. The sun angles of the result can this way still be
+        computed for the time at which each pixel was observed, see
+        :func:`satpy.modifiers.angles.get_cos_sza`.
+
+        Args:
+            data_arrays: Arrays to take the acquisition time from
+            new_arrays: The same arrays without acquisition time, to add it to
+        """
+        acq_times = (data_arr.coords["acq_time"] for data_arr in data_arrays
+                     if "acq_time" in data_arr.coords
+                     and np.issubdtype(data_arr.coords["acq_time"].dtype, np.datetime64))
+        acq_time = next(acq_times, None)
+        if acq_time is None:
+            return list(new_arrays)
+        return [data_arr.assign_coords(acq_time=acq_time.variable) if _has_dims_of(data_arr, acq_time) else data_arr
+                for data_arr in new_arrays]
 
     @staticmethod
     def align_geo_coordinates(data_arrays: Sequence[xr.DataArray]) -> list[xr.DataArray]:
