@@ -541,18 +541,3 @@ def _get_average_time(times):
     if np.max(times) - np.min(times) > TIME_COMPATIBILITY_TOLERANCE:
         raise IncompatibleTimes("Times do not match.")
     return (np.max(times) - np.min(times)) / 2 + np.min(times)
-
-
-class RGBCompositor(GenericCompositor):
-    """Make a composite from three color bands (deprecated)."""
-
-    def __call__(self, projectables, nonprojectables=None, **info):
-        """Generate the composite."""
-        warnings.warn(
-            "RGBCompositor is deprecated, use GenericCompositor instead.",
-            DeprecationWarning,
-            stacklevel=2
-        )
-        if len(projectables) != 3:
-            raise ValueError("Expected 3 datasets, got %d" % (len(projectables),))
-        return super(RGBCompositor, self).__call__(projectables, **info)

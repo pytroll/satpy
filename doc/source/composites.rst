@@ -160,6 +160,10 @@ palette colors for continuous data. To save a palettized image with mode
 
 .. >8 v1.0
 
+Recipes using the removed ``RGBCompositor`` can use
+:class:`~satpy.composites.core.GenericCompositor` with the same three
+prerequisites in red, green, and blue order.
+
 DifferenceCompositor
 --------------------
 

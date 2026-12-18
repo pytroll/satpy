@@ -10,7 +10,7 @@ composites:
     - name: '15'
 
   mw183_humidity_surface:
-    compositor: !!python/name:satpy.composites.core.RGBCompositor
+    compositor: !!python/name:satpy.composites.core.GenericCompositor
     prerequisites:
     - name: '9'
     - name: '10'
@@ -18,7 +18,7 @@ composites:
     standard_name: mw_humidity_surface
 
   mw325_humidity_surface:
-    compositor: !!python/name:satpy.composites.core.RGBCompositor
+    compositor: !!python/name:satpy.composites.core.GenericCompositor
     prerequisites:
     - name: '9'
     - name: '10'
@@ -26,7 +26,7 @@ composites:
     standard_name: mw_humidity_surface
 
   mw325_humidity:
-    compositor: !!python/name:satpy.composites.core.RGBCompositor
+    compositor: !!python/name:satpy.composites.core.GenericCompositor
     prerequisites:
     - name: '16'
     - name: '18'
