@@ -1,5 +1,6 @@
 """Base classes and utilities for all readers configured by YAML files."""
 
+import datetime as dt
 import glob
 import itertools
 import logging
@@ -397,6 +398,9 @@ class GenericYAMLReader(AbstractYAMLReader):
                 fend = fend.replace(year=fstart.year,
                                     month=fstart.month,
                                     day=fstart.day)
+                if fend < fstart:
+                    # the file ends on the day after it starts
+                    fend += dt.timedelta(days=1)
                 filename_info["end_time"] = fend
             if self.metadata_matches(filename_info):
                 yield filename, filename_info
@@ -1088,7 +1092,7 @@ def _get_current_scene_orientation(area_extents_to_update):
 
 def _flip_dataset_data_and_area_extents(dataset, area_extents_to_update, flip_direction):
     """Flip the data and area extents array for a dataset."""
-    logger.info("Flipping Dataset {} {}.".format(dataset.attrs.get("name", "unknown_name"), flip_direction))
+    logger.debug("Flipping Dataset {} {}.".format(dataset.attrs.get("name", "unknown_name"), flip_direction))
     if flip_direction == "upsidedown":
         dataset = dataset[::-1, :]
         area_extents_to_update[:, [1, 3]] = area_extents_to_update[:, [3, 1]]

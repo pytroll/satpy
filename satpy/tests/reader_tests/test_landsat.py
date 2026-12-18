@@ -2,53 +2,64 @@
 
 import os
 import shutil
-from datetime import datetime, timezone
+from datetime import datetime, timedelta
 from typing import NamedTuple
 
 import dask.array as da
+import defusedxml.ElementTree as ET
 import numpy as np
 import pytest
 import xarray as xr
 from pyresample.geometry import AreaDefinition
 from pytest_lazy_fixtures.lazy_fixture import lf
 
-from satpy import Scene
-from satpy.readers.core.config import configs_for_reader
+from satpy import Scene, find_files_and_readers
+from satpy.readers.core.config import configs_for_reader, read_reader_config
 from satpy.readers.core.landsat import (
-    ETMCHReader,
-    ETML2CHReader,
-    LandsatL1MDReader,
-    LandsatL2MDReader,
-    MSSCHReader,
-    OLITIRSCHReader,
-    OLITIRSL2CHReader,
-    TMCHReader,
-    TML2CHReader,
+    ETML1FileHandler,
+    ETML2FileHandler,
+    LandsatL1MetadataFileHandler,
+    LandsatL2MetadataFileHandler,
+    MSSL1FileHandler,
+    OLITIRSL1FileHandler,
+    OLITIRSL2FileHandler,
+    TML1FileHandler,
+    TML2FileHandler,
 )
 from satpy.readers.core.loading import load_reader
 
 ETC_DIR = os.path.join(os.path.dirname(__file__), "landsat_metadata")
 
+ALL_LANDSAT_READERS = (
+    "oli_tirs_l1_tif",
+    "oli_tirs_l2_tif",
+    "etm_l1_tif",
+    "etm_l2_tif",
+    "tm_l1_tif",
+    "tm_l2_tif",
+    "mss_l1_tif",
+)
+
 x_size = 100
 y_size = 100
 
-oli_tirs_l1_date = datetime(2024, 5, 12, tzinfo=timezone.utc)
-oli_tirs_l2_date = datetime(2024, 6, 16, tzinfo=timezone.utc)
-etm_l1_date = datetime(2023, 12, 8, tzinfo=timezone.utc)
-etm_l2_date = datetime(2023, 8, 17, tzinfo=timezone.utc)
-tm_l1_date = datetime(1989, 8, 18, tzinfo=timezone.utc)
-tm_l2_date = datetime(2011, 8, 17, tzinfo=timezone.utc)
-mss_l1_landsat1_date = datetime(1972, 7, 29, tzinfo=timezone.utc)
-mss_l1_landsat4_date = datetime(1984, 4, 15, tzinfo=timezone.utc)
+oli_tirs_l1_date = datetime(2024, 5, 12)
+oli_tirs_l2_date = datetime(2024, 6, 16)
+etm_l1_date = datetime(2023, 12, 8)
+etm_l2_date = datetime(2023, 8, 17)
+tm_l1_date = datetime(1989, 8, 18)
+tm_l2_date = datetime(2011, 8, 17)
+mss_l1_landsat1_date = datetime(1972, 7, 29)
+mss_l1_landsat4_date = datetime(1984, 4, 15)
 
-oli_tirs_l1_datetime = datetime(2024, 5, 2, 18, 0, 24, tzinfo=timezone.utc)
-oli_tirs_l2_datetime = datetime(2024, 6, 16, 17, 10, 58, tzinfo=timezone.utc)
-etm_l1_datetime = datetime(2023, 12, 8, 11, 44, 51, tzinfo=timezone.utc)
-etm_l2_datetime = datetime(2023, 8, 17, 14, 54, 20, tzinfo=timezone.utc)
-tm_l1_datetime = datetime(1989, 8, 18, 4, 26, 11, tzinfo=timezone.utc)
-tm_l2_datetime = datetime(2011, 8, 17, 7, 10, 40, tzinfo=timezone.utc)
-mss_l1_landsat1_datetime = datetime(1972, 7, 29, 16, 49, 31, tzinfo=timezone.utc)
-mss_l1_landsat4_datetime = datetime(1984, 4, 15, 16, 38, 15, tzinfo=timezone.utc)
+oli_tirs_l1_datetime = datetime(2024, 5, 2, 18, 0, 24)
+oli_tirs_l2_datetime = datetime(2024, 6, 16, 17, 10, 58)
+etm_l1_datetime = datetime(2023, 12, 8, 11, 44, 51)
+etm_l2_datetime = datetime(2023, 8, 17, 14, 54, 20)
+tm_l1_datetime = datetime(1989, 8, 18, 4, 26, 11)
+tm_l2_datetime = datetime(2011, 8, 17, 7, 10, 40)
+mss_l1_landsat1_datetime = datetime(1972, 7, 29, 16, 49, 31)
+mss_l1_landsat4_datetime = datetime(1984, 4, 15, 16, 38, 15)
 
 oli_tirs_l1_extent = (619485.0, 2440485.0, 850515.0, 2675715.0)
 oli_tirs_l2_extent = (534885.0, 4665585.0, 765015.0, 4899315.0)
@@ -509,16 +520,22 @@ l2_reader_params = [
 ]
 
 
-# Reader, filename prefix and metadata file of the products used in the fill value tests
-fill_value_products = {
+# Reader, filename prefix and metadata file of the products whose datasets are written one at a time by load_dataset
+product_files = {
     "oli_tirs_l1": ("oli_tirs_l1_tif", "LC08_L1TP_026200_20240502_20240513_02_T2", "oli_tirs_l1_metadata.xml"),
     "oli_tirs_l2": ("oli_tirs_l2_tif", "LC09_L2SP_029030_20240616_20240617_02_T1", "oli_tirs_l2_metadata.xml"),
     "etm_l1": ("etm_l1_tif", "LE07_L1TP_230080_20231208_20240103_02_T1", "etm_l1_metadata.xml"),
     "etm_l2": ("etm_l2_tif", "LE07_L2SP_028030_20230817_20230912_02_T1", "etm_l2_metadata.xml"),
+    "tm_l2": ("tm_l2_tif", "LT05_L2SP_165054_20110817_20200820_02_T1", "tm_l2_metadata.xml"),
 }
 # The reader takes the area from the metadata file, this one is only needed to write the GeoTIFF
 fill_value_file_area = AreaDefinition("geotiff_area", "WGS84 / UTM zone 15N", "WGS84 / UTM zone 15N", "EPSG:32615",
                                       x_size, y_size, (0.0, 0.0, 30.0 * x_size, 30.0 * y_size))
+# The panchromatic grid of the ETM+ L1 test metadata file, twice as fine as the reflective grid
+etm_l1_pan_area = AreaDefinition("geotiff_area", "WGS84 / UTM zone 20N", "WGS84 / UTM zone 20N",
+                                 {"proj": "utm", "zone": 20, "datum": "WGS84", "units": "m", "no_defs": None,
+                                  "type": "crs"},
+                                 2 * x_size, 2 * y_size, etm_l1_pan_extent)
 
 
 class FillValueCase(NamedTuple):
@@ -539,8 +556,8 @@ integer_cases = [
     pytest.param(FillValueCase("oli_tirs_l2", "SR_QA_AEROSOL", "qa_aerosol", None, np.uint8, 1),
                  id="oli_tirs_l2-qa_aerosol"),
     pytest.param(FillValueCase("etm_l2", "SR_CLOUD_QA", "qa_cloud", None, np.uint8, None), id="etm_l2-qa_cloud"),
-    pytest.param(FillValueCase("etm_l2", "SR_ATMOS_OPACITY", "qa_atmos_opacity", None, np.int16, -9999),
-                 id="etm_l2-qa_atmos_opacity"),
+    pytest.param(FillValueCase("etm_l2", "SR_ATMOS_OPACITY", "qa_atmos_opacity", "counts", np.int16, -9999),
+                 id="etm_l2-qa_atmos_opacity-counts"),
     pytest.param(FillValueCase("etm_l1", "GM_B4", "B4_GM", None, np.uint8, 0), id="etm_l1-B4_GM"),
     pytest.param(FillValueCase("oli_tirs_l1", "B4", "B4", "counts", np.uint16, 0), id="oli_tirs_l1-B4-counts"),
     pytest.param(FillValueCase("etm_l2", "ST_TRAD", "TRAD", "counts", np.int16, -9999), id="etm_l2-TRAD-counts"),
@@ -551,6 +568,10 @@ float_cases = [
     pytest.param(FillValueCase("oli_tirs_l1", "SZA", "solar_zenith_angle", None, np.int16, 0),
                  id="oli_tirs_l1-solar_zenith_angle"),
     pytest.param(FillValueCase("etm_l2", "ST_TRAD", "TRAD", "radiance", np.int16, -9999), id="etm_l2-TRAD-radiance"),
+    pytest.param(
+        FillValueCase("etm_l2", "SR_ATMOS_OPACITY", "qa_atmos_opacity", "atmospheric_opacity", np.int16, -9999),
+        id="etm_l2-qa_atmos_opacity-atmospheric_opacity",
+    ),
 ]
 
 
@@ -560,19 +581,73 @@ def load_fill_value_case(directory, case):
     The data contain the fill value in the first row and valid zeros elsewhere, so wrongly masked values show up.
     Return the written data and the loaded dataset.
     """
-    reader, prefix, mtl = fill_value_products[case.product]
     data = (np.arange(y_size * x_size) % 100).reshape(y_size, x_size).astype(case.dtype)
     if case.fill_value is not None:
         data[0] = case.fill_value
-    tif_file = directory / f"{prefix}_{case.file_suffix}.TIF"
-    create_tif_file(da.from_array(data, chunks=50), case.name, fill_value_file_area, tif_file, oli_tirs_l1_date)
+    return data, load_dataset(directory, case.product, case.file_suffix, case.name, case.calibration, data,
+                              fill_value_file_area)
+
+
+def load_dataset(directory, product, file_suffix, name, calibration, data, area):
+    """Write the file of dataset ``name`` with ``data`` and the metadata file of ``product``, then load the dataset.
+
+    The reader takes the area from the metadata file, ``area`` is only needed to write the GeoTIFF.
+    """
+    reader, prefix, mtl = product_files[product]
+    tif_file = directory / f"{prefix}_{file_suffix}.TIF"
+    create_tif_file(da.from_array(data, chunks=50), name, area, tif_file, oli_tirs_l1_date)
     mtl_file = directory / f"{prefix}_MTL.xml"
     shutil.copyfile(os.path.join(ETC_DIR, mtl), mtl_file)
 
     scn = Scene(reader=reader, filenames=[os.fspath(tif_file), os.fspath(mtl_file)])
-    calibration = {} if case.calibration is None else {"calibration": case.calibration}
-    scn.load([case.name], **calibration)
-    return data, scn[case.name]
+    scn.load([name], **({} if calibration is None else {"calibration": calibration}))
+    return scn[name]
+
+
+def make_polar_mda(directory, true_scale_lat):
+    """Write the Antarctic metadata file with the latitude of true scale ``true_scale_lat`` and open it."""
+    # There is no Arctic test file, it is made from the Antarctic one by changing the sign of the latitude, which keeps
+    # the extents the same
+    mtl_file = directory / "LC08_L1GT_132122_20220301_20220308_02_T2_MTL.xml"
+    with open(os.path.join(ETC_DIR, "antarctic_metadata.xml")) as antarctic_mtl:
+        mtl_file.write_text(antarctic_mtl.read().replace("-71.00000", true_scale_lat))
+    return LandsatL1MetadataFileHandler(os.fspath(mtl_file), get_filename_info(oli_tirs_l1_date, "L1GT", "08", "C"), {})
+
+
+def write_tirs_only_mtl(mtl_file, include_thermal_grid=True):
+    """Write a TIRS-only (LT08) MTL metadata XML file without panchromatic or reflective grids."""
+    tree = ET.parse(os.path.join(ETC_DIR, "oli_tirs_l1_metadata.xml"))
+    root = tree.getroot()
+
+    proj_attrs = root.find(".//PROJECTION_ATTRIBUTES")
+    tags_to_remove = [
+        "GRID_CELL_SIZE_PANCHROMATIC",
+        "GRID_CELL_SIZE_REFLECTIVE",
+        "PANCHROMATIC_LINES",
+        "PANCHROMATIC_SAMPLES",
+        "REFLECTIVE_LINES",
+        "REFLECTIVE_SAMPLES",
+    ]
+    if not include_thermal_grid:
+        tags_to_remove.extend(["GRID_CELL_SIZE_THERMAL", "THERMAL_LINES", "THERMAL_SAMPLES"])
+    for tag in tags_to_remove:
+        elem = proj_attrs.find(tag)
+        if elem is not None:
+            proj_attrs.remove(elem)
+
+    img_attrs = root.find(".//IMAGE_ATTRIBUTES")
+    for elem in list(img_attrs):
+        if elem.tag.startswith("SATURATION_BAND_"):
+            img_attrs.remove(elem)
+
+    rescaling = root.find(".//LEVEL1_RADIOMETRIC_RESCALING")
+    for elem in list(rescaling):
+        if elem.tag.startswith("REFLECTANCE_") or (
+            elem.tag.startswith("RADIANCE_") and not elem.tag.endswith(("_BAND_10", "_BAND_11"))
+        ):
+            rescaling.remove(elem)
+
+    tree.write(mtl_file, encoding="unicode")
 
 
 class TestLandsat:
@@ -625,6 +700,8 @@ class TestLandsat:
         assert scn[spectral_name].shape == (100, 100)
         assert scn[spectral_name].attrs["area"] == area
         assert scn[spectral_name].attrs["saturated"]
+        assert "band" not in scn[spectral_name].coords
+        assert "bands" not in scn[spectral_name].coords
         if thermal_name is not None:
             assert scn[thermal_name].shape == (100, 100)
             assert scn[thermal_name].attrs["area"] == area
@@ -686,41 +763,87 @@ class TestLandsat:
         assert scn.end_time == date_time
 
     @pytest.mark.parametrize(
+        ("reader", "date_time", "spectral_file", "mda_file"),
+        [
+            pytest.param(
+                "oli_tirs_l1_tif", oli_tirs_l1_datetime, lf("oli_tirs_l1_b4_file"), lf("oli_tirs_l1_mda_file"),
+                id="oli_tirs_l1",
+            ),
+            pytest.param(
+                "oli_tirs_l2_tif", oli_tirs_l2_datetime, lf("oli_tirs_l2_b4_file"), lf("oli_tirs_l2_mda_file"),
+                id="oli_tirs_l2",
+            ),
+        ],
+    )
+    def test_time_filtering(self, reader, date_time, spectral_file, mda_file):
+        """Test Scene filtering with timezone-naive start_time and end_time parameters."""
+        scn = Scene(
+            reader=reader,
+            filenames=[spectral_file, mda_file],
+            reader_kwargs={"filter_parameters": {
+                "start_time": date_time - timedelta(minutes=1),
+                "end_time": date_time + timedelta(minutes=1),
+            }},
+        )
+        assert "B4" in scn.available_dataset_names()
+
+        with (
+            pytest.warns(UserWarning, match="No handler for reading requirement"),
+            pytest.raises(ValueError, match="No dataset could be loaded"),
+        ):
+            Scene(
+                reader=reader,
+                filenames=[spectral_file, mda_file],
+                reader_kwargs={"filter_parameters": {
+                    "start_time": date_time + timedelta(hours=1),
+                    "end_time": date_time + timedelta(hours=2),
+                }},
+            )
+
+    @pytest.mark.parametrize(
         (
             "spectral_file", "mda_file", "CH_reader_class", "MD_reader_class",
             "filename_info",
         ),
         [
             pytest.param(
-                lf("oli_tirs_l1_b4_file"), lf("oli_tirs_l1_mda_file"), OLITIRSCHReader, LandsatL1MDReader,
+                lf("oli_tirs_l1_b4_file"), lf("oli_tirs_l1_mda_file"),
+                OLITIRSL1FileHandler, LandsatL1MetadataFileHandler,
                 get_filename_info(oli_tirs_l1_date, "L1TP", "08", "C"), id="oli_tirs_l1",
             ),
             pytest.param(
-                lf("oli_tirs_l2_b4_file"), lf("oli_tirs_l2_mda_file"), OLITIRSL2CHReader, LandsatL2MDReader,
+                lf("oli_tirs_l2_b4_file"), lf("oli_tirs_l2_mda_file"),
+                OLITIRSL2FileHandler, LandsatL2MetadataFileHandler,
                 get_filename_info(oli_tirs_l2_date, "L2SP", "09", "C"), id="oli_tirs_l2",
             ),
             pytest.param(
-               lf( "etm_l1_b4_file"), lf("etm_l1_mda_file"), ETMCHReader, LandsatL1MDReader,
+                lf("etm_l1_b4_file"), lf("etm_l1_mda_file"),
+                ETML1FileHandler, LandsatL1MetadataFileHandler,
                 get_filename_info(etm_l1_date, "L1TP", "07", "E"), id="etm_l1",
             ),
             pytest.param(
-                lf("etm_l2_b4_file"), lf("etm_l2_mda_file"), ETML2CHReader, LandsatL2MDReader,
+                lf("etm_l2_b4_file"), lf("etm_l2_mda_file"),
+                ETML2FileHandler, LandsatL2MetadataFileHandler,
                 get_filename_info(etm_l2_date, "L2SP", "07", "E"), id="etm_l2",
             ),
             pytest.param(
-                lf("tm_l1_b4_file"), lf("tm_l1_mda_file"), TMCHReader, LandsatL1MDReader,
+                lf("tm_l1_b4_file"), lf("tm_l1_mda_file"),
+                TML1FileHandler, LandsatL1MetadataFileHandler,
                 get_filename_info(tm_l1_date, "L1TP", "04", "T"), id="tm_l1",
             ),
             pytest.param(
-                lf("tm_l2_b4_file"), lf("tm_l2_mda_file"), TML2CHReader, LandsatL2MDReader,
+                lf("tm_l2_b4_file"), lf("tm_l2_mda_file"),
+                TML2FileHandler, LandsatL2MetadataFileHandler,
                 get_filename_info(tm_l2_date, "L2SP", "05", "T"), id="tm_l2",
             ),
             pytest.param(
-                lf("mss_l1_landsat1_b4_file"), lf("mss_l1_landsat1_mda_file"), MSSCHReader, LandsatL1MDReader,
+                lf("mss_l1_landsat1_b4_file"), lf("mss_l1_landsat1_mda_file"),
+                MSSL1FileHandler, LandsatL1MetadataFileHandler,
                 get_filename_info(mss_l1_landsat1_date, "L1TP", "01", "M"), id="mss_l1_landsat1",
             ),
             pytest.param(
-                lf("mss_l1_landsat4_b4_file"), lf("mss_l1_landsat4_mda_file"), MSSCHReader, LandsatL1MDReader,
+                lf("mss_l1_landsat4_b4_file"), lf("mss_l1_landsat4_mda_file"),
+                MSSL1FileHandler, LandsatL1MetadataFileHandler,
                 get_filename_info(mss_l1_landsat4_date, "L1TP", "04", "M"), id="mss_l1_landsat4",
             ),
         ],
@@ -748,35 +871,43 @@ class TestLandsat:
         ),
         [
             pytest.param(
-                lf("oli_tirs_l1_b4_file"), lf("oli_tirs_l1_mda_file"), OLITIRSCHReader, LandsatL1MDReader,
+                lf("oli_tirs_l1_b4_file"), lf("oli_tirs_l1_mda_file"),
+                OLITIRSL1FileHandler, LandsatL1MetadataFileHandler,
                 get_filename_info(oli_tirs_l1_date, "L1TP", "08", "C"), id="oli_tirs_l1",
             ),
             pytest.param(
-                lf("oli_tirs_l2_b4_file"), lf("oli_tirs_l2_mda_file"), OLITIRSL2CHReader, LandsatL2MDReader,
+                lf("oli_tirs_l2_b4_file"), lf("oli_tirs_l2_mda_file"),
+                OLITIRSL2FileHandler, LandsatL2MetadataFileHandler,
                 get_filename_info(oli_tirs_l2_date, "L2SP", "09", "C"), id="oli_tirs_l2",
             ),
             pytest.param(
-                lf("etm_l1_b4_file"), lf("etm_l1_mda_file"), ETMCHReader, LandsatL1MDReader,
+                lf("etm_l1_b4_file"), lf("etm_l1_mda_file"),
+                ETML1FileHandler, LandsatL1MetadataFileHandler,
                 get_filename_info(etm_l1_date, "L1TP", "07", "E"), id="etm_l1",
             ),
             pytest.param(
-                lf("etm_l2_b4_file"), lf("etm_l2_mda_file"), ETML2CHReader, LandsatL2MDReader,
+                lf("etm_l2_b4_file"), lf("etm_l2_mda_file"),
+                ETML2FileHandler, LandsatL2MetadataFileHandler,
                 get_filename_info(etm_l2_date, "L2SP", "07", "E"), id="etm_l2",
             ),
             pytest.param(
-                lf("tm_l1_b4_file"), lf("tm_l1_mda_file"), TMCHReader, LandsatL1MDReader,
+                lf("tm_l1_b4_file"), lf("tm_l1_mda_file"),
+                TML1FileHandler, LandsatL1MetadataFileHandler,
                 get_filename_info(tm_l1_date, "L1TP", "04", "T"), id="tm_l1",
             ),
             pytest.param(
-                lf("tm_l2_b4_file"), lf("tm_l2_mda_file"), TML2CHReader, LandsatL2MDReader,
+                lf("tm_l2_b4_file"), lf("tm_l2_mda_file"),
+                TML2FileHandler, LandsatL2MetadataFileHandler,
                 get_filename_info(tm_l2_date, "L2SP", "05", "T"), id="tm_l2",
             ),
             pytest.param(
-                lf("mss_l1_landsat1_b4_file"), lf("mss_l1_landsat1_mda_file"), MSSCHReader, LandsatL1MDReader,
+                lf("mss_l1_landsat1_b4_file"), lf("mss_l1_landsat1_mda_file"),
+                MSSL1FileHandler, LandsatL1MetadataFileHandler,
                 get_filename_info(mss_l1_landsat1_date, "L1TP", "01", "M"), id="mss_l1_landsat1",
             ),
             pytest.param(
-                lf("mss_l1_landsat4_b4_file"), lf("mss_l1_landsat4_mda_file"), MSSCHReader, LandsatL1MDReader,
+                lf("mss_l1_landsat4_b4_file"), lf("mss_l1_landsat4_mda_file"),
+                MSSL1FileHandler, LandsatL1MetadataFileHandler,
                 get_filename_info(mss_l1_landsat4_date, "L1TP", "04", "M"), id="mss_l1_landsat4",
             ),
         ],
@@ -805,11 +936,13 @@ class TestLandsat:
         ),
         [
             pytest.param(
-                lf("oli_tirs_l1_b11_file"), lf("oli_tirs_l1_mda_file"), OLITIRSCHReader, LandsatL1MDReader,
+                lf("oli_tirs_l1_b11_file"), lf("oli_tirs_l1_mda_file"),
+                OLITIRSL1FileHandler, LandsatL1MetadataFileHandler,
                 get_filename_info(oli_tirs_l1_date, "L1TP", "08", "C"), id="oli_tirs_l1",
             ),
             pytest.param(
-                lf("oli_tirs_l2_b10_file"), lf("oli_tirs_l2_mda_file"), OLITIRSL2CHReader, LandsatL2MDReader,
+                lf("oli_tirs_l2_b10_file"), lf("oli_tirs_l2_mda_file"),
+                OLITIRSL2FileHandler, LandsatL2MetadataFileHandler,
                 get_filename_info(oli_tirs_l2_date, "L2SP", "09", "C"), id="oli_tirs_l2",
             ),
         ],
@@ -846,7 +979,7 @@ class TestLandsat:
             bad_finfo["data_type"] = "O"
             ftype_b10 = self.ftype_info.copy()
             ftype_b10["file_type"] = "granule_B10"
-            rdr = OLITIRSL2CHReader(thermal_file, bad_finfo, ftype_b10, good_mda)
+            rdr = OLITIRSL2FileHandler(thermal_file, bad_finfo, ftype_b10, good_mda)
             with pytest.raises(ValueError, match="Requested channel B10 is not available in this granule"):
                 rdr.get_dataset({"name": "B10", "calibration": "counts"}, ftype)
 
@@ -857,35 +990,43 @@ class TestLandsat:
         ),
         [
             pytest.param(
-                lf("oli_tirs_l1_b4_file"), lf("oli_tirs_l1_mda_file"), OLITIRSCHReader, LandsatL1MDReader,
+                lf("oli_tirs_l1_b4_file"), lf("oli_tirs_l1_mda_file"),
+                OLITIRSL1FileHandler, LandsatL1MetadataFileHandler,
                 get_filename_info(oli_tirs_l1_date, "L1TP", "08", "C"), id="oli_tirs_l1",
             ),
             pytest.param(
-                lf("oli_tirs_l2_b4_file"), lf("oli_tirs_l2_mda_file"), OLITIRSL2CHReader, LandsatL2MDReader,
+                lf("oli_tirs_l2_b4_file"), lf("oli_tirs_l2_mda_file"),
+                OLITIRSL2FileHandler, LandsatL2MetadataFileHandler,
                 get_filename_info(oli_tirs_l2_date, "L2SP", "09", "C"), id="oli_tirs_l2",
             ),
             pytest.param(
-                lf("etm_l1_b4_file"), lf("etm_l1_mda_file"), ETMCHReader, LandsatL1MDReader,
+                lf("etm_l1_b4_file"), lf("etm_l1_mda_file"),
+                ETML1FileHandler, LandsatL1MetadataFileHandler,
                 get_filename_info(etm_l1_date, "L1TP", "07", "E"), id="etm_l1",
             ),
             pytest.param(
-                lf("etm_l2_b4_file"), lf("etm_l2_mda_file"), ETML2CHReader, LandsatL2MDReader,
+                lf("etm_l2_b4_file"), lf("etm_l2_mda_file"),
+                ETML2FileHandler, LandsatL2MetadataFileHandler,
                 get_filename_info(etm_l2_date, "L2SP", "07", "E"), id="etm_l2",
             ),
             pytest.param(
-                lf("tm_l1_b4_file"), lf("tm_l1_mda_file"), TMCHReader, LandsatL1MDReader,
+                lf("tm_l1_b4_file"), lf("tm_l1_mda_file"),
+                TML1FileHandler, LandsatL1MetadataFileHandler,
                 get_filename_info(tm_l1_date, "L1TP", "04", "T"), id="tm_l1",
             ),
             pytest.param(
-                lf("tm_l2_b4_file"), lf("tm_l2_mda_file"), TML2CHReader, LandsatL2MDReader,
+                lf("tm_l2_b4_file"), lf("tm_l2_mda_file"),
+                TML2FileHandler, LandsatL2MetadataFileHandler,
                 get_filename_info(tm_l2_date, "L2SP", "05", "T"), id="tm_l2",
             ),
             pytest.param(
-                lf("mss_l1_landsat1_b4_file"), lf("mss_l1_landsat1_mda_file"), MSSCHReader, LandsatL1MDReader,
+                lf("mss_l1_landsat1_b4_file"), lf("mss_l1_landsat1_mda_file"),
+                MSSL1FileHandler, LandsatL1MetadataFileHandler,
                 get_filename_info(mss_l1_landsat1_date, "L1TP", "01", "M"), id="mss_l1_landsat1",
             ),
             pytest.param(
-                lf("mss_l1_landsat4_b4_file"), lf("mss_l1_landsat4_mda_file"), MSSCHReader, LandsatL1MDReader,
+                lf("mss_l1_landsat4_b4_file"), lf("mss_l1_landsat4_mda_file"),
+                MSSL1FileHandler, LandsatL1MetadataFileHandler,
                 get_filename_info(mss_l1_landsat4_date, "L1TP", "04", "M"), id="mss_l1_landsat4",
             ),
         ],
@@ -899,9 +1040,6 @@ class TestLandsat:
         filename_info,
     ):
         """Test loading a Landsat Scene with bad data."""
-        bad_fname_info = filename_info.copy()
-        bad_fname_info["platform_type"] = "B"
-
         bad_ftype_info = self.ftype_info.copy()
         bad_ftype_info["file_type"] = "granule-b05"
 
@@ -910,16 +1048,8 @@ class TestLandsat:
         # Test that metadata reader initialises with correct filename
         good_mda = MD_reader_class(mda_file, filename_info, ftype)
 
-        # Check metadata reader fails if platform type is wrong
-        with pytest.raises(ValueError, match="This reader only supports Landsat data"):
-            MD_reader_class(mda_file, bad_fname_info, ftype)
-
-        # Test that metadata reader initialises with correct filename
+        # Test that channel reader initialises with correct filename
         CH_reader_class(spectral_file, filename_info, self.ftype_info, good_mda)
-
-        # Check metadata reader fails if platform type is wrong
-        with pytest.raises(ValueError, match="This reader only supports Landsat data"):
-            CH_reader_class(spectral_file, bad_fname_info, self.ftype_info, good_mda)
 
         with pytest.raises(ValueError, match="Invalid file type: granule-b05"):
             CH_reader_class(spectral_file, filename_info, bad_ftype_info, good_mda)
@@ -1190,6 +1320,144 @@ class TestLandsat:
         assert scn["B4"].attrs["standard_name"] == "surface_bidirectional_reflectance"
     # >8 v1.0
 
+    @pytest.mark.parametrize("product", ["etm_l2", "tm_l2"])
+    def test_qa_atmos_opacity_calibration(self, tmp_path, product):
+        """Test qa_atmos_opacity supports scaled atmospheric_opacity (default) and unscaled counts."""
+        data = (np.arange(y_size * x_size, dtype=np.int16) % 1000).reshape(y_size, x_size)
+        data[0] = -9999
+
+        data_arr = load_dataset(tmp_path, product, "SR_ATMOS_OPACITY", "qa_atmos_opacity", None, data,
+                                fill_value_file_area)
+        assert data_arr.dtype == np.float32
+        assert data_arr.attrs["calibration"] == "atmospheric_opacity"
+        assert data_arr.attrs["standard_name"] == "atmospheric_opacity"
+        assert data_arr.attrs["units"] == "1"
+        assert np.isnan(data_arr.values[0]).all()
+        np.testing.assert_allclose(data_arr.values[1:], data[1:].astype(np.float32) * 0.001, rtol=1e-6)
+
+        counts_dir = tmp_path / "counts"
+        counts_dir.mkdir()
+        counts_arr = load_dataset(counts_dir, product, "SR_ATMOS_OPACITY", "qa_atmos_opacity", "counts", data,
+                                  fill_value_file_area)
+        assert counts_arr.dtype == np.int16
+        assert counts_arr.attrs["calibration"] == "counts"
+        assert counts_arr.attrs["standard_name"] == "counts"
+        assert counts_arr.attrs["units"] == "1"
+        assert counts_arr.attrs["_FillValue"] == -9999
+        np.testing.assert_array_equal(counts_arr.values, data)
+
+    @pytest.mark.parametrize("reader", ALL_LANDSAT_READERS)
+    def test_wavelengths(self, reader):
+        """Test that all configured Landsat dataset wavelengths satisfy min < central < max."""
+        yaml_reader = load_reader(next(configs_for_reader(reader)))
+        for data_id in yaml_reader.all_ids:
+            if (wl := data_id.get("wavelength")) is not None:
+                assert wl.min < wl.central < wl.max
+
+    @pytest.mark.parametrize(
+        ("CH_reader_class", "MD_reader_class", "spectral_file", "mda_file", "filename_info"),
+        [
+            pytest.param(
+                OLITIRSL1FileHandler, LandsatL1MetadataFileHandler,
+                lf("oli_tirs_l1_b4_file"), lf("oli_tirs_l1_mda_file"),
+                get_filename_info(oli_tirs_l1_date, "L1TP", "08", "C"), id="oli_tirs_l1",
+            ),
+            pytest.param(
+                OLITIRSL2FileHandler, LandsatL2MetadataFileHandler,
+                lf("oli_tirs_l2_b4_file"), lf("oli_tirs_l2_mda_file"),
+                get_filename_info(oli_tirs_l2_date, "L2SP", "09", "C"), id="oli_tirs_l2",
+            ),
+        ],
+    )
+    def test_unknown_calibration(self, CH_reader_class, MD_reader_class, spectral_file, mda_file, filename_info):
+        """Test that calibrate raises ValueError on an unknown calibration."""
+        good_mda = MD_reader_class(mda_file, filename_info, {})
+        rdr = CH_reader_class(spectral_file, filename_info, self.ftype_info, good_mda)
+
+        with pytest.raises(ValueError, match="Unknown calibration: invalid"):
+            rdr.calibrate(xr.DataArray(da.zeros((2, 2))), "invalid")
+
+    @pytest.mark.parametrize(
+        (
+            "CH_reader_class", "MD_reader_class", "spectral_file", "mda_file",
+            "filename_info", "expected_spectral", "expected_thermal",
+        ),
+        [
+            pytest.param(
+                OLITIRSL1FileHandler, LandsatL1MetadataFileHandler,
+                lf("oli_tirs_l1_b4_file"), lf("oli_tirs_l1_mda_file"),
+                get_filename_info(oli_tirs_l1_date, "L1TP", "08", "C"),
+                ("B1", "B2", "B3", "B4", "B5", "B6", "B7", "B8", "B9"), ("B10", "B11"),
+                id="oli_tirs_l1",
+            ),
+            pytest.param(
+                OLITIRSL2FileHandler, LandsatL2MetadataFileHandler,
+                lf("oli_tirs_l2_b4_file"), lf("oli_tirs_l2_mda_file"),
+                get_filename_info(oli_tirs_l2_date, "L2SP", "09", "C"),
+                ("B1", "B2", "B3", "B4", "B5", "B6", "B7"), ("B10",),
+                id="oli_tirs_l2",
+            ),
+            pytest.param(
+                ETML1FileHandler, LandsatL1MetadataFileHandler,
+                lf("etm_l1_b4_file"), lf("etm_l1_mda_file"),
+                get_filename_info(etm_l1_date, "L1TP", "07", "E"),
+                ("B1", "B2", "B3", "B4", "B5", "B7", "B8"), ("B6_VCID_1", "B6_VCID_2"),
+                id="etm_l1",
+            ),
+            pytest.param(
+                ETML2FileHandler, LandsatL2MetadataFileHandler,
+                lf("etm_l2_b4_file"), lf("etm_l2_mda_file"),
+                get_filename_info(etm_l2_date, "L2SP", "07", "E"),
+                ("B1", "B2", "B3", "B4", "B5", "B7"), ("B6",),
+                id="etm_l2",
+            ),
+            pytest.param(
+                TML1FileHandler, LandsatL1MetadataFileHandler,
+                lf("tm_l1_b4_file"), lf("tm_l1_mda_file"),
+                get_filename_info(tm_l1_date, "L1TP", "04", "T"),
+                ("B1", "B2", "B3", "B4", "B5", "B7"), ("B6",),
+                id="tm_l1",
+            ),
+            pytest.param(
+                TML2FileHandler, LandsatL2MetadataFileHandler,
+                lf("tm_l2_b4_file"), lf("tm_l2_mda_file"),
+                get_filename_info(tm_l2_date, "L2SP", "05", "T"),
+                ("B1", "B2", "B3", "B4", "B5", "B7"), ("B6",),
+                id="tm_l2",
+            ),
+            pytest.param(
+                MSSL1FileHandler, LandsatL1MetadataFileHandler,
+                lf("mss_l1_landsat1_b4_file"), lf("mss_l1_landsat1_mda_file"),
+                get_filename_info(mss_l1_landsat1_date, "L1TP", "01", "M"),
+                ("B4", "B5", "B6", "B7"), (),
+                id="mss_l1_landsat1",
+            ),
+            pytest.param(
+                MSSL1FileHandler, LandsatL1MetadataFileHandler,
+                lf("mss_l1_landsat4_b4_file"), lf("mss_l1_landsat4_mda_file"),
+                get_filename_info(mss_l1_landsat4_date, "L1TP", "04", "M"),
+                ("B1", "B2", "B3", "B4"), (),
+                id="mss_l1_landsat4",
+            ),
+        ],
+    )
+    def test_handler_bands(
+        self,
+        CH_reader_class,
+        MD_reader_class,
+        spectral_file,
+        mda_file,
+        filename_info,
+        expected_spectral,
+        expected_thermal,
+    ):
+        """Test that each file handler exposes the expected spectral and thermal bands."""
+        mda = MD_reader_class(mda_file, filename_info, {})
+        rdr = CH_reader_class(spectral_file, filename_info, self.ftype_info, mda)
+
+        assert rdr.spectral_bands == expected_spectral
+        assert rdr.thermal_bands == expected_thermal
+
     @pytest.mark.parametrize(
         ("reader", "all_files"),
         [
@@ -1217,42 +1485,42 @@ class TestLandsat:
         ),
         [
             pytest.param(
-                "oli_tirs_l1_tif", LandsatL1MDReader, lf("oli_tirs_l1_mda_file"), oli_tirs_l1_cal_dict,
+                "oli_tirs_l1_tif", LandsatL1MetadataFileHandler, lf("oli_tirs_l1_mda_file"), oli_tirs_l1_cal_dict,
                 get_filename_info(oli_tirs_l1_date, "L1TP", "08", "C"),
                 "Landsat-8", 1.0079981, id="oli_tirs_l1",
             ),
             pytest.param(
-                "oli_tirs_l2_tif", LandsatL2MDReader, lf("oli_tirs_l2_mda_file"), oli_tirs_l2_cal_dict,
+                "oli_tirs_l2_tif", LandsatL2MetadataFileHandler, lf("oli_tirs_l2_mda_file"), oli_tirs_l2_cal_dict,
                 get_filename_info(oli_tirs_l2_date, "L2SP", "09", "C"),
                 "Landsat-9", 1.0158933, id="oli_tirs_l2",
             ),
             pytest.param(
-                "etm_l1_tif", LandsatL1MDReader, lf("etm_l1_mda_file"), etm_l1_cal_dict,
+                "etm_l1_tif", LandsatL1MetadataFileHandler, lf("etm_l1_mda_file"), etm_l1_cal_dict,
                 get_filename_info(etm_l1_date, "L1TP", "07", "E"),
                 "Landsat-7", 0.9850987, id="etm_l1",
             ),
             pytest.param(
-                "etm_l2_tif", LandsatL2MDReader, lf("etm_l2_mda_file"), etm_l2_cal_dict,
+                "etm_l2_tif", LandsatL2MetadataFileHandler, lf("etm_l2_mda_file"), etm_l2_cal_dict,
                 get_filename_info(etm_l2_date, "L2SP", "07", "E"),
                 "Landsat-7", 1.0124651, id="etm_l2",
             ),
             pytest.param(
-                "tm_l1_tif", LandsatL1MDReader, lf("tm_l1_mda_file"), tm_l1_cal_dict,
+                "tm_l1_tif", LandsatL1MetadataFileHandler, lf("tm_l1_mda_file"), tm_l1_cal_dict,
                 get_filename_info(tm_l1_date, "L1TP", "04", "T"),
                 "Landsat-4", 1.0122057, id="tm_l1",
             ),
             pytest.param(
-                "tm_l2_tif", LandsatL2MDReader, lf("tm_l2_mda_file"), tm_l2_cal_dict,
+                "tm_l2_tif", LandsatL2MetadataFileHandler, lf("tm_l2_mda_file"), tm_l2_cal_dict,
                 get_filename_info(tm_l2_date, "L2SP", "05", "T"),
                 "Landsat-5", 1.0125021, id="tm_l2",
             ),
             pytest.param(
-                "mss_l1_tif", LandsatL1MDReader, lf("mss_l1_landsat1_mda_file"), mss_l1_landsat1_cal_dict,
+                "mss_l1_tif", LandsatL1MetadataFileHandler, lf("mss_l1_landsat1_mda_file"), mss_l1_landsat1_cal_dict,
                 get_filename_info(mss_l1_landsat1_date, "L1TP", "01", "M"),
                 "Landsat-1", 1.0152109, id="mss_l1_landsat1",
             ),
             pytest.param(
-                "mss_l1_tif", LandsatL1MDReader, lf("mss_l1_landsat4_mda_file"), mss_l1_landsat4_cal_dict,
+                "mss_l1_tif", LandsatL1MetadataFileHandler, lf("mss_l1_landsat4_mda_file"), mss_l1_landsat4_cal_dict,
                 get_filename_info(mss_l1_landsat4_date, "L1TP", "04", "M"),
                 "Landsat-4", 1.0035512, id="mss_l1_landsat4",
             ),
@@ -1294,39 +1562,39 @@ class TestLandsat:
         ),
         [
             pytest.param(
-                LandsatL1MDReader, lf("oli_tirs_l1_mda_file"), oli_tirs_l1_extent, oli_tirs_l1_pan_extent,
+                LandsatL1MetadataFileHandler, lf("oli_tirs_l1_mda_file"), oli_tirs_l1_extent, oli_tirs_l1_pan_extent,
                 get_filename_info(oli_tirs_l1_date, "L1TP", "08", "C"), id="oli_tirs_l1",
             ),
             pytest.param(
-                LandsatL2MDReader, lf("oli_tirs_l2_mda_file"), oli_tirs_l2_extent, None,
+                LandsatL2MetadataFileHandler, lf("oli_tirs_l2_mda_file"), oli_tirs_l2_extent, None,
                 get_filename_info(oli_tirs_l2_date, "L2SP", "09", "C"), id="oli_tirs_l2",
             ),
             pytest.param(
-                LandsatL1MDReader, lf("etm_l1_mda_file"), etm_l1_extent, etm_l1_pan_extent,
+                LandsatL1MetadataFileHandler, lf("etm_l1_mda_file"), etm_l1_extent, etm_l1_pan_extent,
                 get_filename_info(etm_l1_date, "L1TP", "07", "E"), id="etm_l1",
             ),
             pytest.param(
-                LandsatL2MDReader, lf("etm_l2_mda_file"), etm_l2_extent, None,
+                LandsatL2MetadataFileHandler, lf("etm_l2_mda_file"), etm_l2_extent, None,
                 get_filename_info(etm_l2_date, "L2SP", "07", "E"), id="etm_l2",
             ),
             pytest.param(
-                LandsatL1MDReader, lf("tm_l1_mda_file"), tm_l1_extent, None,
+                LandsatL1MetadataFileHandler, lf("tm_l1_mda_file"), tm_l1_extent, None,
                 get_filename_info(tm_l1_date, "L1TP", "04", "T"), id="tm_l1",
             ),
             pytest.param(
-                LandsatL2MDReader, lf("tm_l2_mda_file"), tm_l2_extent, None,
+                LandsatL2MetadataFileHandler, lf("tm_l2_mda_file"), tm_l2_extent, None,
                 get_filename_info(tm_l2_date, "L2SP", "05", "T"), id="tm_l2",
             ),
             pytest.param(
-                LandsatL1MDReader, lf("mss_l1_landsat1_mda_file"), mss_l1_landsat1_extent, None,
+                LandsatL1MetadataFileHandler, lf("mss_l1_landsat1_mda_file"), mss_l1_landsat1_extent, None,
                 get_filename_info(mss_l1_landsat1_date, "L1TP", "01", "M"), id="mss_l1_landsat1",
             ),
             pytest.param(
-                LandsatL1MDReader, lf("mss_l1_landsat4_mda_file"), mss_l1_landsat4_extent, None,
+                LandsatL1MetadataFileHandler, lf("mss_l1_landsat4_mda_file"), mss_l1_landsat4_extent, None,
                 get_filename_info(mss_l1_landsat4_date, "L1TP", "04", "M"), id="mss_l1_landsat4",
             ),
             pytest.param(
-                LandsatL1MDReader, lf("antarctic_mda_file"), antarctic_extent, antarctic_pan_extent,
+                LandsatL1MetadataFileHandler, lf("antarctic_mda_file"), antarctic_extent, antarctic_pan_extent,
                 get_filename_info(oli_tirs_l1_date, "L1TP", "08", "C"), id="antarctic",
             ),
         ],
@@ -1341,12 +1609,68 @@ class TestLandsat:
     ):
         """Check we can get the area defs properly."""
         mda = MD_reader_class(mda_file, filename_info, {})
-        standard_area = mda.build_area_def("B4")
+        # Every resolution other than the panchromatic one (15 m) gets the reflective grid
+        standard_area = mda.build_area_def(30)
         assert standard_area.area_extent == extent
 
         if pan_extent is not None:
-            pan_area = mda.build_area_def("B8")
+            pan_area = mda.build_area_def(15)
             assert pan_area.area_extent == pan_extent
+
+    @pytest.mark.parametrize(("file_suffix", "name", "calibration"), [
+        pytest.param("B8", "B8", "counts", id="B8"),
+        pytest.param("GM_B8", "B8_GM", None, id="B8_GM"),
+    ])
+    def test_pan_area(self, tmp_path, file_suffix, name, calibration):
+        """Test the panchromatic band and its ETM+ gap mask get the panchromatic area, matching their data."""
+        # The area of the datasets is chosen by their resolution, B8_GM used to get the reflective area
+        data = (np.arange(4 * y_size * x_size) % 100).reshape(etm_l1_pan_area.shape).astype(np.uint8)
+        data_arr = load_dataset(tmp_path, "etm_l1", file_suffix, name, calibration, data, etm_l1_pan_area)
+
+        assert (data_arr.shape, data_arr.attrs["area"]) == (etm_l1_pan_area.shape, etm_l1_pan_area)
+
+    @pytest.mark.parametrize(("true_scale_lat", "epsg", "description"), [
+        pytest.param("-71.00000", 3031, "WGS84 / Antarctic Polar Stereographic", id="antarctic"),
+        pytest.param("71.00000", 3995, "WGS84 / Arctic Polar Stereographic", id="arctic"),
+        # The value is compared as a number, not as text
+        pytest.param("-71.0", 3031, "WGS84 / Antarctic Polar Stereographic", id="antarctic-short"),
+    ])
+    def test_polar_area_def(self, tmp_path, true_scale_lat, epsg, description):
+        """Test the polar stereographic areas used instead of UTM in the Antarctic and the Arctic."""
+        area = make_polar_mda(tmp_path, true_scale_lat).build_area_def(30)
+
+        assert (area.crs.to_epsg(), area.description, area.area_extent) == (epsg, description, antarctic_extent)
+
+    def test_polar_area_def_unsupported(self, tmp_path):
+        """Test a latitude of true scale other than the two allowed by the format raises a clear error."""
+        mda = make_polar_mda(tmp_path, "-70.00000")
+
+        with pytest.raises(ValueError, match="Unsupported polar stereographic projection with TRUE_SCALE_LAT = -70.0"):
+            mda.build_area_def(30)
+
+    def test_tirs_only_area_def(self, tmp_path, thermal_data, oli_tirs_l1_area):
+        """Test loading a TIRS-only (LT08) granule whose metadata only has the thermal grid."""
+        b11_file = tmp_path / "LT08_L1GT_026200_20240502_20240513_02_T2_B11.TIF"
+        mtl_file = tmp_path / "LT08_L1GT_026200_20240502_20240513_02_T2_MTL.xml"
+        create_tif_file(thermal_data, "B11", oli_tirs_l1_area, b11_file, oli_tirs_l1_date)
+        write_tirs_only_mtl(mtl_file)
+
+        scn = Scene(reader="oli_tirs_l1_tif", filenames=[os.fspath(b11_file), os.fspath(mtl_file)])
+        scn.load(["B11"])
+
+        assert scn["B11"].shape == (y_size, x_size)
+        assert scn["B11"].attrs["area"] == oli_tirs_l1_area
+
+    def test_area_def_missing_grid(self, tmp_path):
+        """Test building an area definition fails clearly when no grid attributes exist."""
+        mtl_file = tmp_path / "LT08_L1GT_026200_20240502_20240513_02_T2_MTL.xml"
+        write_tirs_only_mtl(mtl_file, include_thermal_grid=False)
+        mda = LandsatL1MetadataFileHandler(
+            os.fspath(mtl_file), get_filename_info(oli_tirs_l1_date, "L1GT", "08", "T"), {}
+        )
+
+        with pytest.raises(ValueError, match="No reflective or thermal grid found in metadata"):
+            mda.build_area_def(30)
 
     @pytest.mark.parametrize("case", integer_cases)
     def test_integer_datasets(self, tmp_path, case):
@@ -1373,3 +1697,122 @@ class TestLandsat:
     def _check_no_file_attrs(data_arr, names):
         # rioxarray adds these attributes from the GeoTIFF, they don't apply to the loaded data
         assert not set(names) & set(data_arr.attrs)
+
+    @pytest.mark.parametrize(("expected_reader", "all_files"), l1_reader_params + l2_reader_params)
+    def test_autodetect_find_files_and_readers(self, expected_reader, all_files):
+        """Test auto-detection picks only the single matching Landsat reader and loads data."""
+        found = find_files_and_readers(base_dir=os.path.dirname(all_files[0]), reader=ALL_LANDSAT_READERS)
+        assert list(found) == [expected_reader]
+        assert set(found[expected_reader]) == set(all_files)
+
+        scn = Scene(filenames=found)
+        scn.load(["B4"], calibration="counts")
+        assert "B4" in scn
+
+    @pytest.mark.parametrize(
+        ("filenames", "expected_reader"),
+        [
+            pytest.param(
+                ["LT08_L1GT_026200_20240502_20240513_02_T2_B10.TIF",
+                 "LT08_L1GT_026200_20240502_20240513_02_T2_MTL.xml",
+                 "LT09_L1GT_026200_20240502_20240513_02_T2_B11.TIF",
+                 "LT09_L1GT_026200_20240502_20240513_02_T2_MTL.xml"],
+                "oli_tirs_l1_tif",
+                id="tirs_only_l1",
+            ),
+            pytest.param(
+                ["LO08_L1TP_026200_20240502_20240513_02_T2_B4.TIF",
+                 "LO09_L1TP_026200_20240502_20240513_02_T2_MTL.xml"],
+                "oli_tirs_l1_tif",
+                id="oli_only_l1",
+            ),
+            pytest.param(
+                ["LO08_L2SR_029030_20240616_20240617_02_T1_SR_B4.TIF",
+                 "LO09_L2SR_029030_20240616_20240617_02_T1_MTL.xml"],
+                "oli_tirs_l2_tif",
+                id="oli_only_l2",
+            ),
+            pytest.param(
+                ["LT04_L1TP_143021_19890818_20200916_02_T1_B4.TIF",
+                 "LT04_L1TP_143021_19890818_20200916_02_T1_QA_PIXEL.TIF",
+                 "LT05_L1TP_143021_19890818_20200916_02_T1_QA_RADSAT.TIF",
+                 "LT05_L1TP_143021_19890818_20200916_02_T1_MTL.xml"],
+                "tm_l1_tif",
+                id="tm_l1",
+            ),
+            pytest.param(
+                ["LT04_L2SP_165054_20110817_20200820_02_T1_SR_B4.TIF",
+                 "LT05_L2SP_165054_20110817_20200820_02_T1_QA_PIXEL.TIF",
+                 "LT05_L2SP_165054_20110817_20200820_02_T1_MTL.xml"],
+                "tm_l2_tif",
+                id="tm_l2",
+            ),
+            pytest.param(
+                ["LE07_L1TP_230080_20231208_20240103_02_T1_B4.TIF",
+                 "LE07_L1TP_230080_20231208_20240103_02_T1_QA_PIXEL.TIF",
+                 "LE07_L1TP_230080_20231208_20240103_02_T1_QA_RADSAT.TIF",
+                 "LE07_L1TP_230080_20231208_20240103_02_T1_MTL.xml"],
+                "etm_l1_tif",
+                id="etm_l1",
+            ),
+            pytest.param(
+                ["LE07_L2SP_028030_20230817_20230912_02_T1_SR_B4.TIF",
+                 "LE07_L2SP_028030_20230817_20230912_02_T1_QA_PIXEL.TIF",
+                 "LE07_L2SP_028030_20230817_20230912_02_T1_MTL.xml"],
+                "etm_l2_tif",
+                id="etm_l2",
+            ),
+            pytest.param(
+                ["LM01_L1TP_032030_19720729_20200909_02_T2_B4.TIF",
+                 "LM02_L1TP_032030_19720729_20200909_02_T2_QA_PIXEL.TIF",
+                 "LM05_L1TP_032030_19720729_20200909_02_T2_MTL.xml"],
+                "mss_l1_tif",
+                id="mss_l1",
+            ),
+            pytest.param(
+                ["BC08_L1TP_026200_20240502_20240513_02_T2_B4.TIF",
+                 "BC08_L1TP_026200_20240502_20240513_02_T2_MTL.xml",
+                 "LC09_L2SP_029030_20240616_20240617_02_T1_EXTRA_MTL.xml"],
+                None,
+                id="non_matching",
+            ),
+        ],
+    )
+    def test_autodetect_filename_matching(self, filenames, expected_reader):
+        """Test filename patterns across all Landsat readers are mutually disjoint."""
+        matched = {}
+        for reader_name in ALL_LANDSAT_READERS:
+            rdr = load_reader(next(configs_for_reader(reader_name)))
+            selected = rdr.select_files_from_pathnames(filenames)
+            if selected:
+                matched[reader_name] = selected
+
+        if expected_reader is None:
+            assert matched == {}
+        else:
+            assert list(matched) == [expected_reader]
+            assert set(matched[expected_reader]) == set(filenames)
+
+    @pytest.mark.parametrize(
+        ("reader", "all_files", "expected_sensor"),
+        [
+            pytest.param("oli_tirs_l1_tif", lf("oli_tirs_l1_all_files"), "oli_tirs", id="oli_tirs_l1"),
+            pytest.param("oli_tirs_l2_tif", lf("oli_tirs_l2_all_files"), "oli_tirs", id="oli_tirs_l2"),
+            pytest.param("etm_l1_tif", lf("etm_l1_all_files"), "etm+", id="etm_l1"),
+            pytest.param("etm_l2_tif", lf("etm_l2_all_files"), "etm+", id="etm_l2"),
+            pytest.param("tm_l1_tif", lf("tm_l1_all_files"), "tm", id="tm_l1"),
+            pytest.param("tm_l2_tif", lf("tm_l2_all_files"), "tm", id="tm_l2"),
+            pytest.param("mss_l1_tif", lf("mss_l1_landsat1_all_files"), "mss", id="mss_l1_landsat1"),
+            pytest.param("mss_l1_tif", lf("mss_l1_landsat4_all_files"), "mss", id="mss_l1_landsat4"),
+        ],
+    )
+    def test_sensor_names(self, reader, all_files, expected_sensor):
+        """Test reader configs, Scenes, and loaded datasets use lowercase sensor names."""
+        assert read_reader_config(next(configs_for_reader(reader)))["sensors"] == [expected_sensor]
+
+        scn = Scene(reader=reader, filenames=all_files)
+        assert scn.sensor_names == {expected_sensor}
+
+        scn.load(["B4"], calibration="counts")
+        assert scn["B4"].attrs["sensor"] == expected_sensor
+        assert scn.sensor_names == {expected_sensor}
