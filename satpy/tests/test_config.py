@@ -396,21 +396,20 @@ class TestConfigObject:
         finally:
             os.remove(tfile.name)
 
-    def test_deprecated_env_vars(self):
-        """Test that deprecated variables are mapped to new config."""
+    @pytest.mark.parametrize(("old_var", "new_var"), [
+        ("PPP_CONFIG_DIR", "SATPY_CONFIG_PATH"),
+        ("SATPY_ANCPATH", "SATPY_DATA_DIR"),
+    ])
+    def test_removed_legacy_env_vars(self, old_var, new_var, monkeypatch):
+        """Using a retired variable on its own describes how to migrate."""
         from importlib import reload
 
         import satpy
-        old_vars = {
-            "PPP_CONFIG_DIR": "/my/ppp/config/dir",
-            "SATPY_ANCPATH": "/my/ancpath",
-        }
 
-        with mock.patch.dict("os.environ", old_vars):
+        monkeypatch.setenv(old_var, "/test/legacy")
+        monkeypatch.delenv(new_var, raising=False)
+        with pytest.raises(ValueError, match=new_var):
             reload(satpy._config)
-            reload(satpy)
-            assert satpy.config.get("data_dir") == "/my/ancpath"
-            assert satpy.config.get("config_path") == ["/my/ppp/config/dir"]
 
     def test_config_path_multiple(self):
         """Test that multiple config paths are accepted."""
