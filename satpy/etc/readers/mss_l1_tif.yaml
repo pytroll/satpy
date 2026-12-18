@@ -5,80 +5,61 @@ reader:
   description: GeoTIFF reader for Landsat-1/2/3/4/5 MSS L1 data.
   status: Beta
   supports_fsspec: true
-  sensors: mss
+  sensors: [mss]
   default_channels: []
   reader: !!python/name:satpy.readers.core.yaml_reader.FileYAMLReader
-  data_identification_keys:
-    name:
-      required: true
-    wavelength:
-      type: !!python/name:satpy.dataset.dataid.WavelengthRange
-    resolution:
-      transitive: false
-    calibration:
-      enum:
-        # 8< v1.0
-        - reflectance
-        # >8 v1.0
-        - unnormalized_reflectance
-        - radiance
-        - counts
-      transitive: true
-    modifiers:
-      default: []
-      type: !!python/name:satpy.dataset.dataid.ModifierTuple
 
 file_types:
     # Spectral bands
 
     granule_B1:
         file_reader: !!python/name:satpy.readers.core.landsat.MSSL1FileHandler
-        file_patterns: ['{platform_type:1s}{data_type:1s}{spacecraft_id:2s}_{process_level_correction:4s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_B1.TIF']
+        file_patterns: ['LM{spacecraft_id:2s}_L1{correction_level:2s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_B1.TIF']
         requires: [l1_metadata]
 
     granule_B2:
         file_reader: !!python/name:satpy.readers.core.landsat.MSSL1FileHandler
-        file_patterns: ['{platform_type:1s}{data_type:1s}{spacecraft_id:2s}_{process_level_correction:4s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_B2.TIF']
+        file_patterns: ['LM{spacecraft_id:2s}_L1{correction_level:2s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_B2.TIF']
         requires: [l1_metadata]
 
     granule_B3:
         file_reader: !!python/name:satpy.readers.core.landsat.MSSL1FileHandler
-        file_patterns: ['{platform_type:1s}{data_type:1s}{spacecraft_id:2s}_{process_level_correction:4s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_B3.TIF']
+        file_patterns: ['LM{spacecraft_id:2s}_L1{correction_level:2s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_B3.TIF']
         requires: [l1_metadata]
 
     granule_B4:
         file_reader: !!python/name:satpy.readers.core.landsat.MSSL1FileHandler
-        file_patterns: ['{platform_type:1s}{data_type:1s}{spacecraft_id:2s}_{process_level_correction:4s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_B4.TIF']
+        file_patterns: ['LM{spacecraft_id:2s}_L1{correction_level:2s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_B4.TIF']
         requires: [l1_metadata]
 
     granule_B5:
         file_reader: !!python/name:satpy.readers.core.landsat.MSSL1FileHandler
-        file_patterns: ['{platform_type:1s}{data_type:1s}{spacecraft_id:2s}_{process_level_correction:4s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_B5.TIF']
+        file_patterns: ['LM{spacecraft_id:2s}_L1{correction_level:2s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_B5.TIF']
         requires: [l1_metadata]
 
     granule_B6:
         file_reader: !!python/name:satpy.readers.core.landsat.MSSL1FileHandler
-        file_patterns: ['{platform_type:1s}{data_type:1s}{spacecraft_id:2s}_{process_level_correction:4s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_B6.TIF']
+        file_patterns: ['LM{spacecraft_id:2s}_L1{correction_level:2s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_B6.TIF']
         requires: [l1_metadata]
 
     granule_B7:
         file_reader: !!python/name:satpy.readers.core.landsat.MSSL1FileHandler
-        file_patterns: ['{platform_type:1s}{data_type:1s}{spacecraft_id:2s}_{process_level_correction:4s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_B7.TIF']
+        file_patterns: ['LM{spacecraft_id:2s}_L1{correction_level:2s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_B7.TIF']
         requires: [l1_metadata]
 
     # QA Variables
     granule_qa:
         file_reader: !!python/name:satpy.readers.core.landsat.MSSL1FileHandler
-        file_patterns: ['{platform_type:1s}{data_type:1s}{spacecraft_id:2s}_{process_level_correction:4s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_QA.TIF', '{platform_type:1s}{data_type:1s}{spacecraft_id:2s}_{process_level_correction:4s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_QA_PIXEL.TIF']
+        file_patterns: ['LM{spacecraft_id:2s}_L1{correction_level:2s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_QA.TIF', 'LM{spacecraft_id:2s}_L1{correction_level:2s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_QA_PIXEL.TIF']
         requires: [l1_metadata]
     granule_qa_radsat:
         file_reader: !!python/name:satpy.readers.core.landsat.MSSL1FileHandler
-        file_patterns: ['{platform_type:1s}{data_type:1s}{spacecraft_id:2s}_{process_level_correction:4s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_QA_RADSAT.TIF']
+        file_patterns: ['LM{spacecraft_id:2s}_L1{correction_level:2s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_QA_RADSAT.TIF']
         requires: [l1_metadata]
 
     l1_metadata:
         file_reader: !!python/name:satpy.readers.core.landsat.LandsatL1MetadataFileHandler
-        file_patterns: ['{platform_type:1s}{data_type:1s}{spacecraft_id:2s}_{process_level_correction:4s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_MTL.xml']
+        file_patterns: ['LM{spacecraft_id:2s}_L1{correction_level:2s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_MTL.xml']
 
 datasets:
   B1:

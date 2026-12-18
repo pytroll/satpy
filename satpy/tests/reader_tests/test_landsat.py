@@ -14,17 +14,19 @@ import os
 import shutil
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta
 
+import dask.array as da
+import defusedxml.ElementTree as ET
 import numpy as np
 import pytest
 import rioxarray  # noqa: F401  # registers the xarray ``.rio`` accessor
 import xarray as xr
 from pyresample.geometry import AreaDefinition
-from trollsift import compose, parse
+from trollsift import compose, parse, validate
 
-from satpy import Scene
-from satpy.readers.core.config import configs_for_reader
+from satpy import Scene, find_files_and_readers
+from satpy.readers.core.config import configs_for_reader, read_reader_config
 from satpy.readers.core.landsat import (
     ETML1FileHandler,
     ETML2FileHandler,
@@ -130,7 +132,7 @@ class LandsatProduct:
     @property
     def is_oli_tirs(self):
         """Whether the granule can contain only OLI or only TIRS data."""
-        return self.sensor == "OLI_TIRS"
+        return self.sensor == "oli_tirs"
 
     @property
     def band_names(self):
@@ -164,7 +166,7 @@ PRODUCTS = [
         id="oli_tirs_l1", reader="oli_tirs_l1_tif", prefix="LC08_L1TP_026200_20240502_20240513_02_T2",
         mtl="oli_tirs_l1_metadata.xml",
         channel_handler=OLITIRSL1FileHandler, metadata_handler=LandsatL1MetadataFileHandler,
-        platform_name="Landsat-8", sensor="OLI_TIRS", start_time=datetime(2024, 5, 2, 18, 0, 24, tzinfo=timezone.utc),
+        platform_name="Landsat-8", sensor="oli_tirs", start_time=datetime(2024, 5, 2, 18, 0, 24),
         earth_sun_distance=1.0079981, cloud_cover=0.85,
         zone=40, extent=(619485.0, 2440485.0, 850515.0, 2675715.0),
         pan_extent=(619492.5, 2440492.5, 850507.5, 2675707.5),
@@ -180,7 +182,7 @@ PRODUCTS = [
         id="oli_tirs_l2", reader="oli_tirs_l2_tif", prefix="LC09_L2SP_029030_20240616_20240617_02_T1",
         mtl="oli_tirs_l2_metadata.xml",
         channel_handler=OLITIRSL2FileHandler, metadata_handler=LandsatL2MetadataFileHandler,
-        platform_name="Landsat-9", sensor="OLI_TIRS", start_time=datetime(2024, 6, 16, 17, 10, 58, tzinfo=timezone.utc),
+        platform_name="Landsat-9", sensor="oli_tirs", start_time=datetime(2024, 6, 16, 17, 10, 58),
         earth_sun_distance=1.0158933, cloud_cover=29.27,
         zone=14, extent=(534885.0, 4665585.0, 765015.0, 4899315.0),
         calibration={"B1": (2.75e-05, -0.2), "B4": (2.75e-05, -0.2), "B10": (0.00341802, 149.0)},
@@ -192,7 +194,7 @@ PRODUCTS = [
         id="etm_l1", reader="etm_l1_tif", prefix="LE07_L1TP_230080_20231208_20240103_02_T1",
         mtl="etm_l1_metadata.xml",
         channel_handler=ETML1FileHandler, metadata_handler=LandsatL1MetadataFileHandler,
-        platform_name="Landsat-7", sensor="ETM+", start_time=datetime(2023, 12, 8, 11, 44, 51, tzinfo=timezone.utc),
+        platform_name="Landsat-7", sensor="etm+", start_time=datetime(2023, 12, 8, 11, 44, 51),
         earth_sun_distance=0.9850987, cloud_cover=10.0,
         zone=20, extent=(240885.0, -3301215.0, 483015.0, -3091485.0),
         pan_extent=(240892.5, -3301207.5, 483007.5, -3091492.5),
@@ -208,7 +210,7 @@ PRODUCTS = [
         id="etm_l2", reader="etm_l2_tif", prefix="LE07_L2SP_028030_20230817_20230912_02_T1",
         mtl="etm_l2_metadata.xml",
         channel_handler=ETML2FileHandler, metadata_handler=LandsatL2MetadataFileHandler,
-        platform_name="Landsat-7", sensor="ETM+", start_time=datetime(2023, 8, 17, 14, 54, 20, tzinfo=timezone.utc),
+        platform_name="Landsat-7", sensor="etm+", start_time=datetime(2023, 8, 17, 14, 54, 20),
         earth_sun_distance=1.0124651, cloud_cover=0.0,
         zone=15, extent=(85785.0, 4680885.0, 336915.0, 4904115.0),
         calibration={"B1": (2.75e-05, -0.2), "B4": (2.75e-05, -0.2), "B6": (0.00341802, 149.0)},
@@ -220,7 +222,7 @@ PRODUCTS = [
         id="tm_l1", reader="tm_l1_tif", prefix="LT04_L1TP_143021_19890818_20200916_02_T1",
         mtl="tm_l1_metadata.xml",
         channel_handler=TML1FileHandler, metadata_handler=LandsatL1MetadataFileHandler,
-        platform_name="Landsat-4", sensor="TM", start_time=datetime(1989, 8, 18, 4, 26, 11, tzinfo=timezone.utc),
+        platform_name="Landsat-4", sensor="tm", start_time=datetime(1989, 8, 18, 4, 26, 11),
         earth_sun_distance=1.0122057, cloud_cover=10.0,
         zone=46, extent=(322185.0, 6085185.0, 567615.0, 6311415.0),
         calibration={"B1": (0.67921, -2.19921, 0.0011252, -0.003643),
@@ -233,7 +235,7 @@ PRODUCTS = [
         id="tm_l2", reader="tm_l2_tif", prefix="LT05_L2SP_165054_20110817_20200820_02_T1",
         mtl="tm_l2_metadata.xml",
         channel_handler=TML2FileHandler, metadata_handler=LandsatL2MetadataFileHandler,
-        platform_name="Landsat-5", sensor="TM", start_time=datetime(2011, 8, 17, 7, 10, 40, tzinfo=timezone.utc),
+        platform_name="Landsat-5", sensor="tm", start_time=datetime(2011, 8, 17, 7, 10, 40),
         earth_sun_distance=1.0125021, cloud_cover=1.0,
         zone=38, extent=(258285.0, 855285.0, 495315.0, 1064415.0),
         calibration={"B1": (2.75e-05, -0.2), "B4": (2.75e-05, -0.2), "B6": (0.00341802, 149.0)},
@@ -244,7 +246,7 @@ PRODUCTS = [
         id="mss_l1_landsat1", reader="mss_l1_tif", prefix="LM01_L1TP_032030_19720729_20200909_02_T2",
         mtl="mss_l1_landsat1_metadata.xml",
         channel_handler=MSSL1FileHandler, metadata_handler=LandsatL1MetadataFileHandler,
-        platform_name="Landsat-1", sensor="MSS", start_time=datetime(1972, 7, 29, 16, 49, 31, tzinfo=timezone.utc),
+        platform_name="Landsat-1", sensor="mss", start_time=datetime(1972, 7, 29, 16, 49, 31),
         earth_sun_distance=1.0152109, cloud_cover=0.0,
         zone=14, extent=(442110.0, 4667550.0, 673530.0, 4887990.0),
         calibration={"B4": (0.95591, -18.55591, 0.0017282, -0.033547),
@@ -257,7 +259,7 @@ PRODUCTS = [
         id="mss_l1_landsat4", reader="mss_l1_tif", prefix="LM04_L1TP_029030_19840415_20200903_02_T2",
         mtl="mss_l1_landsat4_metadata.xml",
         channel_handler=MSSL1FileHandler, metadata_handler=LandsatL1MetadataFileHandler,
-        platform_name="Landsat-4", sensor="MSS", start_time=datetime(1984, 4, 15, 16, 38, 15, tzinfo=timezone.utc),
+        platform_name="Landsat-4", sensor="mss", start_time=datetime(1984, 4, 15, 16, 38, 15),
         earth_sun_distance=1.0035512, cloud_cover=2.0,
         zone=14, extent=(540030.0, 4679970.0, 774450.0, 4888350.0),
         calibration={"B1": (0.8752, 2.9248, 0.001568, 0.00524),
@@ -267,6 +269,8 @@ PRODUCTS = [
         absent_datasets=("B5", "B6", "B7"),
     ),
 ]
+
+READERS = sorted({product.reader for product in PRODUCTS})
 
 
 # ----------------------------------------------------
@@ -365,11 +369,16 @@ def _l2_auxiliary_cases(product):
         CalibrationCase("EMSD", "emissivity", "1", "surface_longwave_emissivity", _scaled(0.0001)),
         CalibrationCase("CDIST", "cloud_distance", "km", "distance_to_cloud", _scaled(0.01)),
         CalibrationCase("qa_st", "qa_brightness_temperature", "K", "brightness_temperature", _scaled(0.01)),
+        # Only in the ETM+ and TM products
+        CalibrationCase("qa_atmos_opacity", "atmospheric_opacity", "1", "atmospheric_opacity", _scaled(0.001)),
     ]
 
 
 def _calibration_cases(product):
-    return _spectral_cases(product) + _thermal_cases(product) + _l2_auxiliary_cases(product)
+    # Only the cases of the datasets the product's reader has
+    datasets = _reader_config(product.reader)["datasets"]
+    return [case for case in _spectral_cases(product) + _thermal_cases(product) + _l2_auxiliary_cases(product)
+            if case.dataset in datasets]
 
 
 def _angle_cases(product):
@@ -414,9 +423,12 @@ def _reader_config(reader):
 
 
 def _filename_info(reader, filename):
-    # Parse the filename with the reader's own pattern, as the reader does when it is given the file
-    pattern = _reader_config(reader)["file_types"]["l1_metadata"]["file_patterns"][0]
-    return parse(pattern, os.path.basename(filename))
+    # Parse the filename with the reader's own pattern, as the reader does when it is given the file. The patterns
+    # hard-code the platform (e.g. "LT04_..." and "LT05_..."), the one matching the filename is used.
+    basename = os.path.basename(filename)
+    patterns = next(info["file_patterns"] for file_type, info in _reader_config(reader)["file_types"].items()
+                    if file_type.endswith("_metadata"))
+    return parse(next(pattern for pattern in patterns if validate(pattern, basename)), basename)
 
 
 def _write_tif(filename, data, area, fill_value):
@@ -470,9 +482,12 @@ class LandsatFiles:
 
     def _write_dataset(self, directory, name, file_type, rng):
         area = self.product.area_for(name)
-        # The filename is built from the reader's file pattern, so the reader is sure to recognise it
-        pattern = self.config["file_types"][file_type]["file_patterns"][0]
-        self.paths[name] = os.fspath(directory / compose(pattern, self.filename_info))
+        # The filename is built from the reader's file pattern of the granule's platform, so the reader is sure to
+        # recognise it
+        filenames = (compose(pattern, self.filename_info)
+                     for pattern in self.config["file_types"][file_type]["file_patterns"])
+        self.paths[name] = os.fspath(directory / next(filename for filename in filenames
+                                                      if filename.startswith(self.product.prefix)))
         self.counts[name] = _make_counts(name, area.shape, rng)
         _write_tif(self.paths[name], self.counts[name], area, _fill_value(name))
 
@@ -486,6 +501,11 @@ class LandsatFiles:
         """Names of the QA and gap mask datasets, which have no calibration."""
         return [name for name in self.paths
                 if "calibration" not in self.config["datasets"][name] and name not in ANGLES]
+
+    @property
+    def counts_names(self):
+        """Names of the datasets which can be loaded as counts."""
+        return [name for name in self.paths if "counts" in self.config["datasets"][name].get("calibration", ())]
 
     def select(self, *names):
         """Get the files of the datasets ``names`` together with the MTL file."""
@@ -504,7 +524,7 @@ class LandsatFiles:
         return np.where(counts == _fill_value(name), np.nan, counts.astype(np.float64))
 
     # The file handlers are created directly, without a Scene, to test their errors.
-    # ``info_overrides`` replace values of the filename info, e.g. ``platform_type="B"`` for a non-Landsat file.
+    # ``info_overrides`` replace values of the filename info, e.g. ``data_type="T"`` for a TIRS-only granule.
 
     def metadata_handler(self, **info_overrides):
         """Create the metadata file handler."""
@@ -561,14 +581,16 @@ def _expected_attrs(product, name):
     return {"shape": product.area_for(name).shape, "area": product.area_for(name),
             "platform_name": product.platform_name, "sensor": product.sensor,
             "perc_cloud_cover": product.cloud_cover, "start_time": product.start_time,
-            "saturated": product.saturation.get(name)}
+            "saturated": product.saturation.get(name), "band_coords": set()}
 
 
 def _actual_attrs(data_arr):
     return {"shape": data_arr.shape, "area": data_arr.attrs["area"],
             "platform_name": data_arr.attrs["platform_name"], "sensor": data_arr.attrs["sensor"],
             "perc_cloud_cover": data_arr.attrs["perc_cloud_cover"], "start_time": data_arr.attrs["start_time"],
-            "saturated": data_arr.attrs.get("saturated")}
+            "saturated": data_arr.attrs.get("saturated"),
+            # The band dimension of the GeoTIFF is dropped, not left as a scalar coordinate
+            "band_coords": {"band", "bands"} & data_arr.coords.keys()}
 
 
 # 8< v1.0
@@ -577,30 +599,36 @@ def _actual_attrs(data_arr):
 # >8 v1.0
 @pytest.mark.parametrize("product", product_params(), indirect=True)
 def test_all_datasets_load(product, landsat_files):
-    """Test that every dataset of the reader is available and loads, not only the bands used in other tests."""
+    """Test the reader is auto-detected and every dataset is available and loads, not only the bands of other tests."""
+    # All Landsat readers used to match the files of every Landsat product
+    found = find_files_and_readers(base_dir=os.path.dirname(landsat_files.mtl), reader=READERS)
+    assert {reader: set(filenames) for reader, filenames in found.items()} == {
+        product.reader: set(landsat_files.all_paths)}
+
     # Bugs in less used datasets, like the one fixed in #3300 for MSS bands other than B4, show up here
-    scn = Scene(reader=product.reader, filenames=landsat_files.all_paths)
+    scn = Scene(filenames=found)
     assert set(scn.available_dataset_names()) == set(landsat_files.paths)
 
     scn.load(scn.available_dataset_names())
     assert {data_id["name"] for data_id in scn.keys()} == set(landsat_files.paths)
 
 
-def _bands_with_calibration(scn, calibration):
-    return {data_id["name"] for data_id in scn.all_dataset_ids() if data_id.get("calibration") == calibration}
+def _bands_with_calibration(data_ids, calibration):
+    return {data_id["name"] for data_id in data_ids if data_id.get("calibration") == calibration}
 
 
 @pytest.mark.parametrize("product", product_params(), indirect=True)
 def test_unnormalized_reflectance_availability(product, landsat_files):
     """Test that every level-1 reflective band, and no level-2 band, has the unnormalized reflectance calibration."""
     # The calibration tests only load B4, the other bands are checked here from the reader configuration
-    scn = Scene(reader=product.reader, filenames=landsat_files.all_paths)
-    unnormalized_bands = _bands_with_calibration(scn, "unnormalized_reflectance")
+    data_ids = Scene(reader=product.reader, filenames=landsat_files.all_paths).all_dataset_ids()
+    unnormalized_bands = _bands_with_calibration(data_ids, "unnormalized_reflectance")
     if product.level == 2:
         assert not unnormalized_bands
         return
     # Every level-1 band has radiance, and the reflective bands are the ones without brightness temperature
-    reflective_bands = _bands_with_calibration(scn, "radiance") - _bands_with_calibration(scn, "brightness_temperature")
+    reflective_bands = (_bands_with_calibration(data_ids, "radiance")
+                        - _bands_with_calibration(data_ids, "brightness_temperature"))
     assert reflective_bands
     assert unnormalized_bands == reflective_bands
 
@@ -613,9 +641,27 @@ def test_basic_load(product, landsat_files, to_filenames):
     scn = Scene(reader=product.reader, filenames=to_filenames(landsat_files.select(*product.band_names)))
     scn.load(product.band_names, calibration="counts")
 
-    assert scn.start_time == scn.end_time == product.start_time
+    assert (scn.start_time, scn.end_time, scn.sensor_names) == (product.start_time, product.start_time,
+                                                                {product.sensor})
     for name in product.band_names:
         assert _actual_attrs(scn[name]) == _expected_attrs(product, name)
+
+
+@pytest.mark.parametrize("product", product_params(), indirect=True)
+def test_time_filtering(product, landsat_files):
+    """Test the files are filtered by the timezone-naive start and end times of the Scene's filter parameters."""
+    # Comparing the times failed when the reader returned timezone-aware times
+    def scene_in_window(offset):
+        start_time = product.start_time + offset
+        filter_parameters = {"start_time": start_time, "end_time": start_time + timedelta(minutes=2)}
+        return Scene(reader=product.reader, filenames=landsat_files.select(SPECTRAL),
+                     reader_kwargs={"filter_parameters": filter_parameters})
+
+    assert SPECTRAL in scene_in_window(timedelta(minutes=-1)).available_dataset_names()
+    # The band file is kept, but not the metadata file it requires
+    with (pytest.warns(UserWarning, match="No handler for reading requirement"),
+          pytest.raises(ValueError, match="No dataset could be loaded")):
+        scene_in_window(timedelta(hours=1))
 
 
 # ----------------------------------------------------
@@ -675,11 +721,12 @@ def test_integer_datasets(product, landsat_files):
     """Test the counts, QA and gap mask datasets keep the values and type of the file, with fill values as attribute."""
     # Valid zeros of the QA bands were masked as NaN before #3567
     qa_names = landsat_files.uncalibrated_names
-    scn = Scene(reader=product.reader, filenames=landsat_files.select(*qa_names, *product.band_names))
+    counts_names = landsat_files.counts_names
+    scn = Scene(reader=product.reader, filenames=landsat_files.select(*qa_names, *counts_names))
     scn.load(qa_names)
-    scn.load(product.band_names, calibration="counts")
+    scn.load(counts_names, calibration="counts")
 
-    for name in qa_names + product.band_names:
+    for name in qa_names + counts_names:
         counts = landsat_files.counts[name]
         expected = {"dtype": counts.dtype, "_FillValue": _fill_value(name), "type": type(_fill_value(name)),
                     "scale": set()}
@@ -687,7 +734,7 @@ def test_integer_datasets(product, landsat_files):
         np.testing.assert_array_equal(scn[name].values, counts, err_msg=name)
 
 
-@pytest.mark.parametrize("reader", sorted({product.reader for product in PRODUCTS}))
+@pytest.mark.parametrize("reader", READERS)
 def test_fill_values_configured(reader):
     """Test every dataset of the reader YAML file has the fill value from the product guide."""
     # The reader takes the fill values from its YAML file, a dataset without one fails to load
@@ -695,6 +742,48 @@ def test_fill_values_configured(reader):
 
     assert {name: info.get("fill_value", "missing") for name, info in datasets.items()} == {
         name: _fill_value(name) for name in datasets}
+
+
+@pytest.mark.parametrize("reader", READERS)
+def test_reader_config(reader):
+    """Test the reader YAML file has the lowercase sensor name and wavelengths in (min, central, max) order."""
+    # Uppercase sensor names broke finding the sensor's composites and enhancements on case-sensitive file systems
+    assert read_reader_config(next(configs_for_reader(reader)))["sensors"] == [
+        next(product.sensor for product in PRODUCTS if product.reader == reader)]
+    # The central wavelength of OLI-TIRS B11 used to be outside of the range
+    wavelengths = {name: info["wavelength"] for name, info in _reader_config(reader)["datasets"].items()
+                   if "wavelength" in info}
+    assert wavelengths
+    assert {name: wl for name, wl in wavelengths.items() if not wl[0] < wl[1] < wl[2]} == {}
+
+
+# Files of the platforms and granule contents without a test granule, and the reader expected to recognise them
+@pytest.mark.parametrize(("expected_reader", "filenames"), [
+    pytest.param("oli_tirs_l1_tif", ["LT08_L1GT_026200_20240502_20240513_02_T2_B10.TIF",
+                                     "LT09_L1GT_026200_20240502_20240513_02_T2_MTL.xml"], id="tirs_only_l1"),
+    pytest.param("oli_tirs_l1_tif", ["LO08_L1TP_026200_20240502_20240513_02_T2_B4.TIF",
+                                     "LO09_L1TP_026200_20240502_20240513_02_T2_MTL.xml"], id="oli_only_l1"),
+    pytest.param("oli_tirs_l2_tif", ["LO08_L2SR_029030_20240616_20240617_02_T1_SR_B4.TIF",
+                                     "LO09_L2SR_029030_20240616_20240617_02_T1_MTL.xml"], id="oli_only_l2"),
+    pytest.param("tm_l1_tif", ["LT05_L1TP_143021_19890818_20200916_02_T1_B4.TIF",
+                               "LT05_L1TP_143021_19890818_20200916_02_T1_QA_RADSAT.TIF",
+                               "LT05_L1TP_143021_19890818_20200916_02_T1_MTL.xml"], id="tm_l1_landsat5"),
+    pytest.param("tm_l2_tif", ["LT04_L2SP_165054_20110817_20200820_02_T1_SR_B4.TIF",
+                               "LT04_L2SP_165054_20110817_20200820_02_T1_QA_PIXEL.TIF",
+                               "LT04_L2SP_165054_20110817_20200820_02_T1_MTL.xml"], id="tm_l2_landsat4"),
+    pytest.param("mss_l1_tif", ["LM02_L1TP_032030_19720729_20200909_02_T2_QA_PIXEL.TIF",
+                                "LM05_L1TP_032030_19720729_20200909_02_T2_MTL.xml"], id="mss_l1_landsat2_5"),
+    pytest.param(None, ["BC08_L1TP_026200_20240502_20240513_02_T2_B4.TIF",
+                        "BC08_L1TP_026200_20240502_20240513_02_T2_MTL.xml",
+                        "LC09_L2SP_029030_20240616_20240617_02_T1_EXTRA_MTL.xml"], id="not_landsat"),
+])
+def test_file_patterns(expected_reader, filenames):
+    """Test the files of each platform and granule content are recognised by their reader only."""
+    # The files of the test granules are checked by test_all_datasets_load
+    matched = {reader: set(load_reader(next(configs_for_reader(reader))).select_files_from_pathnames(filenames))
+               for reader in READERS}
+
+    assert matched == {reader: set(filenames) if reader == expected_reader else set() for reader in READERS}
 
 
 # ----------------------------------------------------
@@ -768,37 +857,89 @@ def test_polar_area_def_unsupported(tmp_path):
         mda.build_area_def(30)
 
 
+# There is no TIRS-only test granule, it is made from the OLI-TIRS one
+OLI_TIRS_L1 = next(product for product in PRODUCTS if product.id == "oli_tirs_l1")
+TIRS_ONLY_PREFIX = "LT08" + OLI_TIRS_L1.prefix[4:]
+
+
+def _tirs_only_mtl(directory, grids=("PANCHROMATIC", "REFLECTIVE")):
+    # TIRS-only metadata files have neither the panchromatic nor the reflective grid, and only the calibration of the
+    # thermal bands. The removed ``grids`` can include the thermal grid, to get a metadata file without any grid.
+    tree = ET.parse(os.path.join(ETC_DIR, OLI_TIRS_L1.mtl))
+    root = tree.getroot()
+    grid_tags = {f"{prefix}{grid}{suffix}" for grid in grids
+                 for prefix, suffix in (("GRID_CELL_SIZE_", ""), ("", "_LINES"), ("", "_SAMPLES"))}
+    for section in ("PROJECTION_ATTRIBUTES", "IMAGE_ATTRIBUTES", "LEVEL1_RADIOMETRIC_RESCALING"):
+        parent = root.find(f".//{section}")
+        for elem in list(parent):
+            if elem.tag in grid_tags or elem.tag.startswith(("SATURATION_BAND_", "REFLECTANCE_")) or (
+                    elem.tag.startswith("RADIANCE_") and not elem.tag.endswith(("_BAND_10", "_BAND_11"))):
+                parent.remove(elem)
+    mtl = os.fspath(directory / f"{TIRS_ONLY_PREFIX}_MTL.xml")
+    tree.write(mtl, encoding="unicode")
+    return mtl
+
+
+def test_tirs_only_area_def(granules, tmp_path):
+    """Test the thermal bands of TIRS-only granules get the area of the thermal grid, the only one in their metadata."""
+    # Building the area failed when the metadata file had no reflective grid
+    thermal_file = granules(OLI_TIRS_L1).paths[OLI_TIRS_L1.thermal]
+    tirs_only_file = shutil.copy(thermal_file, tmp_path / os.path.basename(thermal_file).replace(OLI_TIRS_L1.prefix,
+                                                                                                  TIRS_ONLY_PREFIX))
+    scn = Scene(reader=OLI_TIRS_L1.reader, filenames=[os.fspath(tirs_only_file), _tirs_only_mtl(tmp_path)])
+    scn.load([OLI_TIRS_L1.thermal], calibration="counts")
+
+    assert scn[OLI_TIRS_L1.thermal].attrs["area"] == OLI_TIRS_L1.area
+
+
+def test_area_def_without_grid(tmp_path):
+    """Test a metadata file without any grid raises a clear error."""
+    mtl = _tirs_only_mtl(tmp_path, grids=("PANCHROMATIC", "REFLECTIVE", "THERMAL"))
+    mda = LandsatL1MetadataFileHandler(mtl, _filename_info(OLI_TIRS_L1.reader, mtl), {})
+
+    with pytest.raises(ValueError, match="No reflective or thermal grid found in metadata"):
+        mda.build_area_def(30)
+
+
 # ----------------------------------------------------
-# File handler error tests ---------------------------
+# File handler tests ---------------------------------
 # ----------------------------------------------------
-# The errors raised by the file handlers, created directly without a Scene: files of other platforms, invalid file
-# types, and channels which are not in the file.
+# The file handlers, created directly without a Scene: their bands, and the errors they raise for invalid file
+# types, channels which are not in the file and unknown calibrations.
 
-@pytest.mark.parametrize("product", product_params(), indirect=True)
-def test_metadata_handler_rejects_non_landsat(landsat_files):
-    """Test the metadata file handler refuses files of other platforms."""
-    with pytest.raises(ValueError, match="This reader only supports Landsat data"):
-        landsat_files.metadata_handler(platform_type="B")
-
-
-@pytest.mark.parametrize(("handler_kwargs", "match"), [
-    ({"platform_type": "B"}, "This reader only supports Landsat data"),
-    ({"file_type": "granule-b05"}, "Invalid file type: granule-b05"),
-])
-@pytest.mark.parametrize("product", product_params(), indirect=True)
-def test_channel_handler_rejects_bad_files(landsat_files, handler_kwargs, match):
-    """Test the channel file handler refuses files of other platforms and invalid file types."""
-    with pytest.raises(ValueError, match=match):
-        landsat_files.channel_handler(SPECTRAL, **handler_kwargs)
+def _available_bands_with_calibration(landsat_files, *calibrations):
+    scn = Scene(reader=landsat_files.product.reader, filenames=landsat_files.all_paths)
+    return set().union(*(_bands_with_calibration(scn.available_dataset_ids(), cal) for cal in calibrations))
 
 
 @pytest.mark.parametrize("product", product_params(), indirect=True)
-def test_channel_handler_rejects_other_channel(landsat_files):
-    """Test the channel file handler refuses to load a band from the file of another band."""
+def test_channel_handler_bands(landsat_files):
+    """Test the spectral and thermal bands of the file handler are the bands available from the reader YAML file."""
+    # The spectral bands are those with a reflectance calibration, the thermal bands those with a brightness temperature
+    handler = landsat_files.channel_handler(SPECTRAL)
+
+    assert (set(handler.spectral_bands), set(handler.thermal_bands)) == (
+        _available_bands_with_calibration(landsat_files, "reflectance", "unnormalized_reflectance"),
+        _available_bands_with_calibration(landsat_files, "brightness_temperature"))
+
+
+@pytest.mark.parametrize("product", product_params(), indirect=True)
+def test_channel_handler_rejects_invalid_file_type(landsat_files):
+    """Test the channel file handler refuses invalid file types."""
+    with pytest.raises(ValueError, match="Invalid file type: granule-b05"):
+        landsat_files.channel_handler(SPECTRAL, file_type="granule-b05")
+
+
+@pytest.mark.parametrize("product", product_params(), indirect=True)
+def test_channel_handler_rejects_bad_requests(landsat_files):
+    """Test the channel file handler refuses a band from the file of another band, and unknown calibrations."""
     handler = landsat_files.channel_handler(SPECTRAL)
 
     with pytest.raises(ValueError, match=f"Requested channel B5 does not match the reader channel {SPECTRAL}"):
         handler.get_dataset({"name": "B5", "calibration": "counts"}, {})
+    # Unknown calibrations used to return None instead of the data
+    with pytest.raises(ValueError, match="Unknown calibration: invalid"):
+        handler.calibrate(xr.DataArray(da.zeros(SHAPE)), "invalid")
 
 
 @pytest.mark.parametrize("product", product_params("is_oli_tirs"), indirect=True)

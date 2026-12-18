@@ -27,7 +27,9 @@ dataset is set by 'fill_value' in the reader YAML files.
 """
 
 import logging
-from datetime import datetime, timezone
+from contextlib import suppress
+from datetime import datetime
+from functools import cached_property
 
 import dask.array as da
 import defusedxml.ElementTree as ET
@@ -40,22 +42,22 @@ from satpy.readers.core.remote import open_file_or_filename
 
 logger = logging.getLogger(__name__)
 
-PLATFORMS = {"01": "Landsat-1",
-             "02": "Landsat-2",
-             "03": "Landsat-3",
-             "04": "Landsat-4",
-             "05": "Landsat-5",
-             "07": "Landsat-7",
-             "08": "Landsat-8",
-             "09": "Landsat-9"}
+PLATFORMS = {"LANDSAT_1": "Landsat-1",
+             "LANDSAT_2": "Landsat-2",
+             "LANDSAT_3": "Landsat-3",
+             "LANDSAT_4": "Landsat-4",
+             "LANDSAT_5": "Landsat-5",
+             "LANDSAT_7": "Landsat-7",
+             "LANDSAT_8": "Landsat-8",
+             "LANDSAT_9": "Landsat-9"}
 
-ANGLIST = ["satellite_azimuth_angle",
+ANGLIST = ("satellite_azimuth_angle",
            "satellite_zenith_angle",
            "solar_azimuth_angle",
-           "solar_zenith_angle"]
+           "solar_zenith_angle")
 
-ANGLIST_CHAN = ["sza", "saa", "vaa", "vza"]
-QALIST_CHAN = ["qa", "qa_radsat", "qa_aerosol", "qa_atmos_opacity", "qa_cloud", "qa_st"]
+ANGLIST_CHAN = ("sza", "saa", "vaa", "vza")
+QALIST_CHAN = ("qa", "qa_radsat", "qa_aerosol", "qa_atmos_opacity", "qa_cloud", "qa_st")
 
 # EPSG code and name of the polar stereographic projections used in the Antarctic and the Arctic instead of UTM, by
 # their latitude of true scale (TRUE_SCALE_LAT). These are the only two values allowed by the DFCB.
@@ -107,15 +109,11 @@ class BaseLandsatFileHandler(BaseFileHandler):
         """Initialize the reader."""
         super().__init__(filename, filename_info, filetype_info)
 
-        # Check we have landsat data
-        if filename_info["platform_type"] != "L":
-            raise ValueError("This reader only supports Landsat data")
-
         # Get the channel name
         self.channel = self.get_btype(filetype_info["file_type"])
 
         # Data can be VIS, TIR or Combined. This flag denotes what the granule contains (O, T or C respectively).
-        self.chan_selector = filename_info["data_type"]
+        self.chan_selector = filename_info.get("data_type")
 
         self._obs_date = filename_info["observation_date"]
         self._mda = mda
@@ -123,7 +121,7 @@ class BaseLandsatFileHandler(BaseFileHandler):
         # Retrieve some per-band useful metadata
         self.bsat = self._mda.band_saturation
         self.calinfo = self._mda.band_calibration
-        self.platform_name = PLATFORMS[filename_info["spacecraft_id"]]
+        self.platform_name = self._mda.platform_name
 
     def get_dataset(self, key, info):
         """Load a dataset."""
@@ -138,16 +136,13 @@ class BaseLandsatFileHandler(BaseFileHandler):
                                  chunks={"band": 1,
                                          "y": "auto",
                                          "x": "auto"},
-                                 mask_and_scale=False).squeeze()
+                                 mask_and_scale=False).squeeze("band", drop=True)
 
         attrs = self._collect_attrs(data, key["name"], info)
         if self._is_integer_output(key):
             self._set_fill_value(attrs, info["fill_value"])
         else:
             self._mask_fill_value(data, info["fill_value"])
-
-        # Rename to Satpy convention
-        data = data.rename({"band": "bands"})
 
         data.attrs = attrs
 
@@ -175,20 +170,20 @@ class BaseLandsatFileHandler(BaseFileHandler):
         raise ValueError(f"Requested channel {name} does not match the reader channel {self.channel}")
 
     def _check_oli_tirs_spectral(self, name):
-        if self.sensor != "OLI_TIRS":
+        if self.sensor != "oli_tirs":
             return
         if name not in self.spectral_bands:
             return
-        if self.chan_selector in ["O", "C"]:
+        if self.chan_selector in ("O", "C"):
             return
         raise ValueError(f"Requested channel {name} is not available in this granule")
 
     def _check_oli_tirs_thermal(self, name):
-        if self.sensor != "OLI_TIRS":
+        if self.sensor != "oli_tirs":
             return
         if name not in self.thermal_bands:
             return
-        if self.chan_selector in ["T", "C"]:
+        if self.chan_selector in ("T", "C"):
             return
         raise ValueError(f"Requested channel {name} is not available in this granule")
 
@@ -256,17 +251,17 @@ class LandsatL1FileHandler(BaseLandsatFileHandler):
         if calibration == "counts":
             return data
 
-        if calibration in ["radiance", "brightness_temperature"]:
+        if calibration in ("radiance", "brightness_temperature"):
             data.data = data.data * self.calinfo[self.channel][0] + self.calinfo[self.channel][1]
             if calibration == "radiance":
                 data.data = data.data.astype(np.float32)
                 return data
 
-        if calibration in [
+        if calibration in (
             # 8< v1.0
             "reflectance",
             # >8 v1.0
-            "unnormalized_reflectance"]:
+            "unnormalized_reflectance"):
             data.data = data.data * self.calinfo[self.channel][2] + self.calinfo[self.channel][3]
             data.data = data.data.astype(np.float32) * 100
             # 8< v1.0
@@ -288,6 +283,8 @@ class LandsatL1FileHandler(BaseLandsatFileHandler):
             data.data = data.data.astype(np.float32)
             return data
 
+        raise ValueError(f"Unknown calibration: {calibration}")
+
 
 class LandsatL2FileHandler(BaseLandsatFileHandler):
     """Basic file handler for Landsat L2 files (tif), adding the L2 calibration.
@@ -300,27 +297,29 @@ class LandsatL2FileHandler(BaseLandsatFileHandler):
         if calibration == "counts":
             return data
 
-        if calibration in ["reflectance", "brightness_temperature"]:
+        if calibration in ("reflectance", "brightness_temperature"):
             data.data = data.data * self.calinfo[self.channel][0] + self.calinfo[self.channel][1]
             if calibration == "reflectance":
                 data.data = data.data * 100
             data.data = data.data.astype(np.float32)
             return data
 
-        if calibration == "radiance":
+        if calibration in ("radiance", "atmospheric_opacity"):
             data.data = data.data * 0.001
             data.data = data.data.astype(np.float32)
             return data
 
-        if calibration in ["emissivity", "atmospheric_transmittance"]:
+        if calibration in ("emissivity", "atmospheric_transmittance"):
             data.data = data.data * 0.0001
             data.data = data.data.astype(np.float32)
             return data
 
-        if calibration in ["qa_brightness_temperature", "cloud_distance"]:
+        if calibration in ("qa_brightness_temperature", "cloud_distance"):
             data.data = data.data * 0.01
             data.data = data.data.astype(np.float32)
             return data
+
+        raise ValueError(f"Unknown calibration: {calibration}")
 
 
 class OLITIRSL1FileHandler(LandsatL1FileHandler):
@@ -329,17 +328,17 @@ class OLITIRSL1FileHandler(LandsatL1FileHandler):
     @property
     def spectral_bands(self):
         """Landsat bands."""
-        return ["B1", "B2", "B3", "B4", "B5", "B6", "B7", "B8", "B9"]
+        return ("B1", "B2", "B3", "B4", "B5", "B6", "B7", "B8", "B9")
 
     @property
     def thermal_bands(self):
         """Landsat thermal bands."""
-        return ["B10", "B11"]
+        return ("B10", "B11")
 
     @property
     def sensor(self):
         """Sensor name."""
-        return "OLI_TIRS"
+        return "oli_tirs"
 
 
 class OLITIRSL2FileHandler(LandsatL2FileHandler):
@@ -348,17 +347,17 @@ class OLITIRSL2FileHandler(LandsatL2FileHandler):
     @property
     def spectral_bands(self):
         """Landsat bands."""
-        return ["B1", "B2", "B3", "B4", "B5", "B6", "B7"]
+        return ("B1", "B2", "B3", "B4", "B5", "B6", "B7")
 
     @property
     def thermal_bands(self):
         """Landsat thermal bands."""
-        return ["B10"]
+        return ("B10",)
 
     @property
     def sensor(self):
         """Sensor name."""
-        return "OLI_TIRS"
+        return "oli_tirs"
 
 
 class ETML1FileHandler(LandsatL1FileHandler):
@@ -367,17 +366,17 @@ class ETML1FileHandler(LandsatL1FileHandler):
     @property
     def spectral_bands(self):
         """Landsat bands."""
-        return ["B1", "B2", "B3", "B4", "B5", "B7", "B8"]
+        return ("B1", "B2", "B3", "B4", "B5", "B7", "B8")
 
     @property
     def thermal_bands(self):
         """Landsat thermal bands."""
-        return ["B6_VCID_1", "B6_VCID_2"]
+        return ("B6_VCID_1", "B6_VCID_2")
 
     @property
     def sensor(self):
         """Sensor name."""
-        return "ETM+"
+        return "etm+"
 
 
 class ETML2FileHandler(LandsatL2FileHandler):
@@ -386,17 +385,17 @@ class ETML2FileHandler(LandsatL2FileHandler):
     @property
     def spectral_bands(self):
         """Landsat bands."""
-        return ["B1", "B2", "B3", "B4", "B5", "B7"]
+        return ("B1", "B2", "B3", "B4", "B5", "B7")
 
     @property
     def thermal_bands(self):
         """Landsat thermal bands."""
-        return ["B6"]
+        return ("B6",)
 
     @property
     def sensor(self):
         """Sensor name."""
-        return "ETM+"
+        return "etm+"
 
 
 class TML1FileHandler(LandsatL1FileHandler):
@@ -405,17 +404,17 @@ class TML1FileHandler(LandsatL1FileHandler):
     @property
     def spectral_bands(self):
         """Landsat bands."""
-        return ["B1", "B2", "B3", "B4", "B5", "B7"]
+        return ("B1", "B2", "B3", "B4", "B5", "B7")
 
     @property
     def thermal_bands(self):
         """Landsat thermal bands."""
-        return ["B6"]
+        return ("B6",)
 
     @property
     def sensor(self):
         """Sensor name."""
-        return "TM"
+        return "tm"
 
 
 class TML2FileHandler(LandsatL2FileHandler):
@@ -424,17 +423,17 @@ class TML2FileHandler(LandsatL2FileHandler):
     @property
     def spectral_bands(self):
         """Landsat bands."""
-        return ["B1", "B2", "B3", "B4", "B5", "B7"]
+        return ("B1", "B2", "B3", "B4", "B5", "B7")
 
     @property
     def thermal_bands(self):
         """Landsat thermal bands."""
-        return ["B6"]
+        return ("B6",)
 
     @property
     def sensor(self):
         """Sensor name."""
-        return "TM"
+        return "tm"
 
 
 class MSSL1FileHandler(LandsatL1FileHandler):
@@ -443,20 +442,20 @@ class MSSL1FileHandler(LandsatL1FileHandler):
     @property
     def spectral_bands(self):
         """Landsat bands."""
-        if self.platform_name in ["Landsat-1", "Landsat-2", "Landsat-3"]:
-            return ["B4", "B5", "B6", "B7"]
-        elif self.platform_name in ["Landsat-4", "Landsat-5"]:
-            return ["B1", "B2", "B3", "B4"]
+        if self.platform_name in ("Landsat-1", "Landsat-2", "Landsat-3"):
+            return ("B4", "B5", "B6", "B7")
+        elif self.platform_name in ("Landsat-4", "Landsat-5"):
+            return ("B1", "B2", "B3", "B4")
 
     @property
     def thermal_bands(self):
         """Landsat thermal bands."""
-        return []
+        return ()
 
     @property
     def sensor(self):
         """Sensor name."""
-        return "MSS"
+        return "mss"
 
     def available_datasets(self, configured_datasets=None):
         """Set up wavelength to B4 band."""
@@ -488,9 +487,9 @@ class MSSL1FileHandler(LandsatL1FileHandler):
     def _get_modified_wavelength_info(self, ds_info):
         # Modify the dataset's wavelength dynamically
         new_info = ds_info.copy()
-        if self.platform_name in ["Landsat-1", "Landsat-2", "Landsat-3"]:
+        if self.platform_name in ("Landsat-1", "Landsat-2", "Landsat-3"):
             new_info["wavelength"] = [0.5, 0.55, 0.6]  # Green
-        elif self.platform_name in ["Landsat-4", "Landsat-5"]:
+        elif self.platform_name in ("Landsat-4", "Landsat-5"):
             new_info["wavelength"] = [0.8, 0.95, 1.1]  # NIR
 
         return new_info
@@ -502,13 +501,14 @@ class BaseLandsatMetadataFileHandler(BaseFileHandler):
     def __init__(self, filename, filename_info, filetype_info):
         """Init the reader."""
         super().__init__(filename, filename_info, filetype_info)
-        # Check we have landsat data
-        if filename_info["platform_type"] != "L":
-            raise ValueError("This reader only supports Landsat data")
-        self.platform_name = PLATFORMS[filename_info["spacecraft_id"]]
         self._obs_date = filename_info["observation_date"]
-        self.root = ET.parse(open_file_or_filename(self.filename))
-        self.process_level = filename_info["process_level_correction"]
+        file_or_filename = open_file_or_filename(self.filename, mode="rb")
+        try:
+            self.root = ET.parse(file_or_filename)
+        finally:
+            with suppress(AttributeError):
+                file_or_filename.close()
+        self.platform_name = PLATFORMS[self.root.find(".//IMAGE_ATTRIBUTES/SPACECRAFT_ID").text]
 
     def get_cal_params(self, top_key, key_1, key_2):
         """Read the requested calibration parameters."""
@@ -524,13 +524,12 @@ class BaseLandsatMetadataFileHandler(BaseFileHandler):
                 band_num = _parse_band_num(elem, key_2)
                 add_flags[band_num] = float(elem.text)
 
-        return {key: tuple([gain_flags[key], add_flags[key]]) for key in gain_flags}
+        return {key: (gain_flags[key], add_flags[key]) for key in gain_flags}
 
-    @property
+    @cached_property
     def center_time(self):
         """Return center time."""
-        return datetime.strptime(self.root.find(".//IMAGE_ATTRIBUTES/SCENE_CENTER_TIME").text[:-2],
-                                 "%H:%M:%S.%f").replace(tzinfo=timezone.utc)
+        return datetime.strptime(self.root.find(".//IMAGE_ATTRIBUTES/SCENE_CENTER_TIME").text[:-2], "%H:%M:%S.%f")
 
     @property
     def start_time(self):
@@ -540,8 +539,7 @@ class BaseLandsatMetadataFileHandler(BaseFileHandler):
         It is constructed from the observation date (from the filename) and the center time (from the metadata).
         """
         return datetime(self._obs_date.year, self._obs_date.month, self._obs_date.day,
-                        self.center_time.hour, self.center_time.minute, self.center_time.second,
-                        tzinfo=timezone.utc)
+                        self.center_time.hour, self.center_time.minute, self.center_time.second)
 
     @property
     def end_time(self):
@@ -550,16 +548,14 @@ class BaseLandsatMetadataFileHandler(BaseFileHandler):
         This is actually the scene center time, as we don't have the end time.
         It is constructed from the observation date (from the filename) and the center time (from the metadata).
         """
-        return datetime(self._obs_date.year, self._obs_date.month, self._obs_date.day,
-                        self.center_time.hour, self.center_time.minute, self.center_time.second,
-                        tzinfo=timezone.utc)
+        return self.start_time
 
     @property
     def cloud_cover(self):
         """Return estimated granule cloud cover percentage."""
         return float(self.root.find(".//IMAGE_ATTRIBUTES/CLOUD_COVER").text)
 
-    @property
+    @cached_property
     def band_saturation(self):
         """Return per-band saturation flag."""
         flags = {}
@@ -582,16 +578,25 @@ class BaseLandsatMetadataFileHandler(BaseFileHandler):
         """Build the area definition of the datasets with the given resolution (in meters) from the metadata.
 
         The datasets at the resolution of the panchromatic band (B8, and the ETM+ gap mask B8_GM) are on the
-        panchromatic grid, all others on the reflective grid, as the thermal bands are resampled to it in the files.
+        panchromatic grid, all others are on the reflective or thermal grid, as the thermal bands are resampled to it in
+        the files.
         """
         from pyresample.geometry import AreaDefinition
 
-        # Products without a panchromatic band (MSS and level 2) have no panchromatic grid
+        # Products without a panchromatic band (MSS, TIRS-only, and level 2) have no panchromatic grid.
+        # TIRS-only granules have no reflective grid either, only the thermal grid.
         pan_cell_size = self._projection_attribute("GRID_CELL_SIZE_PANCHROMATIC")
-        grid = "PANCHROMATIC" if pan_cell_size is not None and resolution == float(pan_cell_size) else "REFLECTIVE"
-        pixoff = float(self._projection_attribute(f"GRID_CELL_SIZE_{grid}")) / 2.
-        x_size = float(self._projection_attribute(f"{grid}_SAMPLES"))
-        y_size = float(self._projection_attribute(f"{grid}_LINES"))
+        if pan_cell_size is not None and resolution == float(pan_cell_size):
+            grid, cell_size = "PANCHROMATIC", pan_cell_size
+        elif (cell_size := self._projection_attribute("GRID_CELL_SIZE_REFLECTIVE")) is not None:
+            grid = "REFLECTIVE"
+        elif (cell_size := self._projection_attribute("GRID_CELL_SIZE_THERMAL")) is not None:
+            grid = "THERMAL"
+        else:
+            raise ValueError("No reflective or thermal grid found in metadata")
+        pixoff = float(cell_size) / 2.
+        x_size = int(self._projection_attribute(f"{grid}_SAMPLES"))
+        y_size = int(self._projection_attribute(f"{grid}_LINES"))
 
         # Get remaining geoinfo from file
         datum = self._projection_attribute("DATUM")
@@ -638,20 +643,20 @@ def _parse_band_num(elem, key):
 class LandsatL1MetadataFileHandler(BaseLandsatMetadataFileHandler):
     """Metadata file handler for Landsat L1 files (tif)."""
 
-    @property
+    @cached_property
     def band_calibration(self):
         """Return per-band calibration parameters."""
         radcal = self.get_cal_params("LEVEL1_RADIOMETRIC_RESCALING", "RADIANCE_MULT", "RADIANCE_ADD")
         viscal = self.get_cal_params("LEVEL1_RADIOMETRIC_RESCALING", "REFLECTANCE_MULT", "REFLECTANCE_ADD")
         tircal = self.get_cal_params("LEVEL1_THERMAL_CONSTANTS", "K1_CONSTANT", "K2_CONSTANT")
         topcal = viscal | tircal
-        return {key: tuple([*radcal[key], *topcal[key]]) for key in radcal}
+        return {key: (*radcal[key], *topcal[key]) for key in radcal}
 
 
 class LandsatL2MetadataFileHandler(BaseLandsatMetadataFileHandler):
     """Metadata file handler for Landsat L2 files (tif)."""
 
-    @property
+    @cached_property
     def band_calibration(self):
         """Return per-band calibration parameters."""
         viscal = self.get_cal_params("LEVEL2_SURFACE_REFLECTANCE_PARAMETERS", "REFLECTANCE_MULT", "REFLECTANCE_ADD")

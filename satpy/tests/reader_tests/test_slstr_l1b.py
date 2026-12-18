@@ -151,6 +151,7 @@ class TestSLSTRReader(TestSLSTRL1B):
     def test_instantiate(self, bvs_, xr_):
         """Test initialization of file handlers."""
         bvs_.return_value = self.FakeSpl
+
         xr_.open_dataset.return_value = self.fake_dataset
 
         good_start = dt.datetime.strptime(self.start_time,
@@ -163,7 +164,7 @@ class TestSLSTRReader(TestSLSTRL1B):
         ds_id_500 = make_dataid(name="foo", calibration="radiance",
                                 stripe="a", view="nadir", resolution=500)
         filename_info = {"mission_id": "S3A", "dataset_name": "foo",
-                         "start_time": 0, "end_time": 0,
+                         "start_time": good_start, "end_time": good_end,
                          "stripe": "a", "view": "n", "baseline":4}
         test = NCSLSTR1B("somedir/S1_radiance_an.nc", filename_info, "c")
         assert test.view == "nadir"
@@ -176,7 +177,7 @@ class TestSLSTRReader(TestSLSTRL1B):
         xr_.open_dataset.reset_mock()
 
         filename_info = {"mission_id": "S3A", "dataset_name": "foo",
-                         "start_time": 0, "end_time": 0,
+                         "start_time": good_start, "end_time": good_end,
                          "stripe": "c", "view": "o", "baseline": 4}
         test = NCSLSTR1B("somedir/S1_radiance_co.nc", filename_info, "c")
         assert test.view == "oblique"
@@ -184,11 +185,11 @@ class TestSLSTRReader(TestSLSTRL1B):
         test.get_dataset(ds_id, dict(filename_info, **{"file_key": "foo"}))
         assert test.start_time == good_start
         assert test.end_time == good_end
-        xr_.open_dataset.assert_called()
+        xr_.open_dataset.assert_not_called()
         xr_.open_dataset.reset_mock()
 
         filename_info = {"mission_id": "S3A", "dataset_name": "foo",
-                         "start_time": 0, "end_time": 0,
+                         "start_time": good_start, "end_time": good_end,
                          "stripe": "a", "view": "n", "baseline": 4}
         test = NCSLSTRGeo("somedir/geometry_an.nc", filename_info, "c")
         test.get_dataset(ds_id, dict(filename_info, **{"file_key": "latitude_{stripe:1s}{view:1s}"}))
@@ -224,10 +225,15 @@ class TestSLSTRCalibration(TestSLSTRL1B):
         from satpy.readers.slstr_l1b import CHANCALIB_FACTORS
         xr_.open_dataset.return_value = self.fake_dataset
 
+        good_start = dt.datetime.strptime(self.start_time,
+                                          "%Y-%m-%dT%H:%M:%S.%fZ")
+        good_end = dt.datetime.strptime(self.end_time,
+                                        "%Y-%m-%dT%H:%M:%S.%fZ")
+
         ds_id = make_dataid(name="foo", calibration="radiance",
                             stripe="a", view="nadir")
         filename_info = {"mission_id": "S3A", "dataset_name": "foo",
-                         "start_time": 0, "end_time": 0,
+                         "start_time": good_start, "end_time": good_end,
                          "stripe": "a", "view": "n", "baseline": 4}
 
         test = NCSLSTR1B("somedir/S1_radiance_co.nc", filename_info, "c")
