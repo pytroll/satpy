@@ -587,3 +587,12 @@ def _should_use_compression_keyword():
         versions["libnetcdf"] >= Version("4.9.0") and
         versions["xarray"] >= Version("2024.1")
     )
+
+
+@pytest.mark.parametrize("name", ["da2cf", "update_encoding"])
+def test_removed_cf_writer_wrappers(name):
+    """The old CF helper wrappers are no longer part of CFWriter."""
+    from satpy.writers.cf_writer import CFWriter
+
+    with pytest.raises(AttributeError, match=name):
+        getattr(CFWriter, name)
