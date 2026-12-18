@@ -413,8 +413,8 @@ class TestTemporalRGB:
 
 @pytest.mark.parametrize("func", ["stack", "temporal_rgb", "timeseries"])
 def test_blend_funcs_warns(func):
-    """Test that there's a warning when importing from ABI base from the old location."""
+    """Moved names cannot be imported from the old location."""
     from satpy import multiscene
 
-    with pytest.warns(UserWarning, match=".*has been moved.*"):
+    with pytest.raises(AttributeError):
         getattr(multiscene, func)

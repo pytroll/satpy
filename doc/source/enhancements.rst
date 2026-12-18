@@ -235,9 +235,9 @@ functions may be expected to return a new copy of the ``XRImage`` so it is
 recommended to at least return the original ``img`` object that was
 passed to your function.
 
-See the :mod:`satpy.enhancements` module for existing enhancement functions
-and useful decorator helpers for managing dask arrays, alpha bands, or
-splitting RGBs by band.
+See :mod:`satpy.enhancements.contrast` and :mod:`satpy.enhancements.colormap`
+for examples, and :mod:`satpy.enhancements.wrappers` for decorators that
+handle Dask arrays, alpha bands, or splitting RGBs by band.
 
 Debugging Enhancement Configuration
 -----------------------------------

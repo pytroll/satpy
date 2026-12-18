@@ -9,10 +9,10 @@ Extending Satpy via plugins
 
 .. note::
 
-   All the base classes and reader utility functions have been moved
-   to :mod:`satpy.readers.core` sub-package. Importing from the old
-   location will issue a warning. The old import paths will work until
-   they will be removed in Satpy 1.0.
+   Import reader base classes and utilities from their modules in
+   :mod:`satpy.readers.core`. The old import paths were removed in Satpy 1.0.
+   For example, import ``NetCDF4FileHandler`` from
+   :mod:`satpy.readers.core.netcdf` instead of ``satpy.readers.netcdf_utils``.
 
 Satpy is able to load additional functionality outside of the builtin features
 in the library. It does this by searching a series of configured paths for
