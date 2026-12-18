@@ -6,7 +6,6 @@ import inspect
 import logging
 import math
 import os
-import warnings
 from collections.abc import Mapping
 from contextlib import suppress
 from typing import TYPE_CHECKING, Any
@@ -149,6 +148,11 @@ class NetCDF4FileHandler(BaseFileHandler):
     the reader must not be deleted until all computations are done. Computing
     the arrays read from the file handle after that raises an error.
 
+    To migrate from the removed ``cache_handle`` keyword, use
+    ``open_strategy="file_handle"`` in place of ``cache_handle=True``. For
+    ``cache_handle=False``, omit ``open_strategy`` to use the default.
+    Pass `engine`, `open_strategy` and `defer_open` by keyword.
+
     Args:
         filename (str): File to read.
         filename_info (dict): Dictionary with filename information.
@@ -158,7 +162,6 @@ class NetCDF4FileHandler(BaseFileHandler):
             Options of the xarray backend store (e.g. ``lock`` or ``phony_dims``, or those in ``backend_kwargs``)
             are used when opening the file.
         cache_var_size (int): Keep variables smaller than this size in bytes in memory once they are read.
-        cache_handle (bool): Deprecated, use ``open_strategy="file_handle"`` instead of ``cache_handle=True``.
         engine (str or list of str): The engine to use for reading, either "netcdf4" or "h5netcdf". As a list, will try
             each engine until one works.
         open_strategy (str): How to open the file and read its variables. One of "shared_store" (default)
@@ -175,7 +178,7 @@ class NetCDF4FileHandler(BaseFileHandler):
         auto_maskandscale: bool = False,
         xarray_kwargs: dict[str, Any] | None = None,
         cache_var_size: int = 0,
-        cache_handle: bool | None = None,
+        *,
         engine: str | list[str] = "netcdf4",
         open_strategy: str | None = None,
         defer_open: bool = False,
@@ -186,7 +189,7 @@ class NetCDF4FileHandler(BaseFileHandler):
         self._cache_var_size = cache_var_size
         # Variables read into memory, see ``cache_var_size`` and ``get_and_cache_npxr``.
         self.cached_variables: dict[str, xr.DataArray] = {}
-        open_strategy = _resolve_open_strategy(open_strategy, cache_handle)
+        open_strategy = _resolve_open_strategy(open_strategy)
         opener_cls = _FileHandleOpener if open_strategy == "file_handle" else _SharedStoreOpener
         self._opener = opener_cls(filename, engine, xarray_kwargs, auto_maskandscale)
         # The file content references the opener, not this file handler, so
@@ -279,20 +282,7 @@ class NetCDF4FileHandler(BaseFileHandler):
         return self._get_item(var_name, always_cache=True)
 
 
-def _resolve_open_strategy(strategy, cache_handle):
-    if cache_handle is not None:
-        # 8< v1.0
-        warnings.warn(
-            "The 'cache_handle' argument is deprecated and will be removed in Satpy 1.0. "
-            "Use open_strategy='file_handle' instead of cache_handle=True.",
-            DeprecationWarning,
-            stacklevel=3,
-        )
-        # >8 v1.0
-        handle_strategy = "file_handle" if cache_handle else DEFAULT_OPEN_STRATEGY
-        if strategy is not None and strategy != handle_strategy:
-            raise ValueError(f"cache_handle={cache_handle} conflicts with open_strategy={strategy!r}")
-        strategy = handle_strategy
+def _resolve_open_strategy(strategy):
     if strategy is None:
         return DEFAULT_OPEN_STRATEGY
     if strategy not in OPEN_STRATEGIES:
