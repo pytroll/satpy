@@ -1069,6 +1069,19 @@ class TestFSFile:
         file = FSFile(open_file)
         _assert_is_open_file_and_close(file.open())
 
+    @pytest.mark.filterwarnings("ignore:UPath 'zip' filesystem not explicitly implemented:UserWarning")
+    def test_to_upath_zip_fs_openfile(self, local_filename2, local_zip_file):
+        """Test converting a zipfs openfile to UPath."""
+        import fsspec
+
+        from satpy.readers.core.remote import FSFile
+        open_file = fsspec.open("zip:/" + _posixify_path(local_filename2) + "::file://" + str(local_zip_file))
+        path = FSFile(open_file).to_upath()
+        # fsspec's to_dict() has positional "args", which must not leak into storage_options
+        assert "args" not in path.storage_options
+        assert "cls" not in path.storage_options
+        _assert_is_open_file_and_close(path.open("rb"))
+
     def test_sorting_fsfiles(self, local_filename, local_filename2, local_zip_file):
         """Test sorting FSFiles."""
         from fsspec.implementations.zip import ZipFileSystem
