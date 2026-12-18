@@ -16,7 +16,10 @@ from pyresample.geometry import AreaDefinition
 import satpy
 from satpy.composites.aux_data import write_zarr_store_atomically
 
-# NOTE: tmp_path and monkeypatch are provided by pytest.
+# NOTE:
+# The following fixtures are not defined in this file, but are used and injected by Pytest:
+# - monkeypatch
+# - tmp_path
 
 if sys.platform.startswith("win"):
     IMAGE_FILENAME = r"C:\foo.tif"
@@ -142,6 +145,11 @@ def static_image_scene(tmp_path):
 def _write_static_mask(image_path, area):
     mask = np.arange(area.size, dtype=np.uint8).reshape(area.shape)
     mask[2, 2] = 255
+    _write_static_image(image_path, area, mask[None])
+    return mask
+
+
+def _write_static_image(image_path, area, data):
     with rasterio.open(
         image_path,
         "w",
@@ -149,13 +157,12 @@ def _write_static_mask(image_path, area):
         dtype="uint8",
         height=area.height,
         width=area.width,
-        count=1,
+        count=data.shape[0],
         nodata=255,
         crs=area.crs,
         transform=rasterio.transform.from_bounds(*area.area_extent, area.width, area.height),
     ) as image:
-        image.write(mask, 1)
-    return mask
+        image.write(data)
 
 
 def _write_static_composite_recipes(config_path, image_path):
@@ -394,3 +401,57 @@ class TestWriteZarrStoreAtomically:
         assert list(tmp_path.iterdir()) == [store]
         with xr.open_zarr(store) as dataset:
             xr.testing.assert_identical(dataset, cache_image.to_dataset(name="image"))
+
+
+@pytest.fixture
+def fci_scene(tmp_path, monkeypatch):
+    """Read a small FCI file with both native resolutions centered on the subsatellite point."""
+    from satpy.tests.reader_tests import test_fci_l1c_nc as fci
+
+    for grid, size in (("1km", 12), ("2km", 6)):
+        info = fci.GRID_TYPE_INFO_FOR_TEST_CONTENT[grid]
+        monkeypatch.setitem(info, "nrows", size)
+        monkeypatch.setitem(info, "ncols", size)
+        monkeypatch.setitem(info, "add_offset", (size + 1) / 2 * info["scale_factor"])
+
+    content = fci._get_test_content(fci.CHANS_FDHSI)
+    filename = fci._write_test_file(content, tmp_path / fci.TEST_FILENAMES["fdhsi"][0])
+    return satpy.Scene(filenames=[filename], reader="fci_l1c_nc")
+
+
+@pytest.fixture
+def local_geo_color_inputs(tmp_path, monkeypatch):
+    """Supply both static layers locally and skip downloading Rayleigh coefficients."""
+    from satpy.composites.aux_data import StaticImageCompositor
+
+    area = AreaDefinition("source", "Static layers", "", "EPSG:4326", 12, 12, (-0.12, -0.12, 0.12, 0.12))
+    pixels = np.arange(area.size, dtype=np.uint8).reshape(area.shape)
+    _write_static_image(tmp_path / "land_water_mask.tif", area, (pixels[None] % 2) * 100)
+    _write_static_image(tmp_path / "night_background.tif", area, np.stack([pixels, pixels // 2, pixels // 3]))
+
+    def local_file(compositor):
+        return tmp_path / f"{compositor.attrs['standard_name']}.tif"
+
+    monkeypatch.setattr(StaticImageCompositor, "_retrieve_data_file", local_file)
+    with satpy.config.set(cache_dir=str(tmp_path / "cache")), mock.patch("pyspectral.rayleigh.Rayleigh") as rayleigh:
+        rayleigh.return_value.get_reflectance.return_value = np.float32(0)
+        rayleigh.return_value.reduce_rayleigh_highzenith.return_value = np.float32(0)
+        yield
+
+
+@pytest.mark.usefixtures("local_geo_color_inputs")
+@pytest.mark.filterwarnings("ignore:The 'reflectance' calibration for FCI:DeprecationWarning")
+@pytest.mark.filterwarnings("ignore:divide by zero encountered in scalar divide:RuntimeWarning:trollimage.xrimage")
+def test_geo_color_with_single_resample_call(fci_scene):
+    """Generate GeoColor on the destination grid without separately resampling its static layers."""
+    destination = AreaDefinition("target", "GeoColor", "", "EPSG:4326", 4, 4, (-0.03, -0.03, 0.03, 0.03))
+    fci_scene.load(["geo_color"], generate=False, pad_data=False)
+
+    resampled_scene = fci_scene.resample(destination)
+
+    assert "geo_color" in resampled_scene
+    geo_color = resampled_scene["geo_color"]
+    assert geo_color.attrs["area"] == destination
+    assert geo_color.sizes == {"bands": 3, "y": 4, "x": 4}
+    assert geo_color.bands.data.tolist() == ["R", "G", "B"]
+    assert np.isfinite(geo_color.compute().data).all()
