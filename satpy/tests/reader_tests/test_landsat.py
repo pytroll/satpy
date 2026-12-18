@@ -1378,6 +1378,87 @@ class TestLandsat:
             rdr.calibrate(xr.DataArray(da.zeros((2, 2))), "invalid")
 
     @pytest.mark.parametrize(
+        (
+            "CH_reader_class", "MD_reader_class", "spectral_file", "mda_file",
+            "filename_info", "expected_spectral", "expected_thermal",
+        ),
+        [
+            pytest.param(
+                OLITIRSL1FileHandler, LandsatL1MetadataFileHandler,
+                lf("oli_tirs_l1_b4_file"), lf("oli_tirs_l1_mda_file"),
+                get_filename_info(oli_tirs_l1_date, "L1TP", "08", "C"),
+                ("B1", "B2", "B3", "B4", "B5", "B6", "B7", "B8", "B9"), ("B10", "B11"),
+                id="oli_tirs_l1",
+            ),
+            pytest.param(
+                OLITIRSL2FileHandler, LandsatL2MetadataFileHandler,
+                lf("oli_tirs_l2_b4_file"), lf("oli_tirs_l2_mda_file"),
+                get_filename_info(oli_tirs_l2_date, "L2SP", "09", "C"),
+                ("B1", "B2", "B3", "B4", "B5", "B6", "B7"), ("B10",),
+                id="oli_tirs_l2",
+            ),
+            pytest.param(
+                ETML1FileHandler, LandsatL1MetadataFileHandler,
+                lf("etm_l1_b4_file"), lf("etm_l1_mda_file"),
+                get_filename_info(etm_l1_date, "L1TP", "07", "E"),
+                ("B1", "B2", "B3", "B4", "B5", "B7", "B8"), ("B6_VCID_1", "B6_VCID_2"),
+                id="etm_l1",
+            ),
+            pytest.param(
+                ETML2FileHandler, LandsatL2MetadataFileHandler,
+                lf("etm_l2_b4_file"), lf("etm_l2_mda_file"),
+                get_filename_info(etm_l2_date, "L2SP", "07", "E"),
+                ("B1", "B2", "B3", "B4", "B5", "B7"), ("B6",),
+                id="etm_l2",
+            ),
+            pytest.param(
+                TML1FileHandler, LandsatL1MetadataFileHandler,
+                lf("tm_l1_b4_file"), lf("tm_l1_mda_file"),
+                get_filename_info(tm_l1_date, "L1TP", "04", "T"),
+                ("B1", "B2", "B3", "B4", "B5", "B7"), ("B6",),
+                id="tm_l1",
+            ),
+            pytest.param(
+                TML2FileHandler, LandsatL2MetadataFileHandler,
+                lf("tm_l2_b4_file"), lf("tm_l2_mda_file"),
+                get_filename_info(tm_l2_date, "L2SP", "05", "T"),
+                ("B1", "B2", "B3", "B4", "B5", "B7"), ("B6",),
+                id="tm_l2",
+            ),
+            pytest.param(
+                MSSL1FileHandler, LandsatL1MetadataFileHandler,
+                lf("mss_l1_landsat1_b4_file"), lf("mss_l1_landsat1_mda_file"),
+                get_filename_info(mss_l1_landsat1_date, "L1TP", "01", "M"),
+                ("B4", "B5", "B6", "B7"), (),
+                id="mss_l1_landsat1",
+            ),
+            pytest.param(
+                MSSL1FileHandler, LandsatL1MetadataFileHandler,
+                lf("mss_l1_landsat4_b4_file"), lf("mss_l1_landsat4_mda_file"),
+                get_filename_info(mss_l1_landsat4_date, "L1TP", "04", "M"),
+                ("B1", "B2", "B3", "B4"), (),
+                id="mss_l1_landsat4",
+            ),
+        ],
+    )
+    def test_handler_bands(
+        self,
+        CH_reader_class,
+        MD_reader_class,
+        spectral_file,
+        mda_file,
+        filename_info,
+        expected_spectral,
+        expected_thermal,
+    ):
+        """Test that each file handler exposes the expected spectral and thermal bands."""
+        mda = MD_reader_class(mda_file, filename_info, {})
+        rdr = CH_reader_class(spectral_file, filename_info, self.ftype_info, mda)
+
+        assert rdr.spectral_bands == expected_spectral
+        assert rdr.thermal_bands == expected_thermal
+
+    @pytest.mark.parametrize(
         ("reader", "all_files"),
         [
             pytest.param("oli_tirs_l1_tif", lf("oli_tirs_l1_all_files"), id="oli_tirs_l1"),
