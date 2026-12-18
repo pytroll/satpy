@@ -42,7 +42,7 @@ def _get_fake_da(lo, hi, shp, dtype="f4"):
 
 
 @pytest.fixture(scope="module")
-def test_area_tiny_eqc_sphere():
+def area_tiny_eqc_sphere():
     """Create 10x00 test equirectangular area centered on (40, -30), spherical geoid, m."""
     shp = (10, 20)
     test_area = create_area_def(
@@ -68,7 +68,7 @@ def test_area_tiny_eqc_sphere():
 
 
 @pytest.fixture(scope="module")
-def test_area_small_eqc_wgs84():
+def area_small_eqc_wgs84():
     """Create 50x100 test equirectangular area centered on (50, 90), wgs84."""
     shp = (50, 100)
     test_area = create_area_def(
@@ -83,7 +83,7 @@ def test_area_small_eqc_wgs84():
 
 
 @pytest.fixture(scope="module")
-def test_area_tiny_stereographic_wgs84():
+def area_tiny_stereographic_wgs84():
     """Create a 20x10 test stereographic area centered near the north pole, wgs84."""
     shp = (20, 10)
     test_area = create_area_def(
@@ -98,7 +98,7 @@ def test_area_tiny_stereographic_wgs84():
 
 
 @pytest.fixture(scope="module")
-def test_area_tiny_antarctic():
+def area_tiny_antarctic():
     """Create a 20x10 test stereographic area centered near the south pole, wgs84."""
     shp = (20, 10)
     test_area = create_area_def(
@@ -113,7 +113,7 @@ def test_area_tiny_antarctic():
 
 
 @pytest.fixture(scope="module")
-def test_area_northpole():
+def area_northpole():
     """Create a 20x10 polar stereographic area centered exactly on the north pole.
 
     This has no well-defined central meridian so needs separate testing.
@@ -130,7 +130,7 @@ def test_area_northpole():
 
 
 @pytest.fixture(scope="module")
-def test_area_merc():
+def area_merc():
     """Create a mercator area."""
     from pyproj import CRS
 
@@ -142,7 +142,7 @@ def test_area_merc():
 
 
 @pytest.fixture(scope="module")
-def test_area_weird():
+def area_weird():
     """Create a weird area (interrupted goode homolosine) to test error handling."""
     from pyproj import CRS
 
@@ -154,7 +154,7 @@ def test_area_weird():
 
 
 @pytest.fixture(scope="module")
-def test_area_epsg4326():
+def area_epsg4326():
     """Test with EPSG4326 (latlong) area, which has no CRS coordinate operation."""
     from pyproj import CRS
 
@@ -164,15 +164,15 @@ def test_area_epsg4326():
 
 
 @pytest.fixture(scope="module")
-def test_image_small_mid_atlantic_L(test_area_tiny_eqc_sphere):
+def image_small_mid_atlantic_L(area_tiny_eqc_sphere):
     """Get a small test image in mode L, over Atlantic."""
     arr = xr.DataArray(
-        _get_fake_da(-80, 40, test_area_tiny_eqc_sphere.shape + (1,)),
+        _get_fake_da(-80, 40, area_tiny_eqc_sphere.shape + (1,)),
         dims=("y", "x", "bands"),
         attrs={
             "name": "test-small-mid-atlantic",
             "start_time": datetime.datetime(1985, 8, 13, 13, 0),
-            "area": test_area_tiny_eqc_sphere,
+            "area": area_tiny_eqc_sphere,
         },
         coords={"bands": ["L"]},
     )
@@ -180,15 +180,15 @@ def test_image_small_mid_atlantic_L(test_area_tiny_eqc_sphere):
 
 
 @pytest.fixture(scope="module")
-def test_image_small_mid_atlantic_K_L(test_area_tiny_eqc_sphere):
+def image_small_mid_atlantic_K_L(area_tiny_eqc_sphere):
     """Get a small test image in units K, mode L, over Atlantic."""
     arr = xr.DataArray(
-        _get_fake_da(-80 + 273.15, 40 + 273.15, test_area_tiny_eqc_sphere.shape + (1,)),
+        _get_fake_da(-80 + 273.15, 40 + 273.15, area_tiny_eqc_sphere.shape + (1,)),
         dims=("y", "x", "bands"),
         attrs={
             "name": "test-small-mid-atlantic",
             "start_time": datetime.datetime(1985, 8, 13, 13, 0),
-            "area": test_area_tiny_eqc_sphere,
+            "area": area_tiny_eqc_sphere,
             "units": "K",
         },
         coords={"bands": ["L"]},
@@ -197,19 +197,19 @@ def test_image_small_mid_atlantic_K_L(test_area_tiny_eqc_sphere):
 
 
 @pytest.fixture(scope="module")
-def test_image_small_mid_atlantic_L_no_quantity(test_area_tiny_eqc_sphere):
+def image_small_mid_atlantic_L_no_quantity(area_tiny_eqc_sphere):
     """Get a small test image, mode L, over Atlantic, with non-quantitywvalues.
 
     This could be the case, for example, for vis_with_night_ir.
     """
     arr = xr.DataArray(
-        _get_fake_da(0, 273, test_area_tiny_eqc_sphere.shape + (1,)),
+        _get_fake_da(0, 273, area_tiny_eqc_sphere.shape + (1,)),
         dims=("y", "x", "bands"),
         coords={"bands": ["L"]},
         attrs={
             "name": "test-small-mid-atlantic",
             "start_time": datetime.datetime(1985, 8, 13, 13, 0),
-            "area": test_area_tiny_eqc_sphere,
+            "area": area_tiny_eqc_sphere,
             "units": "N/A",
         },
     )
@@ -217,16 +217,16 @@ def test_image_small_mid_atlantic_L_no_quantity(test_area_tiny_eqc_sphere):
 
 
 @pytest.fixture(scope="module")
-def test_image_large_asia_RGB(test_area_small_eqc_wgs84):
+def image_large_asia_RGB(area_small_eqc_wgs84):
     """Get a large-ish test image in mode RGB, over Asia."""
     arr = xr.DataArray(
-        _get_fake_da(0, 255, test_area_small_eqc_wgs84.shape + (3,), "uint8"),
+        _get_fake_da(0, 255, area_small_eqc_wgs84.shape + (3,), "uint8"),
         dims=("y", "x", "bands"),
         coords={"bands": ["R", "G", "B"]},
         attrs={
             "name": "test-large-asia",
             "start_time": datetime.datetime(2015, 10, 21, 20, 25, 0),
-            "area": test_area_small_eqc_wgs84,
+            "area": area_small_eqc_wgs84,
             "mode": "RGB",
         },
     )
@@ -234,16 +234,16 @@ def test_image_large_asia_RGB(test_area_small_eqc_wgs84):
 
 
 @pytest.fixture(scope="module")
-def test_image_small_arctic_P(test_area_tiny_stereographic_wgs84):
+def image_small_arctic_P(area_tiny_stereographic_wgs84):
     """Get a small-ish test image in mode P, over Arctic."""
     arr = xr.DataArray(
-        _get_fake_da(0, 10, test_area_tiny_stereographic_wgs84.shape + (1,), "uint8"),
+        _get_fake_da(0, 10, area_tiny_stereographic_wgs84.shape + (1,), "uint8"),
         dims=("y", "x", "bands"),
         coords={"bands": ["P"]},
         attrs={
             "name": "test-small-arctic",
             "start_time": datetime.datetime(2027, 8, 2, 8, 20),
-            "area": test_area_tiny_stereographic_wgs84,
+            "area": area_tiny_stereographic_wgs84,
             "mode": "P",
         },
     )
@@ -254,16 +254,16 @@ def test_image_small_arctic_P(test_area_tiny_stereographic_wgs84):
 
 
 @pytest.fixture(scope="module")
-def test_image_northpole(test_area_northpole):
-    """Test image with a north polar stereographic area."""
+def image_northpole(area_northpole):
+    """Test image with a polar stereographic area at exactly the north pole."""
     arr = xr.DataArray(
-        _get_fake_da(1, 100, test_area_northpole.shape + (1,), "uint8"),
+        _get_fake_da(1, 100, area_northpole.shape + (1,), "uint8"),
         dims=("y", "x", "bands"),
         coords={"bands": ["L"]},
         attrs={
             "name": "test-northpole",
             "start_time": datetime.datetime(1926, 5, 12, 0),
-            "area": test_area_northpole,
+            "area": area_northpole,
             "mode": "L",
         },
     )
@@ -271,16 +271,16 @@ def test_image_northpole(test_area_northpole):
 
 
 @pytest.fixture(scope="module")
-def test_image_weird(test_area_weird):
+def image_weird(area_weird):
     """Get a small image with some weird properties to test error handling."""
     da = xr.DataArray(
-        _get_fake_da(1, 2, test_area_weird.shape + (2,), "uint8"),
+        _get_fake_da(1, 2, area_weird.shape + (2,), "uint8"),
         dims=("y", "x", "bands"),
         coords={"bands": ["L", "A"]},
         attrs={
             "name": "interrupted image",
             "start_time": datetime.datetime(1970, 1, 1),
-            "area": test_area_weird,
+            "area": area_weird,
             "mode": "LA",
         },
     )
@@ -288,16 +288,16 @@ def test_image_weird(test_area_weird):
 
 
 @pytest.fixture(scope="module")
-def test_image_rgba_merc(test_area_merc):
+def image_rgba_merc(area_merc):
     """Get a small test image in mode RGBA and mercator."""
     arr = xr.DataArray(
-        _get_fake_da(-80, 40, test_area_merc.shape + (4,)),
+        _get_fake_da(-80, 40, area_merc.shape + (4,)),
         dims=("y", "x", "bands"),
         coords={"bands": ["R", "G", "B", "A"]},
         attrs={
             "name": "test-rgba",
             "start_time": datetime.datetime(2013, 2, 22, 12, 0),
-            "area": test_area_merc,
+            "area": area_merc,
             "mode": "RGBA",
         },
     )
@@ -305,16 +305,16 @@ def test_image_rgba_merc(test_area_merc):
 
 
 @pytest.fixture(scope="module")
-def test_image_cmyk_antarctic(test_area_tiny_antarctic):
+def image_cmyk_antarctic(area_tiny_antarctic):
     """Get a small test image in mode CMYK on south pole."""
     arr = xr.DataArray(
-        _get_fake_da(-80, 40, test_area_tiny_antarctic.shape + (4,)),
+        _get_fake_da(-80, 40, area_tiny_antarctic.shape + (4,)),
         dims=("y", "x", "bands"),
         coords={"bands": ["C", "M", "Y", "K"]},
         attrs={
             "name": "test-cmyk",
             "start_time": datetime.datetime(2065, 11, 22, 11),
-            "area": test_area_tiny_antarctic,
+            "area": area_tiny_antarctic,
             "mode": "CMYK",
         },
     )
@@ -322,16 +322,16 @@ def test_image_cmyk_antarctic(test_area_tiny_antarctic):
 
 
 @pytest.fixture(scope="module")
-def test_image_latlon(test_area_epsg4326):
+def image_latlon(area_epsg4326):
     """Get image with latlon areadefinition."""
     arr = xr.DataArray(
-        _get_fake_da(-50, 30, test_area_epsg4326.shape + (1,)),
+        _get_fake_da(-50, 30, area_epsg4326.shape + (1,)),
         dims=("y", "x", "bands"),
         coords={"bands": ["L"]},
         attrs={
             "name": "test-latlon",
             "start_time": datetime.datetime(2001, 1, 1, 0),
-            "area": test_area_epsg4326,
+            "area": area_epsg4326,
             "mode": "L",
         },
     )
@@ -339,12 +339,12 @@ def test_image_latlon(test_area_epsg4326):
 
 
 @pytest.fixture(scope="module")
-def ntg1(test_image_small_mid_atlantic_L):
+def ntg1(image_small_mid_atlantic_L):
     """Create instance of NinJoTagGenerator class."""
     from satpy.writers.ninjogeotiff import NinJoTagGenerator
 
     return NinJoTagGenerator(
-        test_image_small_mid_atlantic_L,
+        image_small_mid_atlantic_L,
         255,
         "quinoa.tif",
         ChannelID=900015,
@@ -357,12 +357,12 @@ def ntg1(test_image_small_mid_atlantic_L):
 
 
 @pytest.fixture(scope="module")
-def ntg2(test_image_large_asia_RGB):
+def ntg2(image_large_asia_RGB):
     """Create instance of NinJoTagGenerator class."""
     from satpy.writers.ninjogeotiff import NinJoTagGenerator
 
     return NinJoTagGenerator(
-        test_image_large_asia_RGB,
+        image_large_asia_RGB,
         0,
         "seitan.tif",
         ChannelID=1000015,
@@ -374,12 +374,12 @@ def ntg2(test_image_large_asia_RGB):
 
 
 @pytest.fixture(scope="module")
-def ntg3(test_image_small_arctic_P):
+def ntg3(image_small_arctic_P):
     """Create instance of NinJoTagGenerator class."""
     from satpy.writers.ninjogeotiff import NinJoTagGenerator
 
     return NinJoTagGenerator(
-        test_image_small_arctic_P,
+        image_small_arctic_P,
         255,
         "spelt.tif",
         ChannelID=800012,
@@ -392,12 +392,12 @@ def ntg3(test_image_small_arctic_P):
 
 
 @pytest.fixture(scope="module")
-def ntg_northpole(test_image_northpole):
+def ntg_northpole(image_northpole):
     """Create NinJoTagGenerator with north pole image."""
     from satpy.writers.ninjogeotiff import NinJoTagGenerator
 
     return NinJoTagGenerator(
-        test_image_northpole,
+        image_northpole,
         255,
         "lentils.tif",
         ChannelID=900012,
@@ -409,12 +409,12 @@ def ntg_northpole(test_image_northpole):
 
 
 @pytest.fixture(scope="module")
-def ntg_weird(test_image_weird):
+def ntg_weird(image_weird):
     """Create NinJoTagGenerator instance with weird image."""
     from satpy.writers.ninjogeotiff import NinJoTagGenerator
 
     return NinJoTagGenerator(
-        test_image_weird,
+        image_weird,
         12,
         "tempeh.tif",
         ChannelID=800012,
@@ -426,12 +426,12 @@ def ntg_weird(test_image_weird):
 
 
 @pytest.fixture(scope="module")
-def ntg_no_fill_value(test_image_small_mid_atlantic_L):
+def ntg_no_fill_value(image_small_mid_atlantic_L):
     """Create instance of NinJoTagGenerator class."""
     from satpy.writers.ninjogeotiff import NinJoTagGenerator
 
     return NinJoTagGenerator(
-        test_image_small_mid_atlantic_L,
+        image_small_mid_atlantic_L,
         None,
         "bulgur.tif",
         ChannelID=900015,
@@ -444,12 +444,12 @@ def ntg_no_fill_value(test_image_small_mid_atlantic_L):
 
 
 @pytest.fixture(scope="module")
-def ntg_rgba(test_image_rgba_merc):
+def ntg_rgba(image_rgba_merc):
     """Create NinJoTagGenerator instance with RGBA image."""
     from satpy.writers.ninjogeotiff import NinJoTagGenerator
 
     return NinJoTagGenerator(
-        test_image_rgba_merc,
+        image_rgba_merc,
         12,
         "soy.tif",
         ChannelID=800042,
@@ -461,12 +461,12 @@ def ntg_rgba(test_image_rgba_merc):
 
 
 @pytest.fixture(scope="module")
-def ntg_cmyk(test_image_cmyk_antarctic):
+def ntg_cmyk(image_cmyk_antarctic):
     """Create NinJoTagGenerator instance with CMYK image."""
     from satpy.writers.ninjogeotiff import NinJoTagGenerator
 
     return NinJoTagGenerator(
-        test_image_cmyk_antarctic,
+        image_cmyk_antarctic,
         0,
         "tvp.tif",
         ChannelID=123042,
@@ -478,12 +478,12 @@ def ntg_cmyk(test_image_cmyk_antarctic):
 
 
 @pytest.fixture(scope="module")
-def ntg_latlon(test_image_latlon):
+def ntg_latlon(image_latlon):
     """Create NinJoTagGenerator with latlon-area image."""
     from satpy.writers.ninjogeotiff import NinJoTagGenerator
 
     return NinJoTagGenerator(
-        test_image_latlon,
+        image_latlon,
         0,
         "latlon.tif",
         ChannelID=123456,
@@ -510,7 +510,7 @@ def _patch_datetime_now(monkeypatch):
     monkeypatch.setattr(datetime, "datetime", mydatetime)
 
 
-def test_write_and_read_file(test_image_small_mid_atlantic_L, tmp_path):
+def test_write_and_read_file(image_small_mid_atlantic_L, tmp_path):
     """Test that it writes a GeoTIFF with the appropriate NinJo-tags."""
     import rasterio
 
@@ -519,7 +519,7 @@ def test_write_and_read_file(test_image_small_mid_atlantic_L, tmp_path):
     fn = os.fspath(tmp_path / "test.tif")
     ngtw = NinJoGeoTIFFWriter()
     ngtw.save_dataset(
-        test_image_small_mid_atlantic_L.data,
+        image_small_mid_atlantic_L.data,
         filename=fn,
         fill_value=0,
         blockxsize=128,
@@ -541,7 +541,7 @@ def test_write_and_read_file(test_image_small_mid_atlantic_L, tmp_path):
     np.testing.assert_allclose(float(tgs["ninjo_AxisIntercept"]), -79.86771951938239)
 
 
-def test_write_and_read_file_RGB(test_image_large_asia_RGB, tmp_path):
+def test_write_and_read_file_RGB(image_large_asia_RGB, tmp_path):
     """Test writing and reading RGB."""
     import rasterio
 
@@ -550,7 +550,7 @@ def test_write_and_read_file_RGB(test_image_large_asia_RGB, tmp_path):
     fn = os.fspath(tmp_path / "test.tif")
     ngtw = NinJoGeoTIFFWriter()
     ngtw.save_dataset(
-        test_image_large_asia_RGB.data,
+        image_large_asia_RGB.data,
         filename=fn,
         fill_value=0,
         PhysicUnit="N/A",
@@ -569,7 +569,7 @@ def test_write_and_read_file_RGB(test_image_large_asia_RGB, tmp_path):
     assert tgs["ninjo_PhysicValue"] == "N/A"
 
 
-def test_write_and_read_file_LA(test_image_latlon, tmp_path):
+def test_write_and_read_file_LA(image_latlon, tmp_path):
     """Test writing and reading LA image."""
     import rasterio
 
@@ -578,7 +578,7 @@ def test_write_and_read_file_LA(test_image_latlon, tmp_path):
     fn = os.fspath(tmp_path / "test.tif")
     ngtw = NinJoGeoTIFFWriter()
     ngtw.save_dataset(
-        test_image_latlon.data,
+        image_latlon.data,
         filename=fn,
         fill_value=None,  # to make it LA
         PhysicUnit="%",
@@ -599,7 +599,7 @@ def test_write_and_read_file_LA(test_image_latlon, tmp_path):
     assert tgs["ninjo_TransparentPixel"] == "-1"  # meaning not set
 
 
-def test_write_and_read_file_P(test_image_small_arctic_P, tmp_path):
+def test_write_and_read_file_P(image_small_arctic_P, tmp_path):
     """Test writing and reading P image."""
     import rasterio
     from trollimage.colormap import Colormap
@@ -609,7 +609,7 @@ def test_write_and_read_file_P(test_image_small_arctic_P, tmp_path):
     fn = os.fspath(tmp_path / "test.tif")
     ngtw = NinJoGeoTIFFWriter()
     ngtw.save_image(
-        test_image_small_arctic_P,
+        image_small_arctic_P,
         filename=fn,
         fill_value=255,
         PhysicUnit="satdata",
@@ -631,7 +631,7 @@ def test_write_and_read_file_P(test_image_small_arctic_P, tmp_path):
     assert tgs["ninjo_AxisIntercept"] == "0.0"
 
 
-def test_write_and_read_file_units(test_image_small_mid_atlantic_K_L, tmp_path, caplog):
+def test_write_and_read_file_units(image_small_mid_atlantic_K_L, tmp_path, caplog):
     """Test that it writes a GeoTIFF with the appropriate NinJo-tags and units."""
     import rasterio
 
@@ -641,7 +641,7 @@ def test_write_and_read_file_units(test_image_small_mid_atlantic_K_L, tmp_path, 
     ngtw = NinJoGeoTIFFWriter()
     with caplog.at_level(logging.DEBUG):
         ngtw.save_dataset(
-            test_image_small_mid_atlantic_K_L.data,
+            image_small_mid_atlantic_K_L.data,
             filename=fn,
             fill_value=0,
             blockxsize=128,
@@ -659,7 +659,7 @@ def test_write_and_read_file_units(test_image_small_mid_atlantic_K_L, tmp_path, 
     # a better test would be to check that the attributes haven't changed at
     # all, but that currently fails due to
     # https://github.com/pytroll/satpy/issues/2022
-    assert test_image_small_mid_atlantic_K_L.data.attrs["enhancement_history"][0] != {"scale": 1, "offset": 273.15}
+    assert image_small_mid_atlantic_K_L.data.attrs["enhancement_history"][0] != {"scale": 1, "offset": 273.15}
     src = rasterio.open(fn)
     tgs = src.tags()
     assert tgs["ninjo_FileName"] == fn
@@ -669,7 +669,7 @@ def test_write_and_read_file_units(test_image_small_mid_atlantic_K_L, tmp_path, 
     fn2 = os.fspath(tmp_path / "test2.tif")
     with caplog.at_level(logging.WARNING):
         ngtw.save_dataset(
-            test_image_small_mid_atlantic_K_L.data,
+            image_small_mid_atlantic_K_L.data,
             filename=fn2,
             fill_value=0,
             blockxsize=128,
@@ -686,7 +686,7 @@ def test_write_and_read_file_units(test_image_small_mid_atlantic_K_L, tmp_path, 
     assert ("Writing F to ninjogeotiff headers, but data attributes have unit K. No conversion applied.") in caplog.text
 
 
-def test_write_and_read_polar_stereographic_central_meridian(test_image_small_mid_atlantic_L, tmp_path):
+def test_write_and_read_polar_stereographic_central_meridian(image_small_mid_atlantic_L, tmp_path):
     """Test polar stereographic central meridian is written to the GEOTIFF."""
     import rasterio
 
@@ -700,7 +700,7 @@ def test_write_and_read_polar_stereographic_central_meridian(test_image_small_mi
         resolution=1000,
         center=(0.0, 1500000.0),
     )
-    data = test_image_small_mid_atlantic_L.data.copy()
+    data = image_small_mid_atlantic_L.data.copy()
     data.attrs["area"] = area
     filename = os.fspath(tmp_path / "polar-stereo.tif")
 
@@ -720,7 +720,7 @@ def test_write_and_read_polar_stereographic_central_meridian(test_image_small_mi
 
 
 @pytest.mark.parametrize("unit", ["N/A", "1", ""])
-def test_write_and_read_no_quantity(test_image_small_mid_atlantic_L_no_quantity, tmp_path, unit):
+def test_write_and_read_no_quantity(image_small_mid_atlantic_L_no_quantity, tmp_path, unit):
     """Test that no scale/offset written if no valid units present."""
     import rasterio
 
@@ -729,7 +729,7 @@ def test_write_and_read_no_quantity(test_image_small_mid_atlantic_L_no_quantity,
     fn = os.fspath(tmp_path / "test.tif")
     ngtw = NinJoGeoTIFFWriter()
     ngtw.save_dataset(
-        test_image_small_mid_atlantic_L_no_quantity.data,
+        image_small_mid_atlantic_L_no_quantity.data,
         filename=fn,
         blockxsize=128,
         blockysize=128,
@@ -748,7 +748,7 @@ def test_write_and_read_no_quantity(test_image_small_mid_atlantic_L_no_quantity,
     assert "ninjo_AxisIntercept" not in tgs.keys()
 
 
-def test_write_and_read_via_scene(test_image_small_mid_atlantic_L, tmp_path):
+def test_write_and_read_via_scene(image_small_mid_atlantic_L, tmp_path):
     """Test that all attributes are written also when writing from scene.
 
     It appears that :func:`Satpy.Scene.save_dataset` does not pass the filename
@@ -759,7 +759,7 @@ def test_write_and_read_via_scene(test_image_small_mid_atlantic_L, tmp_path):
 
     sc = Scene()
     fn = os.fspath(tmp_path / "test-{name}.tif")
-    sc["montanha-do-pico"] = test_image_small_mid_atlantic_L.data
+    sc["montanha-do-pico"] = image_small_mid_atlantic_L.data
     sc.save_dataset(
         "montanha-do-pico",
         writer="ninjogeotiff",
@@ -1005,13 +1005,13 @@ def test_get_ymax(ntg1, ntg2, ntg3):
     assert ntg3.get_ymaximum() == 20
 
 
-def test_create_unknown_tags(test_image_small_arctic_P):
+def test_create_unknown_tags(image_small_arctic_P):
     """Test that unknown tags raise ValueError."""
     from satpy.writers.ninjogeotiff import NinJoTagGenerator
 
     with pytest.raises(ValueError, match="The following tags were not recognised: Locatie"):
         NinJoTagGenerator(
-            test_image_small_arctic_P,
+            image_small_arctic_P,
             42,
             "quorn.tif",
             ChannelID=800012,
@@ -1023,12 +1023,12 @@ def test_create_unknown_tags(test_image_small_arctic_P):
         )
 
 
-def test_str_ids(test_image_small_arctic_P):
+def test_str_ids(image_small_arctic_P):
     """Test that channel and satellit IDs can be str."""
     from satpy.writers.ninjogeotiff import NinJoTagGenerator
 
     NinJoTagGenerator(
-        test_image_small_arctic_P,
+        image_small_arctic_P,
         42,
         "quorn.tif",
         ChannelID="la manche",
