@@ -14,6 +14,9 @@ import xarray as xr
 from pyresample.geometry import AreaDefinition
 
 import satpy
+from satpy.composites.aux_data import write_zarr_store_atomically
+
+# NOTE: tmp_path and monkeypatch are provided by pytest.
 
 if sys.platform.startswith("win"):
     IMAGE_FILENAME = r"C:\foo.tif"
@@ -338,3 +341,56 @@ class TestStaticImageCache:
         assert str(store) in str(raised.value)
         assert raised.value.__cause__ is error
         assert store.is_dir()
+
+
+class TestWriteZarrStoreAtomically:
+    """Test atomic publication of Zarr stores."""
+
+    @pytest.fixture
+    def cache_image(self):
+        """Provide a chunked image with coordinates and metadata."""
+        return xr.DataArray(
+            da.arange(12, chunks=4, dtype=np.float32).reshape((3, 4)),
+            dims=("y", "x"),
+            coords={"y": [2, 1, 0]},
+            attrs={"units": "K"},
+        )
+
+    def test_publish_complete_image(self, tmp_path, cache_image):
+        """Create missing directories and publish a readable image without temporary files."""
+        store = tmp_path / "cache" / "image.zarr"
+
+        write_zarr_store_atomically(store, cache_image)
+
+        assert list(store.parent.iterdir()) == [store]
+        with xr.open_zarr(store) as dataset:
+            xr.testing.assert_identical(dataset, cache_image.to_dataset(name="image"))
+
+    def test_failed_write_hides_and_removes_partial_data(self, tmp_path, cache_image, monkeypatch):
+        """Keep incomplete data hidden during the write and remove it after failure."""
+        store = tmp_path / "image.zarr"
+        error = OSError(errno.ENOSPC, "Disk full")
+
+        def write_partial_store(dataset, path, **kwargs):
+            path.mkdir()
+            (path / "partial").write_bytes(b"incomplete")
+            assert not store.exists()
+            raise error
+
+        monkeypatch.setattr(xr.Dataset, "to_zarr", write_partial_store)
+        with pytest.raises(OSError, match="Disk full") as raised:
+            write_zarr_store_atomically(store, cache_image)
+
+        assert raised.value is error
+        assert not list(tmp_path.iterdir())
+
+    def test_second_write_preserves_first_store(self, tmp_path, cache_image):
+        """A second writer leaves the first writer's data intact and cleans up its own copy."""
+        store = tmp_path / "image.zarr"
+        write_zarr_store_atomically(store, cache_image)
+
+        write_zarr_store_atomically(store, cache_image + 1)
+
+        assert list(tmp_path.iterdir()) == [store]
+        with xr.open_zarr(store) as dataset:
+            xr.testing.assert_identical(dataset, cache_image.to_dataset(name="image"))

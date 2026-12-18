@@ -171,30 +171,28 @@ class StaticImageCompositor(GenericCompositor, DataDownloadMixin):
         return Path(satpy.config.get("cache_dir")) / "static_images" / f"{key}.zarr"
 
     def _write_projected_store(self, store, img, destination_area):
-        from satpy.cf.attrs import encode_attrs_to_cf
         from satpy.resample.base import resample_dataset
 
-        img = resample_dataset(img, destination_area, resampler=self._resampler)
-        img = img.drop_vars("crs", errors="ignore").drop_encoding()
-        attrs = {key: value for key, value in img.attrs.items()
-                 if key not in self.attrs and key not in ("area", "_satpy_id", "_satpy_id_keys")}
-        img.attrs = encode_attrs_to_cf(attrs)
+        projected_image = resample_dataset(img, destination_area, resampler=self._resampler)
+        cache_image = self._prepare_image_for_cache(projected_image)
         try:
-            store.parent.mkdir(parents=True, exist_ok=True)
-            with TemporaryDirectory(dir=store.parent) as tmp_dir:
-                temporary_store = Path(tmp_dir) / store.name
-                img.chunk("auto").to_dataset(name="image").to_zarr(temporary_store, zarr_format=2)
-                # Publish the complete store so concurrent readers never see a partial write.
-                try:
-                    temporary_store.rename(store)
-                except OSError as exc:
-                    if exc.errno not in (errno.EEXIST, errno.ENOTEMPTY) or not store.is_dir():
-                        raise
+            write_zarr_store_atomically(store, cache_image)
         except Exception as exc:
             raise RuntimeError(
                 f"Could not write static image Zarr cache at {store} for destination area "
                 f"{destination_area.area_id!r} with resampler {self._resampler!r}: {exc}"
             ) from exc
+
+    def _prepare_image_for_cache(self, projected_image):
+        """Keep metadata shared across recipes and restore grid information when reading."""
+        from satpy.cf.attrs import encode_attrs_to_cf
+
+        image = projected_image.drop_vars("crs", errors="ignore").drop_encoding()
+        excluded_keys = set(self.attrs) | {"area", "_satpy_id", "_satpy_id_keys"}
+        image.attrs = encode_attrs_to_cf({
+            key: value for key, value in image.attrs.items() if key not in excluded_keys
+        })
+        return image
 
     def _open_projected_store(self, store, destination_area):
         from satpy.coords import add_crs_xy_coords
@@ -231,3 +229,22 @@ class StaticImageCompositor(GenericCompositor, DataDownloadMixin):
         img.attrs.pop("calibration", None)
 
         return img
+
+
+def write_zarr_store_atomically(store, image):
+    """Write beside the destination so readers only see a complete store."""
+    store.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=store.parent) as tmp_dir:
+        temporary_store = Path(tmp_dir) / store.name
+        image.chunk("auto").to_dataset(name="image").to_zarr(temporary_store, zarr_format=2)
+        _publish_zarr_store(temporary_store, store)
+
+
+def _publish_zarr_store(temporary_store, store):
+    """Keep the first complete store when concurrent writers target the same path."""
+    try:
+        temporary_store.rename(store)
+    except OSError as exc:
+        another_writer_published = exc.errno in (errno.EEXIST, errno.ENOTEMPTY) and store.is_dir()
+        if not another_writer_published:
+            raise
