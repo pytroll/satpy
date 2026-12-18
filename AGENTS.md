@@ -134,8 +134,8 @@ satpy/
 - **Do not build dask arrays out of delayed objects.** To wrap a non-dask-friendly function, use
   `da.map_blocks` / `da.map_overlap` / `da.blockwise`, not `dask.delayed` + `da.from_delayed`.
   Modern dask pays a real performance penalty for mixing delayed objects with dask arrays, and Satpy
-  is migrating away from the pattern; the few remaining uses (`satpy/readers/eps_l1b.py`,
-  `aapp_l1b.py`, `readers/core/hrit.py`, `writers/mitiff.py`) are legacy, not examples to copy.
+  is migrating away from the pattern. The remaining uses in `satpy/readers/core/hrit.py` and
+  `satpy/writers/mitiff.py` are legacy.
   This does **not** apply to `Delayed` as a *return* type from `save_datasets(compute=False)`, which
   is the intended writer API (see `satpy/writers/core/compute.py`).
 - Prefer `np.float32`. Use `.where(cond, np.float32(np.nan))` to avoid silent float64 upcasting.
