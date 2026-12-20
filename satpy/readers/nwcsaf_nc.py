@@ -385,11 +385,11 @@ class NcNWCSAF(BaseFileHandler):
         x = self.nc["x"]
         y = self.nc["y"]
 
-        dx = abs(float(x[1] - x[0]))
-        dy = abs(float(y[1] - y[0]))
+        dx = abs(float(x[1] - x[0])) / 2
+        dy = abs(float(y[1] - y[0])) / 2
 
-        area_extent = (float(x.min()) - dx / 2, float(y.min()) - dy / 2,
-                       float(x.max()) + dx / 2, float(y.max()) + dy / 2)
+        area_extent = (float(x.min()) - dx, float(y.min()) - dy,
+                       float(x.max()) + dx, float(y.max()) + dy)
 
         nlines, ncols = variable.shape
 
