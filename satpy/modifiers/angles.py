@@ -368,10 +368,15 @@ def get_angles(data_arr: xr.DataArray) -> tuple[xr.DataArray, xr.DataArray, xr.D
     :ref:`cache_sensor_angles <config_cache_sensor_angles_setting>`
     being set to ``True``.
 
+    The sun angles are computed for the time at which each pixel was observed
+    if ``data_arr`` has an ``acq_time`` coordinate, see :func:`get_cos_sza`.
+    The sensor angles do not use the ``acq_time`` coordinate.
+
     Args:
         data_arr: DataArray to get angles for. Information extracted from this
-            object are ``.attrs["area"]``,``.attrs["start_time"]``, and
-            ``.attrs["orbital_parameters"]``. See :func:`satpy.utils.get_satpos`
+            object are ``.attrs["area"]``,``.attrs["start_time"]``,
+            ``.attrs["orbital_parameters"]`` and, if present,
+            ``.coords["acq_time"]``. See :func:`satpy.utils.get_satpos`
             and :ref:`dataset_metadata` for more information.
             Additionally, the dask array chunk size is used when generating
             new arrays. The actual data of the object is not used.
@@ -404,6 +409,25 @@ def get_satellite_zenith_angle(data_arr: xr.DataArray) -> xr.DataArray:
 def get_cos_sza(data_arr: xr.DataArray) -> xr.DataArray:
     """Generate the cosine of the solar zenith angle for the provided data.
 
+    The angle is computed for the time at which each pixel was observed if
+    ``data_arr`` has an ``acq_time`` coordinate of ``datetime64`` values that
+    is either 1-D along the ``y`` dimension (one time per scanline) or 2-D
+    along the ``y`` and ``x`` dimensions (one time per pixel). It can be a
+    numpy or a dask array, which is not computed. Where this time is missing
+    (``NaT``), or if there is no such coordinate, ``.attrs["start_time"]`` is
+    used.
+
+    A scene is not observed in an instant: around 10 minutes pass between the
+    first and the last scanline of a geostationary full disc, during which
+    the sun zenith angle changes by up to 2.5 degrees.
+
+    Args:
+        data_arr: DataArray to get the angle for. Information extracted from
+            this object are ``.attrs["area"]``, ``.attrs["start_time"]``, and,
+            if present, ``.coords["acq_time"]``. The dask array chunk size and
+            the data type are used for the new array. The actual data of the
+            object is not used.
+
     Returns:
         DataArray with the same shape as ``data_arr``.
 
@@ -413,8 +437,38 @@ def get_cos_sza(data_arr: xr.DataArray) -> xr.DataArray:
     if lons.dtype != data_arr.dtype and np.issubdtype(data_arr.dtype, np.floating):
         lons = lons.astype(data_arr.dtype)
         lats = lats.astype(data_arr.dtype)
-    cos_sza = _get_cos_sza(data_arr.attrs["start_time"], lons, lats)
+    cos_sza = _get_cos_sza(_get_observation_time(data_arr, lons.chunks), lons, lats)
     return _geo_dask_to_data_array(cos_sza)
+
+
+def _get_observation_time(data_arr: xr.DataArray, chunks: tuple) -> dt.datetime | da.Array:
+    """Get the time at which the pixels of ``data_arr`` were observed.
+
+    Returns:
+        The ``acq_time`` coordinate as a dask array with the given chunks if
+        there is one, ``.attrs["start_time"]`` otherwise.
+
+    """
+    acq_time = data_arr.coords.get("acq_time")
+    if acq_time is None or not _is_usable_acq_time(acq_time):
+        return data_arr.attrs["start_time"]
+    pixel_times = da.map_blocks(_fill_missing_times, da.asarray(acq_time.data), data_arr.attrs["start_time"],
+                                dtype=acq_time.dtype, meta=np.array((), dtype=acq_time.dtype))
+    if acq_time.dims == ("y",):
+        pixel_times = pixel_times[:, np.newaxis]
+    # rechunk before broadcasting so that no chunk has to be split afterwards
+    pixel_times = pixel_times.rechunk(tuple(dim_chunks if dim_size > 1 else 1
+                                            for dim_chunks, dim_size in zip(chunks, pixel_times.shape)))
+    shape = tuple(sum(dim_chunks) for dim_chunks in chunks)
+    return da.broadcast_to(pixel_times, shape, chunks=chunks)
+
+
+def _is_usable_acq_time(acq_time: xr.DataArray) -> bool:
+    return np.issubdtype(acq_time.dtype, np.datetime64) and acq_time.dims in (("y",), ("y", "x"))
+
+
+def _fill_missing_times(times: np.ndarray, fill_time: dt.datetime) -> np.ndarray:
+    return np.where(np.isnat(times), np.datetime64(fill_time).astype(times.dtype), times)
 
 
 @cache_to_zarr_if("cache_lonlats", sanitize_args_func=_sanitize_args_with_chunks)
@@ -430,11 +484,12 @@ def _get_valid_lonlats(area: PRGeometry, chunks: int | str | tuple = "auto") -> 
 def _get_sun_angles(data_arr: xr.DataArray) -> tuple[xr.DataArray, xr.DataArray]:
     chunks = _geo_chunks_from_data_arr(data_arr)
     lons, lats = _get_valid_lonlats(data_arr.attrs["area"], chunks)
+    obs_time = _get_observation_time(data_arr, lons.chunks)
     suna = da.map_blocks(_get_sun_azimuth_ndarray, lons, lats,
-                         data_arr.attrs["start_time"],
+                         obs_time,
                          dtype=lons.dtype, meta=np.array((), dtype=lons.dtype),
                          chunks=lons.chunks)
-    cos_sza = _get_cos_sza(data_arr.attrs["start_time"], lons, lats)
+    cos_sza = _get_cos_sza(obs_time, lons, lats)
     sunz = np.rad2deg(np.arccos(cos_sza))
     suna = _geo_dask_to_data_array(suna)
     sunz = _geo_dask_to_data_array(sunz)
@@ -455,7 +510,8 @@ def _cos_zen_ndarray(lons, lats, utc_time):
         return pyob_cos_zen(utc_time, lons, lats)
 
 
-def _get_sun_azimuth_ndarray(lons: np.ndarray, lats: np.ndarray, start_time: dt.datetime) -> np.ndarray:
+def _get_sun_azimuth_ndarray(lons: np.ndarray, lats: np.ndarray,
+                             start_time: dt.datetime | np.ndarray) -> np.ndarray:
     with ignore_invalid_float_warnings():
         suna = get_alt_az(start_time, lons, lats)[1]
         suna = np.rad2deg(suna)

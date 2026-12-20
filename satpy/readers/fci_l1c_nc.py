@@ -131,6 +131,27 @@ All auxiliary data can be obtained by prepending the channel name such as
     each channel. Users that need a channel pixel quality can load it explicitly
     as a dataset in the ``load`` call with e.g. ``vis_04_pixel_quality``.
 
+Acquisition Time
+================
+
+The pixels of a repeat cycle are observed over around 10 minutes. The
+acquisition time of each pixel is available as the ``<chan>_time`` auxiliary
+dataset, in seconds since 2000-01-01 00:00 UTC. The reader can also attach it
+to the channels as a 2-D ``acq_time`` coordinate of ``datetime64`` values,
+``NaT`` where it is missing, by passing ``add_acq_time=True``:
+
+.. code-block:: python
+
+    scene = satpy.Scene(filenames=filenames, reader="fci_l1c_nc", reader_kwargs={"add_acq_time": True})
+
+The sun angles of the modifiers (sun zenith angle and Rayleigh corrections)
+are then computed from the time of each pixel instead of the start time of
+the repeat cycle, see :func:`satpy.modifiers.angles.get_angles`. The
+coordinate is a lazy dask array, which is the reason why it is not added by
+default: xarray has to compute it to compare the coordinates of two channels,
+for example in arithmetic operations between channels that have not gone
+through a Satpy compositor or modifier.
+
 Memory Footprint
 ================
 
@@ -212,6 +233,18 @@ LOW_RES_GRID_INFO = {"fci_l1c_hrfi": {"grid_type": "1km",
                      }
 
 
+# The "time" auxiliary data are in seconds since this epoch
+TIME_EPOCH = np.datetime64("2000-01-01T00:00:00", "ns")
+
+
+def _seconds_since_epoch_to_datetime64(seconds):
+    """Convert seconds since 2000-01-01 00:00 UTC to datetime64, with NaT for the invalid ones."""
+    times = np.full(seconds.shape, np.datetime64("NaT", "ns"))
+    valid = np.isfinite(seconds)
+    times[valid] = TIME_EPOCH + np.round(seconds[valid] * 1e9).astype("timedelta64[ns]")
+    return times
+
+
 def _get_aux_data_name_from_dsname(dsname):
     aux_data_name = [key for key in AUX_DATA.keys() if key in dsname]
     if len(aux_data_name) > 0:
@@ -245,8 +278,9 @@ class FCIL1cNCFileHandler(NetCDF4FsspecFileHandler):
 
     """
     def __init__(self, filename, filename_info, filetype_info,
-                 clip_negative_radiances=None, **kwargs):
+                 clip_negative_radiances=None, add_acq_time=False, **kwargs):
         """Initialize file handler."""
+        self.add_acq_time = add_acq_time
         kwargs.setdefault("cache_var_size", 0)
         kwargs.setdefault("open_strategy", "file_handle")
         super().__init__(filename, filename_info,
@@ -412,7 +446,16 @@ class FCIL1cNCFileHandler(NetCDF4FsspecFileHandler):
         res = self.calibrate(data, key)
         cleaned_attrs = self._set_and_cleanup_attributes(res.attrs, attrs, key, info)
         res.attrs = cleaned_attrs
+        if self.add_acq_time:
+            res.coords["acq_time"] = (res.dims, self._get_acq_time(key["name"]))
+            res.coords["acq_time"].attrs["long_name"] = "Pixel acquisition time"
         return res
+
+    def _get_acq_time(self, channel_name):
+        """Get the acquisition time of the pixels of a channel as a dask array of datetime64."""
+        seconds = self._get_aux_data(channel_name + "_time").data
+        return seconds.map_blocks(_seconds_since_epoch_to_datetime64, dtype="datetime64[ns]",
+                                  meta=np.array((), dtype="datetime64[ns]"))
 
     def _set_calibrated_data_attributes(self, resattrs, attrs, key):
         resattrs.update(key.to_dict())
@@ -566,9 +609,14 @@ class FCIL1cNCFileHandler(NetCDF4FsspecFileHandler):
 
     def _get_dataset_aux_data(self, key, info=None):
         """Get the auxiliary data arrays using the index map."""
-        dsname = key["name"]
+        aux = self._get_aux_data(key["name"])
+        cleaned_attrs = self._set_and_cleanup_attributes(aux.attrs, key=key, info=info)
+        aux.attrs = cleaned_attrs
+        return aux
+
+    def _get_aux_data(self, dsname):
         # get index map
-        index_map = self._get_dataset_index_map(key)
+        index_map = self._get_dataset_index_map({"name": dsname})
         # subtract minimum of index variable (index_offset)
         index_map -= np.min(self.get_and_cache_npxr("index"))
 
@@ -580,9 +628,6 @@ class FCIL1cNCFileHandler(NetCDF4FsspecFileHandler):
 
         # filter out out-of-disk values
         aux = aux.where(index_map >= 0)
-
-        cleaned_attrs = self._set_and_cleanup_attributes(aux.attrs, key=key, info=info)
-        aux.attrs = cleaned_attrs
         return aux
 
     def calc_area_extent(self, key):

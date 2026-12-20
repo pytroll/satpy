@@ -288,6 +288,32 @@ class TestReflectanceCorrectorModifier:
         pytest.raises(ValueError, ref_cor, [1, 2, 3, 4], [], match="Not sure how to handle provided dependencies..*")
         pytest.raises(ValueError, ref_cor, [], [1, 2, 3, 4], match="Not sure how to handle provided dependencies..*")
 
+    def test_reflectance_corrector_angles_use_acq_time(self):
+        """Test that the angles are computed from data that still have their acquisition time."""
+        from satpy.modifiers._crefl import ReflectanceCorrector
+        from satpy.modifiers.angles import get_angles
+
+        acq_time = np.datetime64("2020-01-01T18:00:00", "ns") + np.arange(4).astype("timedelta64[m]")
+        vis = xr.DataArray(da.ones((4, 3), chunks=2), dims=("y", "x"),
+                           coords={"acq_time": ("y", acq_time)},
+                           attrs={
+                               "area": AreaDefinition("test", "", "", {"proj": "longlat", "datum": "WGS84"},
+                                                      3, 4, (-3.0, -4.0, 3.0, 4.0)),
+                               "start_time": dt.datetime(2020, 1, 1, 18),
+                               "orbital_parameters": {"satellite_nominal_altitude": 35786023.0,
+                                                      "satellite_nominal_longitude": 0.0,
+                                                      "satellite_nominal_latitude": 0.0},
+                           })
+        ref_cor = ReflectanceCorrector("test")
+
+        with mock.patch("satpy.modifiers._crefl.get_angles", wraps=get_angles) as wrapped_get_angles:
+            matched_vis, angles = ref_cor._extract_angle_data_arrays([vis], [])
+
+        data_for_angles = wrapped_get_angles.call_args.args[0]
+        np.testing.assert_array_equal(data_for_angles.coords["acq_time"].values, acq_time)
+        np.testing.assert_array_equal(matched_vis.coords["acq_time"].values, acq_time)
+        assert np.ptp(angles[3].compute().values, axis=0).min() > 0.5
+
 
     @pytest.mark.parametrize(
         ("url", "dem_mock_cm", "dem_sds"),

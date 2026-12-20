@@ -9,6 +9,7 @@ from glob import glob
 from typing import Optional, Union
 from unittest import mock
 
+import dask
 import dask.array as da
 import numpy as np
 import pytest
@@ -382,3 +383,252 @@ class TestAngleGeneration:
 
         assert np.all(azi > 0)
         assert azi.dtype == dtype
+
+
+def _terminator_area_def():
+    """Get an area crossing the terminator at the start time of the terminator test data."""
+    return AreaDefinition(
+        "terminator", "", "",
+        {"proj": "longlat", "datum": "WGS84"},
+        6, 10,
+        (-6.0, -10.0, 6.0, 10.0),
+    )
+
+
+def _scanline_acq_times(start_time=dt.datetime(2020, 1, 1, 18, 0, 0), num_lines=10, scan_minutes=10):
+    """Get one acquisition time per scanline, the first one being the start time."""
+    line_offsets = np.linspace(0, scan_minutes * 60 * 1000, num_lines).astype("timedelta64[ms]")
+    return (np.datetime64(start_time) + line_offsets).astype("datetime64[ns]")
+
+
+def _get_terminator_test_data(dtype=np.float64):
+    """Get test data near the terminator, without any observation time besides the start time."""
+    data = _get_angle_test_data(area_def=_terminator_area_def(), chunks=(4, 3), shape=(10, 6), dims=("y", "x"))
+    data = data.astype(dtype)
+    data.attrs["start_time"] = dt.datetime(2020, 1, 1, 18, 0, 0)
+    return data
+
+
+def _get_terminator_lonlats(dtype=np.float64):
+    lons, lats = _terminator_area_def().get_lonlats()
+    return lons.astype(dtype), lats.astype(dtype)
+
+
+def _pixel_acq_times():
+    """Get one acquisition time per pixel, varying along both dimensions."""
+    column_offsets = (np.arange(6) * 500).astype("timedelta64[ms]")
+    return _scanline_acq_times()[:, np.newaxis] + column_offsets[np.newaxis, :]
+
+
+class TestSunAnglesFromObservationTime:
+    """Test that sun angles are computed from the ``acq_time`` coordinate when there is one."""
+
+    def test_cos_sza_uses_scanline_acq_time(self):
+        """Test that each row gets the cosine of the sun zenith angle of its own acquisition time."""
+        from pyorbital.astronomy import cos_zen
+
+        from satpy.modifiers.angles import get_cos_sza
+
+        acq_time = _scanline_acq_times()
+        data = _get_terminator_test_data().assign_coords(acq_time=("y", acq_time))
+        lons, lats = _get_terminator_lonlats()
+
+        cos_sza = get_cos_sza(data).compute()
+
+        expected = np.stack([cos_zen(acq_time[row], lons[row], lats[row]) for row in range(10)])
+        np.testing.assert_allclose(cos_sza, expected, rtol=0, atol=1e-12)
+        at_start_time = cos_zen(data.attrs["start_time"], lons, lats)
+        np.testing.assert_allclose(cos_sza[0], at_start_time[0], rtol=0, atol=1e-12)
+        sunz_diff = np.rad2deg(np.arccos(cos_sza.values) - np.arccos(at_start_time))
+        # the sun moves at most 0.25 degrees per minute, the last row is observed 10 minutes after the first one
+        assert np.all((abs(sunz_diff[-1]) > 2.0) & (abs(sunz_diff[-1]) <= 2.5))
+
+    @pytest.mark.parametrize("time_as_dask", [False, True])
+    def test_cos_sza_uses_pixel_acq_time(self, time_as_dask):
+        """Test that each pixel gets the cosine of the sun zenith angle of its own acquisition time."""
+        from pyorbital.astronomy import cos_zen
+
+        from satpy.modifiers.angles import get_cos_sza
+        from satpy.tests.utils import CustomScheduler
+
+        acq_time = _pixel_acq_times()
+        acq_time_coord = da.from_array(acq_time, chunks=(5, 6)) if time_as_dask else acq_time
+        data = _get_terminator_test_data().assign_coords(acq_time=(("y", "x"), acq_time_coord))
+        lons, lats = _get_terminator_lonlats()
+
+        with dask.config.set(scheduler=CustomScheduler(max_computes=0)):
+            cos_sza = get_cos_sza(data)
+
+        assert isinstance(cos_sza.data, da.Array)
+        assert cos_sza.chunks == data.chunks
+        expected = np.array([cos_zen(pixel_time, lon, lat)
+                             for pixel_time, lon, lat in zip(acq_time.ravel(), lons.ravel(), lats.ravel())])
+        np.testing.assert_allclose(cos_sza.compute(), expected.reshape(lons.shape), rtol=0, atol=1e-12)
+
+    @pytest.mark.parametrize("acq_time_func", [_scanline_acq_times, _pixel_acq_times])
+    def test_cos_sza_missing_acq_time_falls_back_to_start_time(self, acq_time_func):
+        """Test that pixels without acquisition time (NaT) get the angles of the start time."""
+        from pyorbital.astronomy import cos_zen
+
+        from satpy.modifiers.angles import get_cos_sza
+
+        acq_time = acq_time_func()
+        acq_time[3:5] = np.datetime64("NaT", "ns")
+        acq_time[-1] = np.datetime64("NaT", "ns")
+        data = _get_terminator_test_data()
+        data = data.assign_coords(acq_time=(data.dims[:acq_time.ndim], acq_time))
+        lons, lats = _get_terminator_lonlats()
+
+        cos_sza = get_cos_sza(data).compute()
+
+        at_start_time = cos_zen(data.attrs["start_time"], lons, lats)
+        for row in [3, 4, 9]:
+            np.testing.assert_array_equal(cos_sza[row], at_start_time[row])
+        assert not np.isnan(cos_sza).any()
+        valid_time = np.broadcast_to(acq_time.reshape((10, -1)), lons.shape)[8]
+        np.testing.assert_allclose(cos_sza[8], cos_zen(valid_time, lons[8], lats[8]), rtol=0, atol=1e-12)
+
+    @pytest.mark.parametrize("acq_time_func", [_scanline_acq_times, _pixel_acq_times])
+    def test_get_angles_uses_acq_time(self, acq_time_func):
+        """Test that the sun zenith and azimuth angles are those of the acquisition time."""
+        from pyorbital.astronomy import cos_zen, get_alt_az
+
+        from satpy.modifiers.angles import get_angles
+
+        acq_time = acq_time_func()
+        data = _get_terminator_test_data()
+        data_with_time = data.assign_coords(acq_time=(data.dims[:acq_time.ndim], acq_time))
+        lons, lats = _get_terminator_lonlats()
+        pixel_times = np.broadcast_to(acq_time.reshape((10, -1)), lons.shape)
+
+        sata, satz, suna, sunz = get_angles(data_with_time)
+
+        assert suna.chunks == data.chunks
+        assert sunz.chunks == data.chunks
+        exp_sunz = np.rad2deg(np.arccos(cos_zen(pixel_times, lons, lats)))
+        exp_suna = np.rad2deg(get_alt_az(pixel_times, lons, lats)[1]) % 360
+        np.testing.assert_allclose(sunz.compute(), exp_sunz, rtol=0, atol=1e-10)
+        np.testing.assert_allclose(suna.compute(), exp_suna, rtol=0, atol=1e-10)
+        # the sensor angles do not depend on the acquisition time
+        sata_no_time, satz_no_time, suna_no_time, sunz_no_time = get_angles(data)
+        np.testing.assert_array_equal(sata.compute(), sata_no_time.compute())
+        np.testing.assert_array_equal(satz.compute(), satz_no_time.compute())
+        assert abs(sunz - sunz_no_time).max().compute() > 2.0
+        assert abs(suna - suna_no_time).max().compute() > 0.1
+
+    def test_cached_get_angles_uses_acq_time(self, tmp_path):
+        """Test that sun angles are never taken from a cache filled with other observation times."""
+        from satpy.modifiers.angles import get_angles
+
+        data = _get_terminator_test_data()
+        acq_time = _scanline_acq_times()
+        scene1 = data.assign_coords(acq_time=("y", acq_time))
+        scene2 = data.assign_coords(acq_time=("y", acq_time[::-1].copy()))
+
+        with satpy.config.set(cache_lonlats=True, cache_sensor_angles=True, cache_dir=str(tmp_path)):
+            res = [da.compute(*(angle.data for angle in get_angles(scene))) for scene in (scene1, data, scene2)]
+            # lons, lats, sensor azimuth and sensor zenith are cached once for all the scenes
+            assert len(glob(str(tmp_path / "*.zarr"))) == 4
+        (sata1, satz1, suna1, sunz1), (_, _, suna, sunz), (sata2, satz2, suna2, sunz2) = res
+
+        np.testing.assert_array_equal(sata1, sata2)
+        np.testing.assert_array_equal(satz1, satz2)
+        np.testing.assert_allclose(sunz1[0], sunz[0], rtol=0, atol=1e-10)
+        np.testing.assert_allclose(sunz2[-1], sunz[-1], rtol=0, atol=1e-10)
+        np.testing.assert_allclose(suna1[0], suna[0], rtol=0, atol=1e-10)
+        np.testing.assert_allclose(suna2[-1], suna[-1], rtol=0, atol=1e-10)
+        assert np.all(abs(sunz1[-1] - sunz[-1]) > 2.0)
+        assert np.all(abs(sunz2[0] - sunz[0]) > 2.0)
+        assert np.all(abs(sunz1 - sunz2)[[0, -1]] > 2.0)
+        assert np.all(abs(suna1 - suna2)[[0, -1]] > 0.1)
+
+    @pytest.mark.parametrize("dtype", [np.float32, np.float64])
+    @pytest.mark.parametrize("acq_time_shape", [(10,), (10, 6)])
+    def test_constant_acq_time_equal_to_start_time_changes_nothing(self, acq_time_shape, dtype):
+        """Test that an acquisition time equal to the start time gives the angles of the start time."""
+        from satpy.modifiers.angles import get_angles, get_cos_sza
+
+        data = _get_terminator_test_data(dtype)
+        acq_time = np.full(acq_time_shape, np.datetime64(data.attrs["start_time"]), dtype="datetime64[ns]")
+        data_with_time = data.assign_coords(acq_time=(data.dims[:acq_time.ndim], acq_time))
+
+        cos_sza = get_cos_sza(data_with_time)
+        angles = get_angles(data_with_time)
+
+        assert cos_sza.dtype == dtype
+        np.testing.assert_array_equal(cos_sza.compute(), get_cos_sza(data).compute())
+        for angle, angle_no_time in zip(angles, get_angles(data)):
+            assert angle.dtype == angle_no_time.dtype
+            np.testing.assert_array_equal(angle.compute(), angle_no_time.compute())
+
+    @pytest.mark.parametrize("dtype", [np.float32, np.float64])
+    def test_without_acq_time_start_time_is_used(self, dtype):
+        """Test that the sun angles are those of the start time, as a scalar, without acquisition time."""
+        from pyorbital.astronomy import cos_zen, get_alt_az
+
+        from satpy.modifiers.angles import get_angles, get_cos_sza
+
+        data = _get_terminator_test_data(dtype)
+        start_time = data.attrs["start_time"]
+        lons, lats = _get_terminator_lonlats()
+
+        with mock.patch("satpy.modifiers.angles.pyob_cos_zen", wraps=cos_zen) as pyob_cos_zen, \
+                mock.patch("satpy.modifiers.angles.get_alt_az", wraps=get_alt_az) as pyob_get_alt_az:
+            cos_sza = get_cos_sza(data).compute()
+            _, _, suna, sunz = da.compute(*get_angles(data))
+
+        assert all(call.args[0] is start_time for call in pyob_cos_zen.call_args_list + pyob_get_alt_az.call_args_list)
+        assert cos_sza.dtype == dtype
+        np.testing.assert_array_equal(cos_sza, cos_zen(start_time, lons.astype(dtype), lats.astype(dtype)))
+        np.testing.assert_array_equal(sunz, np.rad2deg(np.arccos(cos_zen(start_time, lons, lats))))
+        np.testing.assert_array_equal(suna, np.rad2deg(get_alt_az(start_time, lons, lats)[1]) % 360)
+
+    @pytest.mark.parametrize("dtype", [np.float32, np.float64])
+    def test_cos_sza_dtype_with_acq_time(self, dtype):
+        """Test that the acquisition time does not change the data type of the result."""
+        from satpy.modifiers.angles import get_cos_sza
+
+        data = _get_terminator_test_data(dtype).assign_coords(acq_time=("y", _scanline_acq_times()))
+
+        cos_sza = get_cos_sza(data)
+
+        assert cos_sza.dtype == dtype
+        assert cos_sza.compute().dtype == dtype
+
+    @pytest.mark.parametrize(
+        "acq_time",
+        [
+            ("y", np.arange(10.0)),
+            ("x", _scanline_acq_times(num_lines=6)),
+            (("x", "y"), _pixel_acq_times().T),
+            ((), _scanline_acq_times()[-1]),
+        ],
+        ids=["not_a_time", "along_x", "transposed", "scalar"],
+    )
+    def test_unsupported_acq_time_is_ignored(self, acq_time):
+        """Test that the start time is used when the acquisition time is not in a supported form."""
+        from satpy.modifiers.angles import get_angles, get_cos_sza
+
+        data = _get_terminator_test_data()
+        data_with_time = data.assign_coords(acq_time=acq_time)
+
+        cos_sza = get_cos_sza(data_with_time)
+        angles = get_angles(data_with_time)
+
+        np.testing.assert_array_equal(cos_sza.compute(), get_cos_sza(data).compute())
+        for angle, angle_no_time in zip(angles, get_angles(data)):
+            np.testing.assert_array_equal(angle.compute(), angle_no_time.compute())
+
+    def test_scanline_acq_time_of_multiband_data(self):
+        """Test that the scanline acquisition time of data with a bands dimension is used."""
+        from satpy.modifiers.angles import get_cos_sza
+
+        acq_time = _scanline_acq_times()
+        data = _get_terminator_test_data().assign_coords(acq_time=("y", acq_time))
+        rgb = xr.concat([data, data, data], dim="bands").transpose("bands", "y", "x")
+        rgb.attrs = data.attrs
+
+        cos_sza = get_cos_sza(rgb)
+
+        assert cos_sza.chunks == data.chunks
+        np.testing.assert_array_equal(cos_sza.compute(), get_cos_sza(data).compute())
