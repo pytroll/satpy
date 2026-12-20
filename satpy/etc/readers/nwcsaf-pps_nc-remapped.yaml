@@ -5,7 +5,7 @@ reader:
   description: NetCDF4 reader for the NWCSAF/PPS format
   status: Alpha, only standard swath based ouput supported (remapped netCDF and CPP products not supported yet)
   supports_fsspec: false
-  sensors: ['fci', 'seviri', 'avhrr-3', 'viirs', 'modis']
+  sensors: ['fci', 'seviri', 'avhrr-3', 'viirs', 'modis', 'metimage']
   reader: !!python/name:satpy.readers.core.yaml_reader.FileYAMLReader
 
 file_types:
