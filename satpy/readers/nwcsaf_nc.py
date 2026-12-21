@@ -100,17 +100,19 @@ class NcNWCSAF(BaseFileHandler):
 
     @staticmethod
     def _normalize_xy_dimensions(nc):
-        """Normalise the x,y dimensions."""
-        if "x" not in nc.coords or "y" not in nc.coords:
-            return nc.rename({"nx": "x", "ny": "y"})
+        """Use x/y dimensions, preserving existing projected coordinates."""
+        for old_dim, new_dim in (("nx", "x"), ("ny", "y")):
+            if old_dim not in nc.dims:
+                continue
 
-        swap_dims = {}
-        if "nx" in nc.dims and nc["x"].dims == ("nx",):
-            swap_dims["nx"] = "x"
-        if "ny" in nc.dims and nc["y"].dims == ("ny",):
-            swap_dims["ny"] = "y"
+            if new_dim in nc.coords:
+                # Projected layout: x(nx) or y(ny) already supplies coordinates.
+                nc = nc.swap_dims({old_dim: new_dim})
+            else:
+                # Native layout: rename the dimension and its coordinate, if any.
+                nc = nc.rename({old_dim: new_dim})
 
-        return nc.swap_dims(swap_dims) if swap_dims else nc
+        return nc
 
     def _set_platform_metadata(self):
         """Set platform meta data 'satellite_identifier' and and 'platform'."""
