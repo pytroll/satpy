@@ -10,7 +10,7 @@ import logging
 import dask.array as da
 import numpy as np
 
-from satpy.readers.aapp_l1b import AAPPL1BaseFileHandler, create_xarray
+from satpy.readers.core.aapp import AAPPL1BaseFileHandler, create_xarray
 from satpy.utils import get_legacy_chunk_size
 
 logger = logging.getLogger(__name__)
