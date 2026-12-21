@@ -67,7 +67,7 @@ class AAPPL1BaseFileHandler(BaseFileHandler):
         """Get the platform name from the file header."""
         self.platform_name = platform_names_lookup.get(self._header["satid"][0], None)
         if self.platform_name is None:
-            raise ValueError("Unsupported platform ID: %d" % self.header["satid"])
+            raise ValueError("Unsupported platform ID: %d" % self._header["satid"][0])
 
     def read(self):
         """Read the data."""
