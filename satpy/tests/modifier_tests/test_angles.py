@@ -382,3 +382,67 @@ class TestAngleGeneration:
 
         assert np.all(azi > 0)
         assert azi.dtype == dtype
+
+
+@pytest.mark.parametrize(
+    ("dtype", "sat_vals", "sun_vals", "expected", "exp_dtype"),
+    [
+        (np.uint8, [200, 10, 90, 180, 0], [10, 200, 30, 0, 0], [170.0, 170.0, 60.0, 180.0, 0.0], np.float32),
+        (np.uint16, [350, 10, 90, 180, 0], [10, 350, 30, 0, 0], [20.0, 20.0, 60.0, 180.0, 0.0], np.float32),
+        (np.uint32, [350, 10, 90, 180, 0], [10, 350, 30, 0, 0], [20.0, 20.0, 60.0, 180.0, 0.0], np.float64),
+        (np.uint64, [350, 10, 90, 180, 0], [10, 350, 30, 0, 0], [20.0, 20.0, 60.0, 180.0, 0.0], np.float64),
+        (np.int8, [120, -120, 90, 60, 0], [-120, 120, 30, -120, 0], [120.0, 120.0, 60.0, 180.0, 0.0], np.float32),
+        (np.int16, [350, 10, 90, 180, 0], [10, 350, 30, 0, 0], [20.0, 20.0, 60.0, 180.0, 0.0], np.float32),
+        (np.int32, [350, 10, 90, 180, 0], [10, 350, 30, 0, 0], [20.0, 20.0, 60.0, 180.0, 0.0], np.float64),
+        (np.int64, [350, 10, 90, 180, 0], [10, 350, 30, 0, 0], [20.0, 20.0, 60.0, 180.0, 0.0], np.float64),
+    ],
+)
+@pytest.mark.parametrize("use_xarray", [False, True])
+def test_relative_azimuth_integer_dtypes(dtype, sat_vals, sun_vals, expected, exp_dtype, use_xarray):
+    """Test relative azimuth calculation with unsigned and signed integer dtypes in both argument orders."""
+    from satpy.modifiers.angles import _compute_relative_azimuth, compute_relative_azimuth
+
+    sat_np = np.array(sat_vals, dtype=dtype)
+    sun_np = np.array(sun_vals, dtype=dtype)
+    expected_arr = np.array(expected, dtype=exp_dtype)
+
+    for first, second in ((sat_np, sun_np), (sun_np, sat_np)):
+        direct = _compute_relative_azimuth(first, second)
+        assert direct.dtype == exp_dtype
+        np.testing.assert_allclose(direct, expected_arr)
+
+        a = da.from_array(first, chunks=2)
+        b = da.from_array(second, chunks=2)
+        if use_xarray:
+            a = xr.DataArray(a, dims=("y",))
+            b = xr.DataArray(b, dims=("y",))
+        raa = compute_relative_azimuth(a, b)
+        assert raa.dtype == exp_dtype
+        computed = raa.compute()
+        assert computed.dtype == raa.dtype
+        np.testing.assert_allclose(computed, expected_arr)
+        assert np.all((computed >= 0) & (computed <= 180))
+
+
+@pytest.mark.parametrize(
+    ("sat_dtype", "sun_dtype", "exp_dtype"),
+    [
+        (np.float32, np.float64, np.float64),
+        (np.float64, np.float32, np.float64),
+        (np.uint16, np.float32, np.float32),
+        (np.float32, np.uint16, np.float32),
+    ],
+)
+def test_relative_azimuth_mixed_dtypes(sat_dtype, sun_dtype, exp_dtype):
+    """Test relative azimuth output dtype matches dask metadata for mixed input dtypes."""
+    from satpy.modifiers.angles import compute_relative_azimuth
+
+    sat = da.from_array(np.array([350, 10, 90, 180], dtype=sat_dtype), chunks=2)
+    sun = da.from_array(np.array([10, 350, 30, 0], dtype=sun_dtype), chunks=2)
+    expected = np.array([20.0, 20.0, 60.0, 180.0], dtype=exp_dtype)
+
+    raa = compute_relative_azimuth(sat, sun)
+    assert raa.dtype == exp_dtype
+    computed = raa.compute()
+    assert computed.dtype == exp_dtype
+    np.testing.assert_allclose(computed, expected)
