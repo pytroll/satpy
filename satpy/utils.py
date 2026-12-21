@@ -833,7 +833,7 @@ def import_error_helper(dependency_name):
     try:
         yield
     except ImportError as err:
-        raise ImportError(err.msg + f" It can be installed with the {dependency_name} package.")
+        raise ImportError(f"{err.msg}. It can be installed with the {dependency_name} package.")
 
 
 def find_in_ancillary(data, dataset):

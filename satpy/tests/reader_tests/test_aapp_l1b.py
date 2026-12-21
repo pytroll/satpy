@@ -12,7 +12,7 @@ import xarray as xr
 from satpy.readers.aapp_l1b import _HEADERTYPE, _SCANTYPE, AVHRRAAPPL1BFile
 from satpy.tests.utils import assert_maximum_dask_computes, make_dataid
 
-# NOTE: Pytest provides the caplog, tmp_path and tmp_path_factory fixtures.
+# NOTE: Pytest provides the tmp_path and tmp_path_factory fixtures.
 
 
 @pytest.fixture(scope="module")
@@ -371,18 +371,6 @@ def test_interpolate_by_scanline(all_channels_path):
     expected_lon, expected_lat = _nav_40km()
     np.testing.assert_allclose(lon[24::40], expected_lon[-1], atol=0.01)
     np.testing.assert_allclose(lat[24::40], expected_lat[-1], atol=0.001)
-
-
-def test_missing_geotiepoints_returns_tie_points(all_channels_path, caplog):
-    """Keep the original 40 km data when interpolation is unavailable."""
-    reader = AVHRRAAPPL1BFile(all_channels_path, {}, {})
-    with mock.patch.dict("sys.modules", {"geotiepoints.geointerpolator": None, "geotiepoints.interpolator": None}):
-        lons = reader.navigate("longitude")
-        sunz = reader.get_angles("solar_zenith_angle")
-
-    assert "python-geotiepoints missing" in caplog.text
-    assert sunz.shape == lons.shape
-    np.testing.assert_allclose(lons.data, _nav_40km()[0], atol=1e-4)
 
 
 class TestAAPPL1BChannel3AMissing:

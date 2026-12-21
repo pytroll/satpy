@@ -18,7 +18,11 @@ import numpy as np
 import xarray as xr
 
 from satpy.readers.core.file_handlers import BaseFileHandler
-from satpy.utils import get_chunk_size_limit
+from satpy.utils import get_chunk_size_limit, import_error_helper
+
+with import_error_helper("python-geotiepoints"):
+    from geotiepoints.geointerpolator import GeoInterpolator
+    from geotiepoints.interpolator import Interpolator
 
 CHANNEL_DTYPE = np.float32
 
@@ -236,22 +240,14 @@ class AVHRRAAPPL1BFile(AAPPL1BaseFileHandler):
         return sunz40km, satz40km, azidiff40km
 
     def _interpolate_arrays(self, *input_arrays, geolocation=False):
-        try:
-            if geolocation:
-                # Account for longitude wrapping at the date line.
-                from geotiepoints.geointerpolator import GeoInterpolator as Interpolator
-            else:
-                from geotiepoints.interpolator import Interpolator
-        except ImportError:
-            logger.warning("Could not interpolate, python-geotiepoints missing.")
-            return input_arrays
-
+        # GeoInterpolator accounts for longitude wrapping at the date line.
+        interpolator = GeoInterpolator if geolocation else Interpolator
         # Match the channel chunks along track. Each scanline needs all its tie points.
         line_chunks = get_aapp_chunks((input_arrays[0].shape[0], 2048))[0]
         arrays = [da.from_array(arr, chunks=(line_chunks, -1)) for arr in input_arrays]
         signature = "(n),(n)->(p),(p)" if geolocation else "(n),(n),(n)->(p),(p),(p)"
         return da.apply_gufunc(
-            self._interpolate_40km_to_1km, signature, *arrays, interpolator=Interpolator,
+            self._interpolate_40km_to_1km, signature, *arrays, interpolator=interpolator,
             output_sizes={"p": 2048}, output_dtypes=[arr.dtype for arr in arrays],
         )
 
