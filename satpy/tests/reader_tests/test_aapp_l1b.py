@@ -373,6 +373,20 @@ def test_interpolate_by_scanline(all_channels_path):
     np.testing.assert_allclose(lat[24::40], expected_lat[-1], atol=0.001)
 
 
+def test_unsupported_platform_id(tmp_path):
+    """Name the platform ID from the header when it isn't a known platform."""
+    header = _all_channels_header()
+    header["satid"][0] = 99
+    fp = tmp_path / "unsupported_platform.l1b"
+    with open(fp, "wb") as f:
+        header.tofile(f)
+        f.seek(22016, 0)
+        _all_channels_data().tofile(f)
+
+    with pytest.raises(ValueError, match="Unsupported platform ID: 99"):
+        AVHRRAAPPL1BFile(fp, {}, {})
+
+
 class TestAAPPL1BChannel3AMissing:
     """Test the filehandler when channel 3a is missing."""
 
