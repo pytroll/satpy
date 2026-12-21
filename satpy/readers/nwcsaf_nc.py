@@ -1,5 +1,5 @@
 
-"""Nowcasting SAF common PPS&MSG NetCDF/CF format reader.
+"""Nowcasting SAF common PPS&Geo NetCDF/CF format reader.
 
 References:
    - The NWCSAF GEO 2018 products documentation: http://www.nwcsaf.org/web/guest/archive
@@ -65,7 +65,7 @@ PLATFORM_NAMES = {
 
 
 class NcNWCSAF(BaseFileHandler):
-    """NWCSAF PPS&MSG NetCDF reader."""
+    """NWCSAF PPS&Geo NetCDF reader."""
 
     def __init__(self, filename, filename_info, filetype_info):
         """Init method."""
@@ -415,7 +415,7 @@ class NcNWCSAF(BaseFileHandler):
 
         nlines, ncols = variable.shape
 
-        return AreaDefinition("some_area_name", "On-the-fly area", "geosmsg",
+        return AreaDefinition("some_area_name", "On-the-fly area", "some-projection",
                               crs, ncols, nlines, area_extent)
 
     def _has_reduced_geolocation(self):
@@ -555,7 +555,7 @@ def remove_empties(variable):
 def read_nwcsaf_time(time_value):
     """Read the time, nwcsaf-style."""
     try:
-        # MSG:
+        # Geo:
         try:
             return dt.datetime.strptime(time_value, "%Y-%m-%dT%H:%M:%SZ")
         except TypeError:  # Remove this in summer 2024 (this is not needed since h5netcdf 0.14)
