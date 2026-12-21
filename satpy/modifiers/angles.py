@@ -319,6 +319,14 @@ def _geo_dask_to_data_array(arr: da.Array) -> xr.DataArray:
     return xr.DataArray(arr, dims=("y", "x"))
 
 
+def _relative_azimuth_dtype(sat_azi_dtype: np.dtype, sun_azi_dtype: np.dtype) -> np.dtype:
+    """Return a floating-point dtype for relative azimuth arithmetic."""
+    result_dtype = np.result_type(sat_azi_dtype, sun_azi_dtype)
+    if np.issubdtype(result_dtype, np.floating):
+        return result_dtype
+    return np.result_type(result_dtype, np.float32)
+
+
 def compute_relative_azimuth(
         sat_azi: xr.DataArray | da.Array,
         sun_azi: xr.DataArray | da.Array
@@ -342,11 +350,12 @@ def compute_relative_azimuth(
     if xarray_dims is not None:
         sat_azi = sat_azi.data
         sun_azi = sun_azi.data
+    out_dtype = _relative_azimuth_dtype(sat_azi.dtype, sun_azi.dtype)
     rel_azi = da.map_blocks(
         _compute_relative_azimuth,
         sat_azi, sun_azi,
-        dtype=sat_azi.dtype,
-        meta=np.array((), dtype=sat_azi.dtype),
+        dtype=out_dtype,
+        meta=np.array((), dtype=out_dtype),
         token="relative_azimuth",  # nosec: B106
     )
     if xarray_dims is None:
@@ -355,9 +364,11 @@ def compute_relative_azimuth(
 
 
 def _compute_relative_azimuth(sat_azi: np.ndarray, sun_azi: np.ndarray) -> np.ndarray:
+    out_dtype = _relative_azimuth_dtype(sat_azi.dtype, sun_azi.dtype)
+    sat_azi = sat_azi.astype(out_dtype, copy=False)
+    sun_azi = sun_azi.astype(out_dtype, copy=False)
     ssadiff = np.absolute(sun_azi - sat_azi)
-    dtype = sun_azi.dtype.type
-    return np.minimum(ssadiff, dtype(360.0) - ssadiff)
+    return np.minimum(ssadiff, out_dtype.type(360.0) - ssadiff)
 
 
 def get_angles(data_arr: xr.DataArray) -> tuple[xr.DataArray, xr.DataArray, xr.DataArray, xr.DataArray]:
