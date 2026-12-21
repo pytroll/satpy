@@ -801,3 +801,43 @@ def test_lonlat_uses_reduced_geolocation_when_available():
 
     assert result == "lon"
     reader.upsample_geolocation.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("dim_names", "coord_names"),
+    [
+        (("ny", "nx"), ("ny", "nx")),
+        (("ny", "nx"), ("y", "x")),
+        (("y", "x"), ("y", "x")),
+    ],
+    ids=["native", "projected", "already_normalized"],
+)
+def test_normalize_xy_dimensions(dim_names, coord_names):
+    """Normalize spatial dimensions while preserving data and coordinates."""
+    y_dim, x_dim = dim_names
+    y_coord, x_coord = coord_names
+    data = np.arange(6, dtype=np.float32).reshape(2, 3)
+    x = [1000.0, 2000.0, 3000.0]
+    y = [5000.0, 4000.0]
+
+    nc = xr.Dataset(
+        {"image": (dim_names, data.copy(), {"units": "1"})},
+        coords={
+            x_coord: (x_dim, x, {"axis": "X"}),
+            y_coord: (y_dim, y, {"axis": "Y"}),
+        },
+        attrs={"source": "test"},
+    )
+    expected = xr.Dataset(
+        {"image": (("y", "x"), data, {"units": "1"})},
+        coords={
+            "x": ("x", x, {"axis": "X"}),
+            "y": ("y", y, {"axis": "Y"}),
+        },
+        attrs={"source": "test"},
+    )
+
+    result = NcNWCSAF._normalize_xy_dimensions(nc)
+
+    xr.testing.assert_identical(result, expected)
+    assert set(result.indexes) == {"x", "y"}
