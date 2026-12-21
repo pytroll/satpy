@@ -1,0 +1,82 @@
+reader:
+  name: csk_sar_l1b_h5
+  short_name: CSK SAR L1b
+  long_name: COSMO-SkyMed SAR Level 1b ground range (HDF5)
+  description: >
+    Reader for COSMO-SkyMed SAR ground range products. The format is described in
+    `COSMO-SkyMed Mission and Products Description
+    <https://www.asi.it/wp-content/uploads/2019/08/COSMO-SkyMed-Mission-and-Products-Description_rev3-2.pdf>`_.
+  status: Beta
+  supports_fsspec: true
+  sensors: [sar]
+  default_channels: []
+  reader: !!python/name:satpy.readers.core.yaml_reader.FileYAMLReader
+  data_identification_keys:
+    name:
+      required: true
+    polarization:
+      transitive: true
+    resolution:
+      transitive: false
+    calibration:
+      enum:
+        - gamma
+        - sigma_nought
+        - beta_nought
+      transitive: true
+    quantity:
+      enum:
+        - natural
+        - dB
+      transitive: true
+    modifiers:
+      default: []
+      type: !!python/name:satpy.dataset.dataid.ModifierTuple
+
+  coord_identification_keys:
+    name:
+      required: true
+    polarization:
+      transitive: true
+    resolution:
+      transitive: false
+
+file_types:
+  csk_dgm:
+    file_reader: !!python/name:satpy.readers.csk_sar_l1b_h5.SARCSKFileHandler
+    file_patterns: ['CSKS{satellite_number:1d}_DGM_{product_details}.h5']
+
+# The resolution of the datasets is the pixel spacing of the product and is set when the files are read.
+datasets:
+  longitude:
+    name: longitude
+    file_type: csk_dgm
+    standard_name: longitude
+    polarization: [hh, hv, vv, vh]
+    units: degrees_east
+
+  latitude:
+    name: latitude
+    file_type: csk_dgm
+    standard_name: latitude
+    polarization: [hh, hv, vv, vh]
+    units: degrees_north
+
+  measurement:
+    name: measurement
+    sensor: sar
+    wavelength: [3.107, 3.123, 3.139]
+    polarization: [hh, hv, vv, vh]
+    calibration:
+      gamma:
+        standard_name: backscatter
+        units: 1
+      sigma_nought:
+        standard_name: backscatter
+        units: 1
+      beta_nought:
+        standard_name: backscatter
+        units: 1
+    quantity: [natural, dB]
+    coordinates: [longitude, latitude]
+    file_type: csk_dgm

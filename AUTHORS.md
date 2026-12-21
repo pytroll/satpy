@@ -66,6 +66,7 @@ The following people have made contributions to this project:
 - [Jussi Leinonen (jleinonen)](https://github.com/jleinonen) - meteoswiss
 - [Thomas Leppelt (m4sth0)](https://github.com/m4sth0) - Deutscher Wetterdienst
 - [Lu Liu (yukaribbba)](https://github.com/yukaribbba)
+- [Toyeshh Medikonda (toyeshhm)](https://github.com/toyeshhm)
 - [Andrea Meraner (ameraner)](https://github.com/ameraner)
 - [Aronne Merrelli (aronnem)](https://github.com/aronnem)
 - [Luca Merucci (lmeru)](https://github.com/lmeru)
@@ -125,3 +126,7 @@ The following people have made contributions to this project:
 - [Danny Kilkenny](https://github.com/DKilkenny)
 - [Syed Ahnaf Raza (syahra712)](https://github.com/syahra712)
 - [sapunyangkut](https://github.com/sapunyangkut)
+- [Tamon-James](https://github.com/Tamon-James)
+- [Mehmet Yağız Maktav (myagizmaktav)](https://github.com/myagizmaktav)
+- [maoji-y](https://github.com/maoji-y)
+- [rmz-oz (rmz-oz)](https://github.com/rmz-oz)
