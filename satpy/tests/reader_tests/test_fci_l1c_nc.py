@@ -231,7 +231,9 @@ def _get_test_image_data_for_channel(data, ch_str, n_rows_cols):
         "long_name": "Effective Radiance",
         "units": "mW.m-2.sr-1.(cm-1)-1",
         "ancillary_variables": "pixel_quality",
-        "_FillValue": np.uint16(65535)
+        "_FillValue": np.uint16(65535),
+        "valid_cold_range": np.array([0, 4095], dtype=np.uint16),
+        "comment": "some useless comment"
     }
     counts = np.full(n_rows_cols, 5, dtype=np.uint16)
     if "38" in ch_path:
@@ -598,9 +600,14 @@ class ModuleTestFCIL1cNcReader:
     def _get_assert_erased_attrs(res, ch):
         """Test that the attributes listed have been erased."""
         LIST_ATTRIBUTES = ["add_offset", "warm_add_offset", "scale_factor",
-                           "warm_scale_factor", "valid_range"]
+                           "warm_scale_factor", "valid_range", "comment", "valid_cold_range"]
         for atr in LIST_ATTRIBUTES:
             assert atr not in res[ch].attrs
+
+    @staticmethod
+    def _get_assert_empty_ancillary_var(res, ch):
+        """Test that the ancillary variable attr is empty."""
+        assert res[ch].attrs["ancillary_variables"] == []
 
     @staticmethod
     def _unnormalized_reflectance_test(tab, filenames):
@@ -632,12 +639,15 @@ class ModuleTestFCIL1cNcReader:
     def _get_assert_load(self, res, ch, dict_arg, filenames):
         """Test the value for different channels."""
         self._get_assert_attrs(res, ch, dict_arg["attrs_dict"])
+        self._get_assert_empty_ancillary_var(res, ch)
+
         if dict_arg["attrs_dict"]["calibration"] in ["radiance", "brightness_temperature",
                                                      # 8< v1.0
                                                      "reflectance",
                                                      # >8 v1.0
                                                      "unnormalized_reflectance"]:
             self._get_assert_erased_attrs(res, ch)
+
         if dict_arg["attrs_dict"]["calibration"] in [
                 # 8< v1.0
                 "reflectance",

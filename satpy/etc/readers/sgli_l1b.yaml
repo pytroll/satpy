@@ -50,10 +50,18 @@ file_types:
     file_patterns:
       - "{platform_id:3s}{sensor_id:3s}_{start_time:%Y%m%d%H%M}{second:1s}{path:3s}{scene:2s}_1BS{type:1s}_POL{mode:1s}{resolution:1s}_{algorithm_version:1s}{parameter_version:3d}.h5"
 
-  gcom-c_l1b_ir:
+  gcom-c_l1b_ir_250m:
     file_reader: !!python/name:satpy.readers.sgli_l1b.HDF5SGLI
+    nominal_resolution: 250
     file_patterns:
-      - "{platform_id:3s}{sensor_id:3s}_{start_time:%Y%m%d%H%M}{second:1s}{path:3s}{scene:2s}_1BS{type:1s}_IRS{mode:1s}{resolution:1s}_{algorithm_version:1s}{parameter_version:3d}.h5"
+      - "{platform_id:3s}{sensor_id:3s}_{start_time:%Y%m%d%H%M}{second:1s}{path:3s}{scene:2s}_1BS{type:1s}_IRS{mode:1s}Q_{algorithm_version:1s}{parameter_version:3d}.h5"
+
+  gcom-c_l1b_ir_1000m:
+    file_reader: !!python/name:satpy.readers.sgli_l1b.HDF5SGLI
+    nominal_resolution: 1000
+    file_patterns:
+      - "{platform_id:3s}{sensor_id:3s}_{start_time:%Y%m%d%H%M}{second:1s}{path:3s}{scene:2s}_1BS{type:1s}_IRS{mode:1s}K_{algorithm_version:1s}{parameter_version:3d}.h5"
+      - "{platform_id:3s}{sensor_id:3s}_{start_time:%Y%m%d%H%M}{second:1s}{path:3s}{scene:2s}_1BS{type:1s}_IRS{mode:1s}L_{algorithm_version:1s}{parameter_version:3d}.h5"
 
 datasets:
   longitude_v:
@@ -92,19 +100,23 @@ datasets:
 
   longitude_ir:
     name: longitude_ir
-    resolution: [250, 500, 1000]
+    resolution:
+      250: { file_type: gcom-c_l1b_ir_250m }
+      500: { file_type: gcom-c_l1b_ir_250m }
+      1000: { file_type: [gcom-c_l1b_ir_1000m, gcom-c_l1b_ir_250m] }
     standard_name: longitude
     units: degree
     file_key: Geometry_data/Longitude
-    file_type: gcom-c_l1b_ir
 
   latitude_ir:
     name: latitude_ir
-    resolution: [250, 500, 1000]
+    resolution:
+      250: { file_type: gcom-c_l1b_ir_250m }
+      500: { file_type: gcom-c_l1b_ir_250m }
+      1000: { file_type: [gcom-c_l1b_ir_1000m, gcom-c_l1b_ir_250m] }
     standard_name: latitude
     units: degree
     file_key: Geometry_data/Latitude
-    file_type: gcom-c_l1b_ir
 
   solar_zenith_angle:
     name: solar_zenith_angle
@@ -439,7 +451,7 @@ datasets:
         standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
     coordinates: [longitude_ir, latitude_ir]
-    file_type: gcom-c_l1b_ir
+    file_type: [gcom-c_l1b_ir_1000m, gcom-c_l1b_ir_250m]
     file_key: Image_data/Lt_SW01
 
   SW2:
@@ -460,14 +472,16 @@ datasets:
         standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
     coordinates: [longitude_ir, latitude_ir]
-    file_type: gcom-c_l1b_ir
+    file_type: [gcom-c_l1b_ir_1000m, gcom-c_l1b_ir_250m]
     file_key: Image_data/Lt_SW02
 
   SW3:
     name: SW3
     sensor: sgli
     wavelength: [1.53, 1.63, 1.73]
-    resolution: [250, 1000]
+    resolution:
+      250: { file_type: gcom-c_l1b_ir_250m }
+      1000: { file_type: gcom-c_l1b_ir_1000m }
     calibration:
       radiance:
         standard_name: toa_outgoing_radiance_per_unit_wavelength
@@ -481,7 +495,6 @@ datasets:
         standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
     coordinates: [longitude_ir, latitude_ir]
-    file_type: gcom-c_l1b_ir
     file_key: Image_data/Lt_SW03
 
   SW4:
@@ -502,33 +515,37 @@ datasets:
         standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
     coordinates: [longitude_ir, latitude_ir]
-    file_type: gcom-c_l1b_ir
+    file_type: [gcom-c_l1b_ir_1000m, gcom-c_l1b_ir_250m]
     file_key: Image_data/Lt_SW04
 
   T1:
     name: T1
     sensor: sgli
     wavelength: [10.45, 10.8, 11.15]
-    resolution: [250, 500, 1000]
+    resolution:
+      250: { file_type: gcom-c_l1b_ir_250m }
+      500: { file_type: gcom-c_l1b_ir_250m }
+      1000: { file_type: gcom-c_l1b_ir_1000m }
     calibration:
       radiance:
         standard_name: toa_outgoing_radiance_per_unit_wavelength
         units: W m-2 um-1 sr-1
 
     coordinates: [longitude_ir, latitude_ir]
-    file_type: gcom-c_l1b_ir
     file_key: Image_data/Lt_TI01
 
   T2:
     name: T2
     sensor: sgli
     wavelength: [11.65, 12.0, 12.35]
-    resolution: [250, 500, 1000]
+    resolution:
+      250: { file_type: gcom-c_l1b_ir_250m }
+      500: { file_type: gcom-c_l1b_ir_250m }
+      1000: { file_type: gcom-c_l1b_ir_1000m }
     calibration:
       radiance:
         standard_name: toa_outgoing_radiance_per_unit_wavelength
         units: W m-2 um-1 sr-1
 
     coordinates: [longitude_ir, latitude_ir]
-    file_type: gcom-c_l1b_ir
     file_key: Image_data/Lt_TI02

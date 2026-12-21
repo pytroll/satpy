@@ -12,10 +12,12 @@ from unittest import mock
 import dask.dataframe as dd
 import numpy as np
 import pandas as pd
+import pytest
 
+from satpy._config import config_search_paths
 from satpy.readers.core.file_handlers import BaseFileHandler
 from satpy.tests.reader_tests.test_netcdf_utils import FakeNetCDF4FileHandler
-from satpy.tests.utils import convert_file_content_to_data_array
+from satpy.tests.utils import convert_file_content_to_data_array, patch_base_classes
 
 DEFAULT_FILE_SHAPE = (1, 100)
 
@@ -141,23 +143,22 @@ class TestModVIIRSActiveFiresNetCDF4:
 
     yaml_file = "viirs_edr_active_fires.yaml"
 
-    def setup_method(self):
+    @pytest.fixture(autouse=True)
+    def _fake_handler(self):
         """Wrap CDF4 file handler with own fake file handler."""
-        from satpy._config import config_search_paths
         from satpy.readers.viirs_edr_active_fires import VIIRSActiveFiresFileHandler
-        self.reader_configs = config_search_paths(os.path.join("readers", self.yaml_file))
-        self.p = mock.patch.object(VIIRSActiveFiresFileHandler, "__bases__", (FakeModFiresNetCDF4FileHandler,))
-        self.fake_handler = self.p.start()
-        self.p.is_local = True
+        with patch_base_classes(VIIRSActiveFiresFileHandler, FakeModFiresNetCDF4FileHandler):
+            yield
 
-    def teardown_method(self):
-        """Stop wrapping the CDF4 file handler."""
-        self.p.stop()
+    @pytest.fixture
+    def reader_configs(self):
+        """Get the configuration files of the reader."""
+        return config_search_paths(os.path.join("readers", self.yaml_file))
 
-    def test_init(self):
+    def test_init(self, reader_configs):
         """Test basic init with no extra parameters."""
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "AFMOD_j02_d20180829_t2015451_e2017093_b35434_c20180829210527716708_cspp_dev.nc"
         ])
@@ -165,10 +166,10 @@ class TestModVIIRSActiveFiresNetCDF4:
         r.create_filehandlers(loadables)
         assert r.file_handlers
 
-    def test_load_dataset(self):
+    def test_load_dataset(self, reader_configs):
         """Test loading all datasets."""
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "AFMOD_j02_d20180829_t2015451_e2017093_b35434_c20180829210527716708_cspp_dev.nc"
         ])
@@ -198,23 +199,22 @@ class TestImgVIIRSActiveFiresNetCDF4:
 
     yaml_file = "viirs_edr_active_fires.yaml"
 
-    def setup_method(self):
+    @pytest.fixture(autouse=True)
+    def _fake_handler(self):
         """Wrap CDF4 file handler with own fake file handler."""
-        from satpy._config import config_search_paths
         from satpy.readers.viirs_edr_active_fires import VIIRSActiveFiresFileHandler
-        self.reader_configs = config_search_paths(os.path.join("readers", self.yaml_file))
-        self.p = mock.patch.object(VIIRSActiveFiresFileHandler, "__bases__", (FakeImgFiresNetCDF4FileHandler,))
-        self.fake_handler = self.p.start()
-        self.p.is_local = True
+        with patch_base_classes(VIIRSActiveFiresFileHandler, FakeImgFiresNetCDF4FileHandler):
+            yield
 
-    def teardown_method(self):
-        """Stop wrapping the CDF4 file handler."""
-        self.p.stop()
+    @pytest.fixture
+    def reader_configs(self):
+        """Get the configuration files of the reader."""
+        return config_search_paths(os.path.join("readers", self.yaml_file))
 
-    def test_init(self):
+    def test_init(self, reader_configs):
         """Test basic init with no extra parameters."""
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "AFIMG_npp_d20180829_t2015451_e2017093_b35434_c20180829210527716708_cspp_dev.nc"
         ])
@@ -222,10 +222,10 @@ class TestImgVIIRSActiveFiresNetCDF4:
         r.create_filehandlers(loadables)
         assert r.file_handlers
 
-    def test_load_dataset(self):
+    def test_load_dataset(self, reader_configs):
         """Test loading all datasets."""
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "AFIMG_npp_d20180829_t2015451_e2017093_b35434_c20180829210527716708_cspp_dev.nc"
         ])
@@ -256,23 +256,22 @@ class TestModVIIRSActiveFiresText:
 
     yaml_file = "viirs_edr_active_fires.yaml"
 
-    def setup_method(self):
+    @pytest.fixture(autouse=True)
+    def _fake_handler(self):
         """Wrap file handler with own fake file handler."""
-        from satpy._config import config_search_paths
         from satpy.readers.viirs_edr_active_fires import VIIRSActiveFiresTextFileHandler
-        self.reader_configs = config_search_paths(os.path.join("readers", self.yaml_file))
-        self.p = mock.patch.object(VIIRSActiveFiresTextFileHandler, "__bases__", (FakeModFiresTextFileHandler,))
-        self.fake_handler = self.p.start()
-        self.p.is_local = True
+        with patch_base_classes(VIIRSActiveFiresTextFileHandler, FakeModFiresTextFileHandler):
+            yield
 
-    def teardown_method(self):
-        """Stop wrapping the text file handler."""
-        self.p.stop()
+    @pytest.fixture
+    def reader_configs(self):
+        """Get the configuration files of the reader."""
+        return config_search_paths(os.path.join("readers", self.yaml_file))
 
-    def test_init(self, mock_obj):
+    def test_init(self, mock_obj, reader_configs):
         """Test basic init with no extra parameters."""
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "AFEDR_j01_d20180829_t2015451_e2017093_b35434_c20180829210527716708_cspp_dev.txt"
         ])
@@ -280,10 +279,10 @@ class TestModVIIRSActiveFiresText:
         r.create_filehandlers(loadables)
         assert r.file_handlers
 
-    def test_load_dataset(self, csv_mock):
+    def test_load_dataset(self, csv_mock, reader_configs):
         """Test loading all datasets."""
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "AFEDR_j01_d20180829_t2015451_e2017093_b35434_c20180829210527716708_cspp_dev.txt"
         ])
@@ -312,23 +311,22 @@ class TestImgVIIRSActiveFiresText:
 
     yaml_file = "viirs_edr_active_fires.yaml"
 
-    def setup_method(self):
+    @pytest.fixture(autouse=True)
+    def _fake_handler(self):
         """Wrap file handler with own fake file handler."""
-        from satpy._config import config_search_paths
         from satpy.readers.viirs_edr_active_fires import VIIRSActiveFiresTextFileHandler
-        self.reader_configs = config_search_paths(os.path.join("readers", self.yaml_file))
-        self.p = mock.patch.object(VIIRSActiveFiresTextFileHandler, "__bases__", (FakeImgFiresTextFileHandler,))
-        self.fake_handler = self.p.start()
-        self.p.is_local = True
+        with patch_base_classes(VIIRSActiveFiresTextFileHandler, FakeImgFiresTextFileHandler):
+            yield
 
-    def teardown_method(self):
-        """Stop wrapping the text file handler."""
-        self.p.stop()
+    @pytest.fixture
+    def reader_configs(self):
+        """Get the configuration files of the reader."""
+        return config_search_paths(os.path.join("readers", self.yaml_file))
 
-    def test_init(self, mock_obj):
+    def test_init(self, mock_obj, reader_configs):
         """Test basic init with no extra parameters."""
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "AFIMG_npp_d20180829_t2015451_e2017093_b35434_c20180829210527716708_cspp_dev.txt"
         ])
@@ -336,10 +334,10 @@ class TestImgVIIRSActiveFiresText:
         r.create_filehandlers(loadables)
         assert r.file_handlers
 
-    def test_load_dataset(self, mock_obj):
+    def test_load_dataset(self, mock_obj, reader_configs):
         """Test loading all datasets."""
         from satpy.readers.core.loading import load_reader
-        r = load_reader(self.reader_configs)
+        r = load_reader(reader_configs)
         loadables = r.select_files_from_pathnames([
             "AFIMG_npp_d20180829_t2015451_e2017093_b35434_c20180829210527716708_cspp_dev.txt"
         ])
