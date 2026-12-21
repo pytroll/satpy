@@ -16,10 +16,13 @@ import logging
 import dask.array as da
 import numpy as np
 import xarray as xr
-from dask import delayed
 
 from satpy.readers.core.file_handlers import BaseFileHandler
-from satpy.utils import get_chunk_size_limit
+from satpy.utils import get_chunk_size_limit, import_error_helper
+
+with import_error_helper("python-geotiepoints"):
+    from geotiepoints.geointerpolator import GeoInterpolator
+    from geotiepoints.interpolator import Interpolator
 
 CHANNEL_DTYPE = np.float32
 
@@ -237,35 +240,27 @@ class AVHRRAAPPL1BFile(AAPPL1BaseFileHandler):
         return sunz40km, satz40km, azidiff40km
 
     def _interpolate_arrays(self, *input_arrays, geolocation=False):
-        lines = input_arrays[0].shape[0]
-        try:
-            interpolator = self._create_40km_interpolator(lines, *input_arrays, geolocation=geolocation)
-        except ImportError:
-            logger.warning("Could not interpolate, python-geotiepoints missing.")
-            output_arrays = input_arrays
-        else:
-            output_delayed = delayed(interpolator.interpolate, nout=3)()
-            output_arrays = [da.from_delayed(out_array, (lines, 2048), in_array.dtype)
-                             for in_array, out_array in zip(input_arrays, output_delayed)]
-        return output_arrays
+        # GeoInterpolator accounts for longitude wrapping at the date line.
+        interpolator = GeoInterpolator if geolocation else Interpolator
+        # Match the channel chunks along track. Each scanline needs all its tie points.
+        line_chunks = get_aapp_chunks((input_arrays[0].shape[0], 2048))[0]
+        arrays = [da.from_array(arr, chunks=(line_chunks, -1)) for arr in input_arrays]
+        signature = "(n),(n)->(p),(p)" if geolocation else "(n),(n),(n)->(p),(p),(p)"
+        return da.apply_gufunc(
+            self._interpolate_40km_to_1km, signature, *arrays, interpolator=interpolator,
+            output_sizes={"p": 2048}, output_dtypes=[arr.dtype for arr in arrays],
+        )
 
     @staticmethod
-    def _create_40km_interpolator(lines, *arrays_40km, geolocation=False):
-        if geolocation:
-            # Slower but accurate at datum line
-            from geotiepoints.geointerpolator import GeoInterpolator as Interpolator
-        else:
-            from geotiepoints.interpolator import Interpolator
+    def _interpolate_40km_to_1km(*arrays_40km, interpolator):
         cols40km = np.arange(24, 2048, 40)
         cols1km = np.arange(2048)
-        rows40km = np.arange(lines)
-        rows1km = np.arange(lines)
+        rows = np.arange(arrays_40km[0].shape[0])
         along_track_order = 1
         cross_track_order = 3
-        satint = Interpolator(
-            arrays_40km, (rows40km, cols40km),
-            (rows1km, cols1km), along_track_order, cross_track_order)
-        return satint
+        satint = interpolator(
+            arrays_40km, (rows, cols40km), (rows, cols1km), along_track_order, cross_track_order)
+        return tuple(satint.interpolate())
 
     def navigate(self, coordinate_id):
         """Get the longitudes and latitudes of the scene."""

@@ -3,13 +3,16 @@
 import datetime
 from unittest import mock
 
+import dask
 import dask.array as da
 import numpy as np
 import pytest
 import xarray as xr
 
 from satpy.readers.aapp_l1b import _HEADERTYPE, _SCANTYPE, AVHRRAAPPL1BFile
-from satpy.tests.utils import make_dataid
+from satpy.tests.utils import assert_maximum_dask_computes, make_dataid
+
+# NOTE: Pytest provides the tmp_path and tmp_path_factory fixtures.
 
 
 @pytest.fixture(scope="module")
@@ -350,6 +353,24 @@ class TestAAPPL1BAllChannelsPresent:
         assert azidiff.dtype == np.float32
         assert (np.max(sunz) <= 123)
         assert (np.max(satz) <= 70)
+
+
+def test_interpolate_by_scanline(all_channels_path):
+    """Keep full scanlines together, including a final block of just one line."""
+    reader = AVHRRAAPPL1BFile(all_channels_path, {}, {})
+    # Two 2048-pixel float32 scanlines per chunk.
+    with dask.config.set({"array.chunk-size": "16 kiB"}), assert_maximum_dask_computes(0):
+        lons = reader.navigate("longitude").data
+        lats = reader.navigate("latitude").data
+        angles = reader.get_angles("solar_zenith_angle").data
+
+    assert lons.chunks == lats.chunks == angles.chunks == ((2, 1), (2048,))
+    lon, lat = dask.compute(lons[-1], lats[-1])
+    # The last scan crosses the date line between tie points.
+    assert np.all(np.abs(lon) > 110)
+    expected_lon, expected_lat = _nav_40km()
+    np.testing.assert_allclose(lon[24::40], expected_lon[-1], atol=0.01)
+    np.testing.assert_allclose(lat[24::40], expected_lat[-1], atol=0.001)
 
 
 class TestAAPPL1BChannel3AMissing:
