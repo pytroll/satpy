@@ -335,6 +335,41 @@ class TestBackgroundCompositor:
         assert res.attrs["mode"] == exp_bands
 
     @mock.patch("satpy.composites.fill.enhance2dataset", _enhance2dataset)
+    @pytest.mark.parametrize("background_alpha", [0., 1.])
+    @pytest.mark.parametrize(
+        ("foreground_bands", "background_bands"),
+        [("L", "L"), ("LA", "L"), ("L", "LA"), ("LA", "LA"), ("RGBA", "RGB"), ("RGB", "RGBA"), ("RGBA", "RGBA")]
+    )
+    def test_missing_background(self, foreground_bands, background_bands, background_alpha):
+        """Test that the foreground is kept where the background is missing."""
+        from satpy.composites.fill import BackgroundCompositor
+
+        def _make_image(mode, color, alpha):
+            bands = [alpha if band == "A" else color for band in mode]
+            return xr.DataArray(da.from_array(np.array(bands, dtype=np.float32)),
+                                dims=("bands", "y", "x"),
+                                coords={"bands": list(mode)},
+                                attrs={"mode": mode, "area": "foo"})
+
+        # opaque, semi-transparent, fully transparent and missing foreground over a missing background,
+        # and an opaque foreground over a valid background
+        foreground = _make_image(foreground_bands,
+                                 [[0.8, 0.6, 0.4, np.nan, 0.2]],
+                                 [[1., 0.5, 0., 1., 1.]])
+        background = _make_image(background_bands,
+                                 [[np.nan, np.nan, np.nan, np.nan, 0.1]],
+                                 [[background_alpha] * 4 + [1.]])
+
+        res = BackgroundCompositor("name")([foreground, background])
+
+        if "bands" in res.dims:
+            res = res.sel(bands=[band for band in res.attrs["mode"] if band != "A"])
+        transparent = np.nan if "A" in foreground_bands else 0.4
+        expected = np.array([[0.8, 0.6, transparent, np.nan, 0.2]], dtype=np.float32)
+        assert res.dtype == np.float32
+        np.testing.assert_allclose(res, np.broadcast_to(expected, res.shape))
+
+    @mock.patch("satpy.composites.fill.enhance2dataset", _enhance2dataset)
     def test_multiple_sensors(self):
         """Test the background compositing from multiple sensor data."""
         from satpy.composites.fill import BackgroundCompositor
