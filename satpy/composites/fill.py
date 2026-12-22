@@ -351,6 +351,8 @@ class BackgroundCompositor(GenericCompositor):
     RGBA          RGBA          RGBA
     ============  ============  ========
 
+    Pixels missing (NaN) in one of the inputs are taken from the other one.
+
     """
 
     def __call__(self, projectables, *args, **kwargs):
@@ -418,6 +420,8 @@ class BackgroundCompositor(GenericCompositor):
             chan = (fg_band * alpha_fore + bg_band * alpha_back * (1 - alpha_fore)) / new_alpha
             # Fill the NaN area with background
             chan = xr.where(chan.isnull(), bg_band * alpha_back, chan)
+            # Keep the visible foreground where there is no background to blend it with
+            chan = xr.where(bg_band.isnull() & (alpha_fore > 0), fg_band, chan)
             chan["bands"] = band
             data.append(chan)
 
