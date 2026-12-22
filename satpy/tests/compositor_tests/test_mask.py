@@ -516,3 +516,43 @@ class TestFireMaskCompositor:
 
         assert np.array_equal(res.data.compute(),
                               np.array([[True, False], [False, False]]))
+
+
+def test_sharpening_masking_compositor():
+    """Blend daytime and nighttime sharpening and fade the clear-pixel override."""
+    from satpy.composites.mask import SharpeningMaskingCompositor
+
+    image = xr.DataArray(da.ones((4, 4), chunks=(2, 2)), dims=("y", "x"))
+    cloud_type = xr.DataArray(da.ones((4, 4), chunks=(2, 2)), dims=("y", "x"))
+    values = np.array([[0, 0, 20, 20], [0, 0, 20, 20],
+                       [80, 80, 20, 20], [80, 80, 20, 20]], dtype=np.float32)
+    signal = xr.DataArray(da.from_array(values, chunks=(2, 2)), dims=("y", "x"))
+    temperature = xr.full_like(signal, 250.0)
+    comp = SharpeningMaskingCompositor(
+        "test", conditions=[{"method": "equal", "value": 1, "transparency": 50}],
+        window_size=2,
+        day_settings={"signal_range": (0.0, 100.0), "homogeneity_threshold": 5, "max_sza": 85},
+        night_settings={"min_sza": 88}, max_adjustment=20)
+    with mock.patch("satpy.modifiers.angles.get_cos_sza", return_value=xr.ones_like(image)):
+        with dask.config.set(scheduler=CustomScheduler(max_computes=0)):
+            result = comp([image, cloud_type, signal, temperature])
+    alpha = result.sel(bands="A").compute()
+    assert alpha[0, 0] == 0.0
+    assert alpha[2, 0] > 0.5
+    homogeneous = xr.full_like(signal, 20.0)
+    with mock.patch("satpy.modifiers.angles.get_cos_sza", return_value=xr.ones_like(image)):
+        homogeneous_result = comp([image, cloud_type, homogeneous, temperature])
+    np.testing.assert_allclose(homogeneous_result.sel(bands="A").compute(), 0.5)
+
+    # At night, zero visible reflectance is not interpreted as clear.
+    night_signal = xr.zeros_like(signal)
+    cos_night = xr.full_like(image, np.cos(np.deg2rad(90.0)))
+    with mock.patch("satpy.modifiers.angles.get_cos_sza", return_value=cos_night):
+        night_result = comp([image, cloud_type, night_signal, temperature])
+    np.testing.assert_allclose(night_result.sel(bands="A").compute(), 0.5)
+
+    # The clear-reflectance override fades to half strength in the SZA blend.
+    cos_transition = xr.full_like(image, np.cos(np.deg2rad(86.5)))
+    with mock.patch("satpy.modifiers.angles.get_cos_sza", return_value=cos_transition):
+        transition_result = comp([image, cloud_type, night_signal, temperature])
+    np.testing.assert_allclose(transition_result.sel(bands="A").compute(), 0.25)

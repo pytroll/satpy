@@ -192,6 +192,148 @@ class MaskingCompositor(GenericCompositor):
                             dims=data[0].dims, coords=data[0].coords)
 
 
+class SharpeningMaskingCompositor(MaskingCompositor):
+    """Adjust cloud-overlay transparency using daytime reflectance and nighttime BT.
+
+    It applies ``conditions`` to the categorical cloud-type mask to assign
+    baseline transparencies, as :class:`MaskingCompositor` does, then adjusts
+    those transparency values using higher-resolution signals without changing
+    the cloud-type classification. The four inputs are the image, categorical
+    cloud-type mask, high-resolution visible reflectance (percent), and
+    infrared brightness temperature (K).
+
+    This is motivated by the FCI operational product resolutions: HRFI visible
+    reflectances are available at 500 m SSP and HRFI 10.5 µm brightness
+    temperatures at 1 km SSP, while the EUMETSAT L2PF cloud mask is available
+    only at 2 km SSP (as of December 2026). The higher-resolution signals can
+    therefore help refine the cloud-mask transparency within its coarser
+    pixels. The sharpening design specifically assumes daytime visible
+    reflectances and nighttime window-channel brightness temperatures.
+    This is not a scientifically validated product; it is intended purely to
+    produce a more visually pleasing VIS/IR cloud-mask image.
+
+    Each signal's range is measured over a rolling square window. Its alpha
+    correction is zero unless the corresponding signal range exceeds its
+    homogeneity threshold. Within heterogeneous windows, the signal is
+    normalized to its configured range and adjusts alpha in either direction,
+    by at most its configured maximum adjustment. The adjustment is expressed
+    in percentage points of alpha (equivalently, transparency), not in units of
+    reflectance or temperature; for example, 25 means a maximum alpha change
+    of 0.25. Higher reflectance and
+    colder brightness temperatures increase alpha (make the overlay less
+    transparent); lower values decrease alpha. The cloud-type transparency
+    remains the starting point and alpha is clipped to [0, 1].
+
+    Solar zenith angle selects/blends the corrections: reflectance is used at
+    or below the daytime ``max_sza`` setting, brightness temperature at or
+    above the nighttime ``min_sza`` setting, with a linear blend between them. In daytime, reflectance
+    at or below ``clear_signal_threshold`` forces full transparency. This
+    override is independent of ``max_adjustment``: it can set alpha to zero
+    regardless of the baseline transparency or adjustment limit. It fades out
+    across the SZA transition and is not applied at night.
+
+    All inputs must already use matching grids. ``window_size`` is in pixels
+    of that common grid and is not derived from physical pixel resolution.
+    """
+
+    def __init__(self, name, day_settings=None, night_settings=None,
+                 window_size=4, max_adjustment=25.0,
+                 clear_signal_threshold=0.0, **kwargs):
+        """Configure day/night signals, transition limits, and local thresholds.
+
+        Args:
+            name: Composite name.
+            day_settings: Mapping with ``signal_range`` (low/high daytime
+                reflectance, in percent), ``homogeneity_threshold``, and
+                ``max_sza`` (upper solar zenith angle for the day correction).
+            night_settings: Mapping with ``signal_range`` (low/high window
+                brightness temperature, in K), ``homogeneity_threshold``, and
+                ``min_sza`` (lower solar zenith angle for the night correction).
+            window_size: Rolling window width in high-resolution pixels.
+            max_adjustment: Shared maximum absolute alpha adjustment for either
+                signal, in percentage points (for example, 25 means 0.25).
+            clear_signal_threshold: Daytime reflectance at or below which the
+                overlay is fully transparent, independently of
+                ``max_adjustment`` (with the override fading across the SZA
+                transition).
+            **kwargs: Additional arguments passed to :class:`MaskingCompositor`.
+        """
+        self.day_settings = self._normalize_signal_settings(
+            day_settings, {"signal_range": (0.0, 100.0), "homogeneity_threshold": 5.0, "max_sza": 85.0},
+            "day_settings")
+        self.night_settings = self._normalize_signal_settings(
+            night_settings, {"signal_range": (180.0, 330.0), "homogeneity_threshold": 2.0, "min_sza": 88.0},
+            "night_settings")
+        if self.day_settings["max_sza"] >= self.night_settings["min_sza"]:
+            raise ValueError("day_settings max_sza must be less than night_settings min_sza")
+        self.window_size = window_size
+        self.max_adjustment = max_adjustment
+        self.clear_signal_threshold = clear_signal_threshold
+        super().__init__(name, **kwargs)
+
+    @staticmethod
+    def _normalize_signal_settings(settings, defaults, setting_name):
+        """Merge a YAML-friendly signal settings mapping with defaults."""
+        if settings is None:
+            settings = {}
+        if not isinstance(settings, dict):
+            raise TypeError(f"{setting_name} must be a dictionary")
+        unexpected = set(settings) - set(defaults)
+        if unexpected:
+            raise ValueError(f"Unexpected {setting_name} keys: {sorted(unexpected)}")
+        return {**defaults, **settings}
+
+    def __call__(self, projectables, *args, **kwargs):
+        """Generate the composite from image, mask, reflectance, and temperature."""
+        if len(projectables) != 4:
+            raise ValueError(f"Expected 4 datasets, got {len(projectables)}")
+        image, cloud_type, reflectance, temperature = self.match_data_arrays(projectables)
+        result = super().__call__([image, cloud_type], *args, **kwargs)
+        reflectance = reflectance.squeeze(drop=True)
+        temperature = temperature.squeeze(drop=True)
+
+        from satpy.modifiers.angles import get_cos_sza
+
+        cos_sza = get_cos_sza(image).clip(-1.0, 1.0)
+        sza = np.rad2deg(np.arccos(cos_sza))
+        day_max_sza = self.day_settings["max_sza"]
+        night_min_sza = self.night_settings["min_sza"]
+        day_weight = ((night_min_sza - sza) /
+                      (night_min_sza - day_max_sza)).clip(0.0, 1.0)
+        day_correction = self._get_signal_correction(
+            reflectance, self.day_settings["signal_range"],
+            self.day_settings["homogeneity_threshold"], self.max_adjustment)
+        night_correction = self._get_signal_correction(
+            temperature, self.night_settings["signal_range"],
+            self.night_settings["homogeneity_threshold"], self.max_adjustment, reverse=True)
+        correction = day_weight * day_correction + (1.0 - day_weight) * night_correction
+
+        alpha = (result.sel(bands="A") + correction).clip(0.0, 1.0)
+        clear_day = reflectance <= self.clear_signal_threshold
+        alpha = xr.where(clear_day, alpha * (1.0 - day_weight), alpha)
+        result.loc[{"bands": "A"}] = alpha
+        return result
+
+    def _get_signal_correction(self, signal, signal_range, homogeneity_threshold,
+                               max_adjustment, reverse=False):
+        """Calculate a bounded alpha correction for one sharpening signal."""
+        # Both signals are on the common output grid. Resampling the coarser
+        # infrared signal can reduce its apparent variability relative to VIS;
+        # use independently tunable homogeneity thresholds rather than trying
+        # to compensate explicitly for the different native resolutions.
+        local_min = signal.rolling(y=self.window_size, x=self.window_size,
+                                   center=True, min_periods=1).min()
+        local_max = signal.rolling(y=self.window_size, x=self.window_size,
+                                   center=True, min_periods=1).max()
+        heterogeneous = (local_max - local_min) > homogeneity_threshold
+        low, high = signal_range
+        normalized = ((signal - low) / (high - low)).clip(0.0, 1.0)
+        if reverse:
+            normalized = 1.0 - normalized
+        correction = (normalized - 0.5) * (2.0 * max_adjustment / 100.0)
+        return xr.where(heterogeneous, correction, 0.0)
+
+
 def _get_flag_value(mask, val):
     """Get a numerical value of the named flag.
 
