@@ -46,6 +46,34 @@ def _get_area_resolution(area):
     return resolution
 
 
+def _get_area_reduction(source_area, destination_area, shape_divisible_by):
+    """Return the source slices and area, or keep the original area if no single slice is safe."""
+    try:
+        slice_x, slice_y = source_area.get_area_slices(destination_area, shape_divisible_by=shape_divisible_by)
+    except TypeError:
+        slice_x, slice_y = source_area.get_area_slices(destination_area)
+
+    if isinstance(destination_area, AreaDefinition) and _is_global_longitude_grid(source_area):
+        if source_area.crs == destination_area.crs:
+            west, east = sorted(source_area.area_extent[::2])
+            if any(lon < west or lon > east for lon in destination_area.area_extent[::2]):
+                slice_x = slice(None)
+        else:
+            start, stop, _ = slice_x.indices(source_area.width)
+            # Clipping just one side of the seam can omit latitudes on the other side, too.
+            if (start == 0) != (stop == source_area.width):
+                return None, source_area
+    return (slice_x, slice_y), source_area[slice_y, slice_x]
+
+
+def _is_global_longitude_grid(area):
+    """Check whether the x axis spans one full turn of longitude."""
+    if not isinstance(area, AreaDefinition):
+        return False
+    left, right = area.area_extent[::2]
+    return np.isclose(abs(right - left), 360) and area.crs.is_geographic
+
+
 def _aggregate_data_array(data_array, func, **coarsen_kwargs):
     """Aggregate xr.DataArray."""
     res = data_array.coarsen(**coarsen_kwargs)
@@ -948,27 +976,19 @@ class Scene:
             self._resamplers[key] = resampler
 
     def _reduce_data(self, dataset, source_area, destination_area, reduce_data, reductions, resample_kwargs):
+        if not reduce_data:
+            LOG.debug("Data reduction disabled by the user")
+            return dataset, source_area
+
         try:
-            if reduce_data:
-                key = source_area
-                try:
-                    (slice_x, slice_y), source_area = reductions[key]
-                except KeyError:
-                    if resample_kwargs.get("resampler") == "gradient_search":
-                        factor = resample_kwargs.get("shape_divisible_by", 2)
-                    else:
-                        factor = None
-                    try:
-                        slice_x, slice_y = source_area.get_area_slices(
-                            destination_area, shape_divisible_by=factor)
-                    except TypeError:
-                        slice_x, slice_y = source_area.get_area_slices(
-                            destination_area)
-                    source_area = source_area[slice_y, slice_x]
-                    reductions[key] = (slice_x, slice_y), source_area
-                dataset = self._slice_data(source_area, (slice_x, slice_y), dataset)
-            else:
-                LOG.debug("Data reduction disabled by the user")
+            if source_area not in reductions:
+                factor = None
+                if resample_kwargs.get("resampler") == "gradient_search":
+                    factor = resample_kwargs.get("shape_divisible_by", 2)
+                reductions[source_area] = _get_area_reduction(source_area, destination_area, factor)
+            slices, source_area = reductions[source_area]
+            if slices is not None:
+                dataset = self._slice_data(source_area, slices, dataset)
         except NotImplementedError:
             LOG.info("Not reducing data before resampling.")
         return dataset, source_area
