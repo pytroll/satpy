@@ -211,7 +211,8 @@ class TestCFArea:
         omerc_expected = xr.DataArray(data=0, attrs=omerc_dict)
 
         input_data_arr.attrs["area"] = area
-        new_ds, grid_mapping = _add_grid_mapping(input_data_arr)
+        with pytest.warns(UserWarning, match="angle from rectified to skew grid parameter lost"):
+            new_ds, grid_mapping = _add_grid_mapping(input_data_arr)
 
         assert new_ds.attrs["grid_mapping"] == "omerc_otf"
         _gm_matches(grid_mapping, omerc_expected)

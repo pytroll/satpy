@@ -144,9 +144,9 @@ class TestAreaDefEstimator:
 
     def test_projection(self, area_def):
         """Test that the nominal satellite position and the earth ellipsoid are used."""
-        proj_dict = area_def.crs.to_dict()
-        assert proj_dict["lon_0"] == 140.0
-        assert proj_dict["h"] == 35785831.0
+        cf_attrs = area_def.crs.to_cf()
+        assert cf_attrs["longitude_of_projection_origin"] == 140.0
+        assert cf_attrs["perspective_point_height"] == 35785831.0
         assert area_def.crs.ellipsoid.semi_major_metre == pytest.approx(nav.EARTH_EQUATORIAL_RADIUS)
         assert area_def.crs.ellipsoid.semi_minor_metre == pytest.approx(nav.EARTH_POLAR_RADIUS)
 
