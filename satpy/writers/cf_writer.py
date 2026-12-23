@@ -212,7 +212,16 @@ class CFWriter(Writer):
     """Writer producing NetCDF/CF compatible datasets."""
 
     def save_dataset(self, dataset, filename=None, fill_value=None, **kwargs):
-        """Save the *dataset* to a given *filename*."""
+        """Save the *dataset* to a given *filename*.
+
+        If *fill_value* is given, it is used as the ``_FillValue`` of the saved
+        variable, unless ``encoding`` already sets one for it.
+        """
+        if fill_value is not None:
+            encoding = dict(kwargs.get("encoding") or {})
+            name = dataset.attrs["name"]
+            encoding[name] = {"_FillValue": fill_value, **encoding.get(name, {})}
+            kwargs["encoding"] = encoding
         return self.save_datasets([dataset], filename, **kwargs)
 
     def save_datasets(self, datasets, filename=None, groups=None, header_attrs=None, engine=None, epoch=None,  # noqa: D417
