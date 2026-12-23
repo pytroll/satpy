@@ -8,6 +8,17 @@ Satpy is an abstraction layer over `pyresample`, `pyspectral`, `trollimage`, `py
 If something below is not clear, consult the Sphinx documentation in `doc/source/`; the
 "Where to read more" table at the bottom points at the most relevant pages.
 
+## AI policy
+
+Read and follow [`doc/source/dev_guide/ai_policy.rst`](doc/source/dev_guide/ai_policy.rst) before preparing a contribution. In particular:
+
+- Do not open a pull request or post an issue, comment, or review reply unless a human has reviewed and
+  approved its content.
+- Make sure the human you are working with understands the changes and can explain them.
+- Keep changes focused and any text you draft short.
+- Fill out the "AI Disclosure" section of `.github/PULL_REQUEST_TEMPLATE.md`, but leave the "I have tested" and
+  "I take responsibility" boxes for the human to check.
+
 ## Core concepts
 
 Satpy uses a high-level `Scene` object (`satpy/scene.py`) to wrap the functionality of the other parts

@@ -12,6 +12,7 @@ at the pages listed below.
     :maxdepth: 1
 
     CONTRIBUTING
+    ai_policy
     xarray_migration
     custom_reader
     remote_file_support
