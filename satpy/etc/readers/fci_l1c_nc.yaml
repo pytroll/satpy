@@ -20,6 +20,15 @@ file_types:
     file_patterns:
       - "{pflag}_{location_indicator},{data_designator},MTI{spacecraft_id:1d}+{data_source}-1C-RRAD-FDHSI-{coverage}-{subsetting}-{component1}-BODY-{component3}-{purpose}-{format}_{oflag}_{originator}_{processing_time:%Y%m%d%H%M%S}_{facility_or_tool}_{environment}_{start_time:%Y%m%d%H%M%S}_{end_time:%Y%m%d%H%M%S}_{processing_mode}_{special_compression}_{disposition_mode}_{repeat_cycle_in_day:>04d}_{count_in_repeat_cycle:>04d}.nc"
     expected_segments: 40
+    coverages:
+      filename_field: coverage
+      values:
+        Q4:
+          segment_range: [29, 40]
+          rows: {1km: [7857, 11136], 2km: [3929, 5568]}
+        AF:
+          segment_range: [5, 32]
+          rows: {1km: [1114, 8908], 2km: [557, 4454]}
     required_netcdf_variables: &required-variables
       - attr/platform
       - data/{channel_name}/measured/start_position_row
@@ -71,6 +80,15 @@ file_types:
     file_patterns:
       - "{pflag}_{location_indicator},{data_designator},MTI{spacecraft_id:1d}+{data_source}-1C-RRAD-HRFI-{coverage}-{subsetting}-{component1}-BODY-{component3}-{purpose}-{format}_{oflag}_{originator}_{processing_time:%Y%m%d%H%M%S}_{facility_or_tool}_{environment}_{start_time:%Y%m%d%H%M%S}_{end_time:%Y%m%d%H%M%S}_{processing_mode}_{special_compression}_{disposition_mode}_{repeat_cycle_in_day:>04d}_{count_in_repeat_cycle:>04d}.nc"
     expected_segments: 40
+    coverages:
+      filename_field: coverage
+      values:
+        Q4:
+          segment_range: [29, 40]
+          rows: {500m: [15713, 22272], 1km: [7857, 11136]}
+        AF:
+          segment_range: [5, 32]
+          rows: {500m: [2228, 17817], 1km: [1114, 8908]}
     required_netcdf_variables: *required-variables
     variable_name_replacements:
       channel_name:
