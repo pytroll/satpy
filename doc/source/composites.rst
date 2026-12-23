@@ -329,6 +329,23 @@ StaticImageCompositor
     >>> compositor = StaticImageCompositor("static_image", filename="image.tif")
     >>> composite = compositor()
 
+    If a composite first needs a static image after you resample the scene,
+    Satpy aligns the image with the destination grid before generating the
+    composite. If the grids already match, Satpy uses the source image directly.
+
+    If the grids differ, Satpy resamples the image using the method specified
+    by ``resampler`` in the static image's YAML recipe. The default, ``nearest``,
+    preserves categorical values such as those in a land/water mask.
+
+    On the first request, Satpy caches the resampled image in a Zarr store
+    under ``<cache_dir>/static_images``. Subsequent requests for the same source
+    image, resampler, and destination grid read from that store lazily.
+
+    If the static image is already loaded when you call ``Scene.resample()``,
+    Satpy bypasses the Zarr cache and resamples the data in the scene using
+    the scene's resampling settings. This preserves any changes you've made
+    to the image, such as masking or aggregation.
+
 BackgroundCompositor
 --------------------
 
