@@ -74,21 +74,16 @@ class TestDataAccessMethods:
     def test_iter(self):
         """Test iteration over the scene produces the DataID keys."""
         scene = _scene_with_three_datasets()
-        # 8< v1.0
-        with satpy.config.set(scene_iter_keys=True):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
             objs = list(scene)
-        # >8 v1.0
-        # objs = list(scene)
         _assert_same_objects(objs, list(scene.keys()), DataID)
 
-    # 8< v1.0
-    def test_iter_default_deprecated(self):
-        """Test iteration over the scene by default produces the DataArrays with a warning."""
+    def test_iter_with_previous_null_default(self):
+        """A saved null setting follows the new default."""
         scene = _scene_with_three_datasets()
-        with pytest.warns(UserWarning, match="Satpy 1.0"):
-            objs = list(scene)
-        _assert_same_objects(objs, list(scene.values()), xr.DataArray)
-    # >8 v1.0
+        with satpy.config.set(scene_iter_keys=None):
+            _assert_same_objects(list(scene), list(scene.keys()), DataID)
 
     def test_iter_dataarrays_no_warning(self):
         """Test iteration over the scene produces the DataArrays without a warning when requested."""
@@ -98,14 +93,12 @@ class TestDataAccessMethods:
             objs = list(scene)
         _assert_same_objects(objs, list(scene.values()), xr.DataArray)
 
-    # 8< v1.0
-    def test_keys_names_deprecated(self):
-        """Test the deprecated names kwarg of Scene.keys."""
+    @pytest.mark.parametrize("keyword", ["names", "wavelengths"])
+    def test_keys_rejects_removed_keywords(self, keyword):
+        """Scene.keys only accepts calls without arguments."""
         scene = _scene_with_three_datasets()
-        with pytest.warns(UserWarning, match="'names' and 'wavelengths'"):
-            names = list(scene.keys(names=True))
-        assert names == ["1", "2", "3"]
-    # >8 v1.0
+        with pytest.raises(TypeError, match=keyword):
+            scene.keys(**{keyword: True})
 
     def test_iter_by_area_swath(self):
         """Test iterating by area on a swath."""

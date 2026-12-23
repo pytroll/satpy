@@ -287,37 +287,21 @@ Scene Iteration Keys
 
 * **Environment variable**: ``SATPY_SCENE_ITER_KEYS``
 * **YAML/Config Key**: ``scene_iter_keys``
-* **Default**: ``None``
+* **Default**: ``True``
 
-Whether iterating over a :class:`~satpy.scene.Scene` (ex. ``for x in scn``) should
-produce the :class:`~satpy.dataset.dataid.DataID` keys of the datasets it contains.
-Historically a ``Scene`` produced the ``xarray.DataArray`` objects it contained, which
-is inconsistent with the dictionary-like behavior of the rest of the ``Scene``
-interface (``scn["my_data"]``, ``"my_data" in scn``, ``scn.keys()``, ``scn.values()``).
-Starting in Satpy 1.0 iteration will produce ``DataID`` keys instead.
+Since Satpy 1.0, iterating over a :class:`~satpy.scene.Scene` produces the
+:class:`~satpy.dataset.dataid.DataID` keys of its datasets by default, like
+iterating over a dictionary. Set this option to ``False`` to temporarily
+retain the historical behavior of iterating over the ``xarray.DataArray``
+objects. Unset the option or set it to ``null`` to follow the default. Use :meth:`Scene.values() <satpy.scene.Scene.values>` to access those
+objects regardless of this setting.
 
-The accepted values are:
+The deprecated ``names`` and ``wavelengths`` arguments to ``keys()`` were removed
+in Satpy 1.0. Read those fields from each key with
+``data_id.get("name")`` or ``data_id.get("wavelength")``.
 
-* ``None`` (default): Produce ``DataArray`` objects (the historical behavior) and issue
-  a warning that this is going to change.
-* ``True``: Produce ``DataID`` keys. This is the behavior that becomes the default in
-  Satpy 1.0.
-* ``False``: Produce ``DataArray`` objects (the historical behavior) without any
-  warning.
-
-Use :meth:`Scene.values() <satpy.scene.Scene.values>` if you want the ``DataArray``
-objects regardless of this setting; it is unaffected by this option and is the
-recommended replacement for the historical iteration behavior.
-
-When setting this as an environment variable, this should be set with the
-string equivalent of the Python boolean values ``="True"`` or ``="False"``.
-
-.. warning::
-
-    This option exists only to ease the transition. The default becomes ``True`` in
-    Satpy 1.0 and the option will be removed in a later release. After that ``False``
-    will no longer be honored and iterating over a ``Scene`` will always produce
-    ``DataID`` keys.
+When setting this as an environment variable, use ``="True"`` or ``="False"``.
+The option will be removed in a later release.
 
 Sensor Angles Position Preference
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
