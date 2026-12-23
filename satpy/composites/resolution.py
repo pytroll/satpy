@@ -1,15 +1,18 @@
 
-"""Sharpening compositors."""
+"""Resolution-related image compositors."""
 
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 import dask.array as da
 import numpy as np
 import xarray as xr
 
 from .core import GenericCompositor, IncompatibleAreas, enhance2dataset
+from .mask import MaskingCompositor
 
 LOG = logging.getLogger(__name__)
 
@@ -272,3 +275,146 @@ class SandwichCompositor(GenericCompositor):
         # Ignore alpha band when applying luminance
         rgb_img = rgb_img.where(rgb_img.bands == "A", rgb_img * luminance)
         return super(SandwichCompositor, self).__call__(rgb_img, *args, **kwargs)
+
+
+class EdgeSmoothingMaskingCompositor(MaskingCompositor):
+    """Smooth cloud-overlay alpha edges using high-resolution VIS/IR guidance.
+
+    Cloud-type values are first mapped to baseline alpha with the configured
+    ``conditions`` (the same behavior as :class:`MaskingCompositor`). The
+    categorical mask is never interpolated. A guided filter is applied only
+    within a narrow band around transitions in that alpha field; alpha in cloud
+    interiors and transparent pixels remain unchanged. Filtered values are
+    written only to pixels that already have non-zero alpha, so the filter can
+    reduce opacity on the cloudy side of an edge but cannot paint opacity into
+    clear-sky pixels.
+
+    The filter uses visible reflectance during daytime and window-channel
+    brightness temperature at night, blending the two guide signals across the
+    configured SZA transition. It is intended for visual rendering of a
+    cloud-only overlay, not scientific cloud classification.
+    """
+
+    def __init__(self, name: str, day_settings: Mapping[str, Any] | None = None,
+                 night_settings: Mapping[str, Any] | None = None,
+                 edge_settings: Mapping[str, Any] | None = None, **kwargs: Any) -> None:
+        """Configure the day/night guide signals and edge-filter parameters.
+
+        Args:
+            name: Composite name.
+            day_settings: Mapping containing ``signal_range`` (VIS reflectance
+                low/high in percent) and ``max_sza``.
+            night_settings: Mapping containing ``signal_range`` (window BT
+                low/high in K) and ``min_sza``.
+            edge_settings: Mapping containing ``radius`` (filter radius in
+                output pixels), ``guide_sigma`` (normalized guide contrast
+                scale), and ``alpha_threshold`` (minimum local alpha range for
+                filtering).
+            **kwargs: Additional arguments passed to :class:`MaskingCompositor`.
+        """
+        self.day_settings = self._normalize_settings(
+            day_settings, {"signal_range": (0.0, 100.0), "max_sza": 85.0}, "day_settings")
+        self.night_settings = self._normalize_settings(
+            night_settings, {"signal_range": (180.0, 330.0), "min_sza": 88.0}, "night_settings")
+        self.edge_settings = self._normalize_settings(
+            edge_settings, {"radius": 2, "guide_sigma": 0.1, "alpha_threshold": 0.05}, "edge_settings")
+        self._validate_settings()
+        super().__init__(name, **kwargs)
+
+    def _validate_settings(self) -> None:
+        """Validate SZA and edge-filter configuration values."""
+        day_low, day_high = self.day_settings["signal_range"]
+        night_low, night_high = self.night_settings["signal_range"]
+        if day_low >= day_high or night_low >= night_high:
+            raise ValueError("Signal range lower bounds must be less than upper bounds")
+        if self.day_settings["max_sza"] >= self.night_settings["min_sza"]:
+            raise ValueError("day_settings max_sza must be less than night_settings min_sza")
+        if type(self.edge_settings["radius"]) is not int or self.edge_settings["radius"] < 1:
+            raise ValueError("edge_settings radius must be a positive integer")
+        if self.edge_settings["guide_sigma"] <= 0:
+            raise ValueError("edge_settings guide_sigma must be positive")
+        if not 0 <= self.edge_settings["alpha_threshold"] <= 1:
+            raise ValueError("edge_settings alpha_threshold must be in [0, 1]")
+
+    @staticmethod
+    def _normalize_settings(settings: Mapping[str, Any] | None,
+                            defaults: Mapping[str, Any], setting_name: str) -> dict[str, Any]:
+        """Merge a YAML-friendly settings mapping with defaults."""
+        if settings is None:
+            settings = {}
+        if not isinstance(settings, dict):
+            raise TypeError(f"{setting_name} must be a dictionary")
+        unexpected = set(settings) - set(defaults)
+        if unexpected:
+            raise ValueError(f"Unexpected {setting_name} keys: {sorted(unexpected)}")
+        return {**defaults, **settings}
+
+    # Match GenericCompositor's API; MaskingCompositor currently has a variadic override.
+    def __call__(self, datasets: Sequence[xr.DataArray],  # type: ignore[override]
+                 optional_datasets: Sequence[xr.DataArray] | None = None,
+                 **info: Any) -> xr.DataArray:
+        """Create the masked image and smooth only its alpha transition band."""
+        if len(datasets) != 4:
+            raise ValueError(f"Expected 4 datasets, got {len(datasets)}")
+        image, cloud_type, reflectance, temperature = self.match_data_arrays(datasets)
+        result = super().__call__([image, cloud_type], optional_datasets=optional_datasets, **info)
+        alpha = result.sel(bands="A")
+        reflectance = reflectance.squeeze(drop=True)
+        temperature = temperature.squeeze(drop=True)
+
+        from satpy.modifiers.angles import get_cos_sza
+
+        cos_sza = get_cos_sza(image).clip(-1.0, 1.0)
+        sza = np.rad2deg(np.arccos(cos_sza))
+        day_max_sza = self.day_settings["max_sza"]
+        night_min_sza = self.night_settings["min_sza"]
+        day_weight = ((night_min_sza - sza) / (night_min_sza - day_max_sza)).clip(0.0, 1.0)
+
+        day_low, day_high = self.day_settings["signal_range"]
+        night_low, night_high = self.night_settings["signal_range"]
+        day_guide = ((reflectance - day_low) / (day_high - day_low)).clip(0.0, 1.0)
+        night_guide = 1.0 - ((temperature - night_low) / (night_high - night_low)).clip(0.0, 1.0)
+        guide = day_weight * day_guide + (1.0 - day_weight) * night_guide
+        guide_data = da.where(da.isfinite(guide.data), guide.data, 0.5).astype(np.float32)
+        alpha_data = alpha.data.astype(np.float32)
+        radius = self.edge_settings["radius"]
+        filtered_alpha = da.map_overlap(
+            _edge_guided_filter,
+            da.where(da.isfinite(alpha_data), alpha_data, 0.0),
+            guide_data,
+            depth=2 * radius,
+            boundary="reflect",
+            trim=True,
+            dtype=np.float32,
+            radius=radius,
+            guide_epsilon=self.edge_settings["guide_sigma"] ** 2,
+            alpha_threshold=self.edge_settings["alpha_threshold"],
+        )
+        cloudy_pixels = da.isfinite(alpha_data) & (alpha_data > 0.0)
+        alpha.data = da.where(cloudy_pixels, filtered_alpha, alpha_data)
+        result.loc[{"bands": "A"}] = alpha
+        return result
+
+
+def _edge_guided_filter(alpha: np.ndarray, guide: np.ndarray, radius: int,
+                        guide_epsilon: float, alpha_threshold: float) -> np.ndarray:
+    """Apply a guided filter only where the alpha field has a local edge."""
+    from scipy.ndimage import maximum_filter, minimum_filter, uniform_filter
+
+    size = 2 * radius + 1
+    mean_guide = uniform_filter(guide, size=size, mode="reflect")
+    mean_alpha = uniform_filter(alpha, size=size, mode="reflect")
+    mean_guide_squared = uniform_filter(guide * guide, size=size, mode="reflect")
+    mean_guide_alpha = uniform_filter(guide * alpha, size=size, mode="reflect")
+    variance = mean_guide_squared - mean_guide * mean_guide
+    covariance = mean_guide_alpha - mean_guide * mean_alpha
+    a = covariance / (variance + guide_epsilon)
+    b = mean_alpha - a * mean_guide
+    mean_a = uniform_filter(a, size=size, mode="reflect")
+    mean_b = uniform_filter(b, size=size, mode="reflect")
+    guided_alpha = np.clip(mean_a * guide + mean_b, 0.0, 1.0)
+
+    local_max = maximum_filter(alpha, size=size, mode="reflect")
+    local_min = minimum_filter(alpha, size=size, mode="reflect")
+    is_edge_band = (local_max - local_min) > alpha_threshold
+    return np.where(is_edge_band, guided_alpha, alpha).astype(np.float32)

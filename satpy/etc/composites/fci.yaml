@@ -732,8 +732,8 @@ composites:
         value: Undefined by Cloud Mask
         transparency: 100
 
-  vis_with_ir_cloud_overlay_sharpened:
-    compositor: !!python/name:satpy.composites.mask.EdgeSmoothingMaskingCompositor
+  vis_with_ir_cloud_overlay_smoothed:
+    compositor: !!python/name:satpy.composites.resolution.EdgeSmoothingMaskingCompositor
     description: FCI cloud-type overlay with cloud edges smoothed using higher-resolution visible reflectance by day and 10.5 µm brightness temperatures by night
     standard_name: image_ready
     prerequisites:

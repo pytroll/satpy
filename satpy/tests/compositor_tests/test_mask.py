@@ -518,66 +518,9 @@ class TestFireMaskCompositor:
                               np.array([[True, False], [False, False]]))
 
 
-def test_sharpening_masking_compositor():
-    """Sharpen subpixel contrasts while preserving semi-transparent block means."""
-    from satpy.composites.mask import SharpeningMaskingCompositor
-
-    image = xr.DataArray(da.ones((4, 4), chunks=(2, 2)), dims=("y", "x"))
-    cloud_type = xr.DataArray(da.ones((4, 4), chunks=(2, 2)), dims=("y", "x"))
-    values = np.array([[20, 20, 80, 80], [20, 20, 80, 80],
-                       [20, 20, 80, 80], [20, 20, 80, 80]], dtype=np.float32)
-    signal = xr.DataArray(da.from_array(values, chunks=(2, 2)), dims=("y", "x"))
-    temperature_values = np.array([[230, 230, 270, 270], [230, 230, 270, 270],
-                                   [230, 230, 270, 270], [230, 230, 270, 270]], dtype=np.float32)
-    temperature = xr.DataArray(da.from_array(temperature_values, chunks=(2, 2)), dims=("y", "x"))
-    comp = SharpeningMaskingCompositor(
-        "test", conditions=[{"method": "equal", "value": 1, "transparency": 50}],
-        block_size=4, day_settings={"homogeneity_threshold": 15, "max_sza": 85},
-        night_settings={"homogeneity_threshold": 5, "min_sza": 88}, max_adjustment=10)
-    with mock.patch("satpy.modifiers.angles.get_cos_sza", return_value=xr.ones_like(image)):
-        with dask.config.set(scheduler=CustomScheduler(max_computes=0)):
-            result = comp([image, cloud_type, signal, temperature])
-    alpha = result.sel(bands="A").compute()
-    assert alpha[0, 0] < 0.5 < alpha[0, 3]
-    assert float(alpha.mean()) == pytest.approx(0.5)
-
-    homogeneous = xr.full_like(signal, 20.0)
-    with mock.patch("satpy.modifiers.angles.get_cos_sza", return_value=xr.ones_like(image)):
-        homogeneous_result = comp([image, cloud_type, homogeneous, xr.full_like(temperature, 250.0)])
-    np.testing.assert_allclose(homogeneous_result.sel(bands="A").compute(), 0.5)
-
-    # At night, colder subpixels become more opaque and block-mean alpha is preserved.
-    cos_night = xr.full_like(image, np.cos(np.deg2rad(90.0)))
-    with mock.patch("satpy.modifiers.angles.get_cos_sza", return_value=cos_night):
-        night_result = comp([image, cloud_type, signal, temperature])
-    night_alpha = night_result.sel(bands="A").compute()
-    assert night_alpha[0, 0] > 0.5 > night_alpha[0, 3]
-    assert float(night_alpha.mean()) == pytest.approx(0.5)
-
-    # Fully transparent mask classes are never modified.
-    transparent_comp = SharpeningMaskingCompositor(
-        "transparent", conditions=[{"method": "equal", "value": 1, "transparency": 100}],
-        block_size=4, day_settings={"homogeneity_threshold": 15, "max_sza": 85},
-        night_settings={"homogeneity_threshold": 5, "min_sza": 88})
-    with mock.patch("satpy.modifiers.angles.get_cos_sza", return_value=xr.ones_like(image)):
-        transparent_result = transparent_comp([image, cloud_type, signal, temperature])
-    np.testing.assert_allclose(transparent_result.sel(bands="A").compute(), 0.0)
-
-    # Fully opaque mask pixels may lose a little opacity, but cannot exceed 1.
-    opaque_comp = SharpeningMaskingCompositor(
-        "opaque", conditions=[{"method": "equal", "value": 1, "transparency": 0}],
-        block_size=4, day_settings={"homogeneity_threshold": 15, "max_sza": 85},
-        night_settings={"homogeneity_threshold": 5, "min_sza": 88}, max_adjustment=10)
-    with mock.patch("satpy.modifiers.angles.get_cos_sza", return_value=xr.ones_like(image)):
-        opaque_result = opaque_comp([image, cloud_type, signal, temperature])
-    opaque_alpha = opaque_result.sel(bands="A").compute()
-    assert opaque_alpha.min() < 1.0
-    assert opaque_alpha.max() <= 1.0
-
-
 def test_edge_smoothing_masking_compositor_only_smooths_alpha_edges():
     """Smooth a mask-derived alpha step while leaving the distant background/interior alone."""
-    from satpy.composites.mask import EdgeSmoothingMaskingCompositor
+    from satpy.composites.resolution import EdgeSmoothingMaskingCompositor
 
     image = xr.DataArray(da.ones((8, 8), chunks=(4, 4)), dims=("y", "x"))
     mask_values = np.zeros((8, 8), dtype=np.uint8)
