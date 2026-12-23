@@ -733,8 +733,8 @@ composites:
         transparency: 100
 
   vis_with_ir_cloud_overlay_sharpened:
-    compositor: !!python/name:satpy.composites.mask.SharpeningMaskingCompositor
-    description: FCI cloud-type overlay with transparency adjusted using higher-resolution visible reflectance by day and 10.5 µm brightness temperatures by night
+    compositor: !!python/name:satpy.composites.mask.EdgeSmoothingMaskingCompositor
+    description: FCI cloud-type overlay with cloud edges smoothed using higher-resolution visible reflectance by day and 10.5 µm brightness temperatures by night
     standard_name: image_ready
     prerequisites:
       - _vis_with_ir
@@ -742,16 +742,16 @@ composites:
       - name: vis_06
         modifiers: [effective_solar_pathlength_corrected]
       - name: ir_105
-    window_size: 4
     day_settings:
       signal_range: [0.0, 100.0]
-      homogeneity_threshold: 5.0
       max_sza: 85.0
     night_settings:
       signal_range: [180.0, 330.0]
-      homogeneity_threshold: 2.0
       min_sza: 88.0
-    max_adjustment: 25.0
+    edge_settings:
+      radius: 2
+      guide_sigma: 0.1
+      alpha_threshold: 0.05
     conditions:
       - method: equal
         value: Not processed (no or corrupt data)
