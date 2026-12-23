@@ -141,6 +141,12 @@ and save them all at once.
     >>> results = [res1, res2]
     >>> compute_writer_results(results)
 
+Pass each writer's result as an element of the outer list, even when saving
+with only one writer. Custom writers called with ``compute=False`` must return
+a list of Dask arrays or delayed objects, or a tuple of two lists containing
+sources and targets. For example, return ``([source], [target])`` for a single
+source and target.
+
 
 Adding text to images
 =====================

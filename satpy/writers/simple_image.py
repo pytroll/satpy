@@ -43,21 +43,13 @@ class PillowWriter(ImageWriter):
                 patterns that will be filled in by dataset
                 attributes.
             compute: If `True` (default), compute and save the dataset.
-                If `False` return either a `dask.delayed.Delayed`
-                object or tuple of (source, target). See the
-                return values below for more information.
+                If `False`, return the Dask work for later computation.
             **kwargs: Keyword arguments to pass to the images `save` method.
 
         Returns:
-            Value returned depends on `compute`. If `compute` is `True` then
-            the return value is the result of computing a
-            `dask.delayed.Delayed` object or running `dask.array.store`. If
-            `compute` is `False` then the returned value is either a
-            `dask.delayed.Delayed` object that can be computed using
-            `delayed.compute()` or a tuple of (source, target) that should be
-            passed to `dask.array.store`. If target is provided the the caller
-            is responsible for calling `target.close()` if the target has
-            this method.
+            If `compute` is `True`, a list containing the result of saving
+            the image. If `False`, a list containing a Dask array or delayed
+            object.
 
         """
         filename = filename or self.get_filename(**img.data.attrs)

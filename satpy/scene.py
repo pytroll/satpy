@@ -1243,10 +1243,7 @@ class Scene:
             decorate (dict): See :func:`satpy.enhancements.overlays.add_decorate`. Only valid
                 for "image" writers like `geotiff` or `simple_image`.
             compute (bool): If `True` (default), compute all of the saves to
-                disk. If `False` then the return value is either a
-                :doc:`dask:delayed` object or two lists to be passed to
-                a `dask.array.store` call. See return values below for more
-                details.
+                disk. If `False`, return the Dask work for later computation.
             kwargs: Additional writer arguments. See :doc:`../writing` for more
                 information.
 
@@ -1254,12 +1251,12 @@ class Scene:
             Value returned depends on `compute`. If `compute` is `True` then
             the return value is the result of computing a
             :doc:`dask:delayed` object or running :func:`dask.array.store`.
-            If `compute` is `False` then the returned value is either a
-            :doc:`dask:delayed` object that can be computed using
-            `delayed.compute()` or a tuple of (source, target) that should be
-            passed to :func:`dask.array.store`. If target is provided the the
-            caller is responsible for calling `target.close()` if the target
-            has this method.
+            If `compute` is `False`, the result is a list of Dask arrays or delayed
+            objects, or a tuple of two lists containing sources and targets.
+            Pass it as an element of the iterable given to
+            :func:`~satpy.writers.core.compute.compute_writer_results`.
+            When computing directly, the caller must close any targets that
+            have a ``close`` method.
 
         """
         from satpy.writers.core.config import load_writer
@@ -1299,10 +1296,7 @@ class Scene:
                 Elements can be string name, a wavelength as a number, a
                 DataID, or DataQuery object.
             compute (bool): If `True` (default), compute all of the saves to
-                disk. If `False` then the return value is either a
-                :doc:`dask:delayed` object or two lists to be passed to
-                a `dask.array.store` call. See return values below for more
-                details.
+                disk. If `False`, return the Dask work for later computation.
             kwargs: Additional writer arguments. See :doc:`../writing` for more
                 information.
 
@@ -1310,14 +1304,13 @@ class Scene:
             Value returned depends on `compute` keyword argument. If
             `compute` is `True` the value is the result of a either a
             `dask.array.store` operation or a :doc:`dask:delayed`
-            compute, typically this is `None`. If `compute` is `False` then the
-            result is either a :doc:`dask:delayed` object that can be
-            computed with `delayed.compute()` or a two element tuple of
-            sources and targets to be passed to :func:`dask.array.store`. If
-            `targets` is provided then it is the caller's responsibility to
-            close any objects that have a "close" method. It is recommended to
-            use the utility function
+            compute, typically this is `None`.
+            If `compute` is `False`, the result is a list of Dask arrays or delayed
+            objects, or a tuple of two lists containing sources and targets.
+            Pass it as an element of the iterable given to
             :func:`~satpy.writers.core.compute.compute_writer_results`.
+            When computing directly, the caller must close any targets that
+            have a ``close`` method.
 
         """
         from satpy._scene_converters import _get_dataarrays_from_identifiers

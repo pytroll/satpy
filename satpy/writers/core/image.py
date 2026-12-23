@@ -124,21 +124,19 @@ class ImageWriter(Writer):
                             patterns that will be filled in by dataset
                             attributes.
             compute (bool): If `True` (default), compute and save the dataset.
-                            If `False` return either a :doc:`dask:delayed`
-                            object or tuple of (source, target). See the
-                            return values below for more information.
+                            If `False`, return the Dask work for later computation.
             **kwargs: Other keyword arguments to pass to this writer.
 
         Returns:
             Value returned depends on `compute`. If `compute` is `True` then
             the return value is the result of computing a
             :doc:`dask:delayed` object or running :func:`dask.array.store`.
-            If `compute` is `False` then the returned value is either a
-            :doc:`dask:delayed` object that can be computed using
-            `delayed.compute()` or a tuple of (source, target) that should be
-            passed to :func:`dask.array.store`. If target is provided the the
-            caller is responsible for calling `target.close()` if the target
-            has this method.
+            If `compute` is `False`, the result is a list of Dask arrays or delayed
+            objects, or a tuple of two lists containing sources and targets.
+            Pass it as an element of the iterable given to
+            :func:`~satpy.writers.core.compute.compute_writer_results`.
+            When computing directly, the caller must close any targets that
+            have a ``close`` method.
 
         """
         raise NotImplementedError("Writer '%s' has not implemented image saving" % (self.name,))
