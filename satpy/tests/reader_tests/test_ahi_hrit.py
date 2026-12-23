@@ -351,9 +351,6 @@ def test_get_area_def(tmp_path, mda_info, area_name, extent):
 
 @pytest.mark.parametrize("calibration", [
     "counts",
-    # 8< v1.0
-    "reflectance",
-    # >8 v1.0
     "unnormalized_reflectance",
     "brightness_temperature"])
 def test_calibrate(tmp_path, calibration):
@@ -363,9 +360,6 @@ def test_calibrate(tmp_path, calibration):
     hrit_path = tmp_path / "IMG_DK01VIS_202509261940_001"
     units = {
         "counts": "1",
-        # 8< v1.0
-        "reflectance": "%",
-        # >8 v1.0
         "unnormalized_reflectance": "%",
         "brightness_temperature": "K",
     }[calibration]
@@ -374,9 +368,6 @@ def test_calibrate(tmp_path, calibration):
         num_rows,
         num_cols,
         is_vis=calibration in (
-            # 8< v1.0
-            "reflectance",
-            # >8 v1.0
             "unnormalized_reflectance",
             ),
         # Choose an area near the subsatellite point to avoid masking of space pixels
@@ -389,32 +380,17 @@ def test_calibrate(tmp_path, calibration):
     )
     reader = HRITJMAFileHandler(hrit_path, {"start_time": dt.datetime.now()}, {})
     key = make_dataid(name="VIS", calibration=calibration)
-    # 8< v1.0
-    if calibration == "reflectance":
-        with pytest.warns(DeprecationWarning, match="is missing Solar Zenith Angle"):
-            res = reader.get_dataset(
-                key,
-                {
-                    "units": units,
-                    "sensor": "ahi",
-                },
-            )
-    else:
-        # >8 v1.0
-        res = reader.get_dataset(
-            key,
-            {
-                "units": units,
-                "sensor": "ahi",
-            },
-        )
+    res = reader.get_dataset(
+        key,
+        {
+            "units": units,
+            "sensor": "ahi",
+        },
+    )
 
     exp_counts = np.arange(49658, 49658 + 200, 1, dtype=">u2").astype(np.float32)
     exp = {
         "counts": exp_counts,
-        # 8< v1.0
-        "reflectance": np.interp(exp_counts, [0, 1023, 65535], [-0.10, 100.0, 100.0]),
-        # >8 v1.0
         "unnormalized_reflectance": np.interp(exp_counts, [0, 1023, 65535], [-0.10, 100.0, 100.0]),
         "brightness_temperature": np.interp(exp_counts, [0, 1023, 65535], [329.98, 130.02, 130.02]),
     }

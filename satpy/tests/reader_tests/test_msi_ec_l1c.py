@@ -74,10 +74,7 @@ def test_get_pixvalues(msi_ec_l1c_dummy_file):
         res = Scene(reader="msi_l1c_earthcare", filenames=[msi_ec_l1c_dummy_file])
 
         available_datasets = list(res.available_dataset_ids())
-        #  8< v1.0
-        assert len(available_datasets) == 31
-        # >8 v1.0
-        # assert len(available_datasets) == 27
+        assert len(available_datasets) == 27
 
         vis_id = make_dataid(name="VIS", calibration="unnormalized_reflectance")
         vnir_id = make_dataid(name="VNIR", calibration="unnormalized_reflectance")
@@ -126,13 +123,3 @@ def test_calibration(msi_ec_l1c_dummy_file):
     assert res["VNIR"].attrs["calibration"] == "unnormalized_reflectance"
     assert res["VNIR"].attrs["units"] == "%"
     assert np.all(np.array(res["VNIR"].data) == 1 * np.pi * 100 / SOL_IRRAD[1])
-
-
-# 8< v1.0
-def test_reflectance_warns(msi_ec_l1c_dummy_file):
-    """Test that asking for reflectances issue a warning."""
-    res = Scene(reader="msi_l1c_earthcare", filenames=[msi_ec_l1c_dummy_file])
-
-    with pytest.warns(DeprecationWarning, match="is missing Solar Zenith Angle"):
-        res.load([make_dataid(name="VIS", calibration="reflectance")])
-# >8 v1.0

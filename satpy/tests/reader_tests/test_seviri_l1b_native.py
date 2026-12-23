@@ -826,15 +826,9 @@ class TestNativeMSGCalibration(TestFileHandlerCalibrationBase):
             ("VIS006", "counts", "NOMINAL", False),
             ("VIS006", "radiance", "NOMINAL", False),
             ("VIS006", "radiance", "GSICS", False),
-            # 8< v1.0
-            ("VIS006", "reflectance", "NOMINAL", False),
-            # >8 v1.0
             ("VIS006", "unnormalized_reflectance", "NOMINAL", False),
             # VIS channel, external coefficients (mode should have no effect)
             ("VIS006", "radiance", "GSICS", True),
-            # 8< v1.0
-            ("VIS006", "reflectance", "NOMINAL", True),
-            # >8 v1.0
             ("VIS006", "unnormalized_reflectance", "NOMINAL", True),
             # IR channel, internal coefficients
             ("IR_108", "counts", "NOMINAL", False),
@@ -849,15 +843,9 @@ class TestNativeMSGCalibration(TestFileHandlerCalibrationBase):
             ("HRV", "counts", "NOMINAL", False),
             ("HRV", "radiance", "NOMINAL", False),
             ("HRV", "radiance", "GSICS", False),
-            # 8< v1.0
-            ("HRV", "reflectance", "NOMINAL", False),
-            # >8 v1.0
             ("HRV", "unnormalized_reflectance", "NOMINAL", False),
             # HRV channel, external coefficients (mode should have no effect)
             ("HRV", "radiance", "GSICS", True),
-            # 8< v1.0
-            ("HRV", "reflectance", "NOMINAL", True),
-            # >8 v1.0
             ("HRV", "unnormalized_reflectance", "NOMINAL", True),
         ]
     )
@@ -1296,8 +1284,7 @@ def test_read_physical_seviri_nat_file(full_path):
     scene = scene_from_physical_seviri_nat_file(full_path)
 
     assert scene.sensor_names == {"seviri"}
-    # WARN: v1.0 expect 36
-    assert len(scene.available_dataset_ids()) == 40
+    assert len(scene.available_dataset_ids()) == 36
     assert set(scene.available_dataset_names()) == set(CHANNEL_INDEX_LIST)
 
     with warnings.catch_warnings():

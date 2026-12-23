@@ -115,17 +115,6 @@ class FY4Base(HDF5FileHandler):
 
     def calibrate(self, data, ds_info, ds_name, file_key):
         """Calibrate the data."""
-        # 8< v1.0
-        import warnings
-        if ds_info.get("calibration") == "reflectance":
-            warnings.warn(
-                "The 'reflectance' calibration for FY-4 is missing Solar Zenith Angle (SZA) "
-                "normalization and is actually unnormalized reflectance. To reflect this, "
-                "'reflectance' is deprecated; please use 'unnormalized_reflectance' instead. "
-                "The underlying data remain identical.",
-                DeprecationWarning,
-                stacklevel=2)
-        # >8 v1.0
         # Check if calibration is present, if not assume dataset is an angle
         calibration = ds_info.get("calibration")
         # Return raw data in case of counts or no calibration
@@ -134,9 +123,6 @@ class FY4Base(HDF5FileHandler):
             ds_info["valid_range"] = data.attrs["valid_range"]
             ds_info["fill_value"] = data.attrs["FillValue"].item()
         elif calibration in [
-                # 8< v1.0
-                "reflectance",
-                # >8 v1.0
                 "unnormalized_reflectance"]:
             channel_index = int(file_key[-2:]) - 1
             data = self.calibrate_to_unnormalized_reflectance(data, channel_index, ds_info)

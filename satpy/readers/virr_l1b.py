@@ -21,7 +21,6 @@ For more information:
 
 import datetime as dt
 import logging
-from warnings import warn
 
 import dask.array as da
 import numpy as np
@@ -110,21 +109,8 @@ class VIRR_L1B(HDF5FileHandler):
         if units is not None and str(units).lower() != "none":
             data.attrs.update({"units": self.get(file_key + "/attr/units")})
         elif data.attrs.get("calibration") in [
-                # 8< v1.0
-                "reflectance",
-                # >8 v1.0
                 "unnormalized_reflectance"]:
             data.attrs.update({"units": "%"})
-            # 8< v1.0
-            if dataset_id["calibration"] == "reflectance":
-                warn(
-                    "The 'reflectance' calibration for VIRR L1b is missing Solar Zenith Angle (SZA) "
-                    "normalization and is actually unnormalized reflectance. To reflect this, "
-                    "'reflectance' is deprecated; please use 'unnormalized_reflectance' instead. "
-                    "The underlying data remain identical.",
-                    DeprecationWarning,
-                    stacklevel=2)
-            # >8 v1.0
         else:
             data.attrs.update({"units": "1"})
 

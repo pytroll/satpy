@@ -292,18 +292,6 @@ class TestAMIL1bNetCDF:
             assert val == res.attrs[key]
         self._check_orbital_parameters(res.attrs["orbital_parameters"])
 
-    # 8< v1.0
-    def test_get_dataset_reflectance_warns(self, fake_vis_reader):
-        """Test get visible calibrated data."""
-        from satpy.tests.utils import make_dataid
-        key = make_dataid(name="VI006", calibration="reflectance")
-        with pytest.warns(DeprecationWarning, match="is missing Solar Zenith Angle"):
-            _ = fake_vis_reader.get_dataset(key, {
-                "file_key": "image_pixel_values",
-                "standard_name": "toa_bidirectional_reflectance",
-                "units": "%",
-            })
-    # >8 v1.0
 
 
 class TestAMIL1bNetCDFIRCal:

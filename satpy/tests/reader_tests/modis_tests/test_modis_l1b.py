@@ -201,13 +201,3 @@ class TestModisL1b:
             # albedos are converted to %
             assert data[-1, -2] >= 32767 * 100.0  # saturation
             assert data[-1, -3] >= 32767 * 100.0  # can't aggregate
-
-    # 8< v1.0
-    def test_reflectance_warns(self, modis_l1b_nasa_mod021km_file):
-        """Test asking for reflectance issues a warning."""
-        scene = Scene(reader="modis_l1b", filenames=modis_l1b_nasa_mod021km_file)
-        dataset_name = "1"
-        with dask.config.set({"array.chunk-size": "1 MiB"}):
-            with pytest.warns(DeprecationWarning, match="is missing Solar Zenith Angle"):
-                scene.load([dataset_name], calibration="reflectance")
-    # >8 v1.0

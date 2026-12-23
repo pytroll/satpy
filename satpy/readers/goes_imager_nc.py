@@ -805,9 +805,6 @@ class GOESNCBaseFileHandler(BaseFileHandler):
         """Convert radiance to unnormalized_reflectance or brightness temperature."""
         if is_vis_channel(channel):
             if calibration not in [
-                    # 8< v1.0
-                    "reflectance",
-                    # >8 v1.0
                     "unnormalized_reflectance"]:
                 raise ValueError("Cannot calibrate VIS channel to "
                                  "{}".format(calibration))
@@ -1005,17 +1002,6 @@ class GOESNCFileHandler(GOESNCBaseFileHandler):
 
     def get_dataset(self, key, info):
         """Load dataset designated by the given key from file."""
-        # 8< v1.0
-        import warnings
-        if key.get("calibration") == "reflectance":
-            warnings.warn(
-                "The 'reflectance' calibration for GOES Imager is missing Solar Zenith Angle (SZA) "
-                "normalization and is actually unnormalized reflectance. To reflect this, "
-                "'reflectance' is deprecated; please use 'unnormalized_reflectance' instead. "
-                "The underlying data remain identical.",
-                DeprecationWarning,
-                stacklevel=2)
-        # >8 v1.0
         logger.debug("Reading dataset {}".format(key["name"]))
 
         # Read data from file and calibrate if necessary
@@ -1051,9 +1037,6 @@ class GOESNCFileHandler(GOESNCBaseFileHandler):
         if calibration == "counts":
             return counts
         if calibration in ["radiance",
-                           # 8< v1.0
-                           "reflectance",
-                           # >8 v1.0
                            "unnormalized_reflectance",
                            "brightness_temperature"]:
             radiance = self._counts2radiance(counts=counts, coefs=coefs,
@@ -1084,17 +1067,6 @@ class GOESEUMNCFileHandler(GOESNCBaseFileHandler):
 
     def get_dataset(self, key, info):
         """Load dataset designated by the given key from file."""
-        # 8< v1.0
-        import warnings
-        if key.get("calibration") == "reflectance":
-            warnings.warn(
-                "The 'reflectance' calibration for GOES Imager is missing Solar Zenith Angle (SZA) "
-                "normalization and is actually unnormalized reflectance. To reflect this, "
-                "'reflectance' is deprecated; please use 'unnormalized_reflectance' instead. "
-                "The underlying data remain identical.",
-                DeprecationWarning,
-                stacklevel=2)
-        # >8 v1.0
         logger.debug("Reading dataset {}".format(key["name"]))
 
         tic = dt.datetime.now()
@@ -1122,9 +1094,6 @@ class GOESEUMNCFileHandler(GOESNCBaseFileHandler):
 
         # IR files provide radiances, VIS file provides unnormalized_reflectance
         if is_vis and calibration in [
-                # 8< v1.0
-                "reflectance",
-                # >8 v1.0
                 "unnormalized_reflectance"]:
             return data
         if not is_vis and calibration == "radiance":

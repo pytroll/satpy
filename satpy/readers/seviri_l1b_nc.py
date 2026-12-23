@@ -2,7 +2,6 @@
 
 import datetime as dt
 import logging
-from warnings import warn
 
 import numpy as np
 
@@ -159,22 +158,9 @@ class NCSEVIRIFileHandler(BaseFileHandler):
 
         dataset = self.calibrate(dataset, dataset_id)
         is_calibration = dataset_id["calibration"] in ["radiance",
-                                                       # 8< v1.0
-                                                       "reflectance",
-                                                       # >8 v1.0
                                                        "unnormalized_reflectance",
                                                        "brightness_temperature"]
 
-        # 8< v1.0
-        if dataset_id["calibration"] == "reflectance":
-            warn(
-                "The 'reflectance' calibration for SEVIRI L1b is missing Solar Zenith Angle (SZA) "
-                "normalization and is actually unnormalized reflectance. To reflect this, "
-                "'reflectance' is deprecated; please use 'unnormalized_reflectance' instead. "
-                "The underlying data remain identical.",
-                DeprecationWarning,
-                stacklevel=2)
-        # >8 v1.0
         if (is_calibration and self.mask_bad_quality_scan_lines):
             dataset = self._mask_bad_quality(dataset, dataset_info)
 
