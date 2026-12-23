@@ -748,6 +748,16 @@ class HRITMSGFileHandler(HRITFileHandler):
         data = mask_bad_quality(data, line_validity, line_geometric_quality, line_radiometric_quality)
         return data
 
+    def combine_info(self, all_infos):
+        """Keep shared raw metadata when compressed segment lengths differ."""
+        headers = [info.get("raw_metadata", {}) for info in all_infos]
+        if (all(header.get("compression_flag_for_data") == 1 for header in headers)
+                and len({header.get("data_field_length") for header in headers}) > 1):
+            all_infos = [dict(info, raw_metadata={key: val for key, val in header.items()
+                                                  if key != "data_field_length"})
+                         for info, header in zip(all_infos, headers)]
+        return super().combine_info(all_infos)
+
     def _get_raw_mda(self):
         """Compile raw metadata to be included in the dataset attributes."""
         # Metadata from segment header (excluding items which vary among the different segments)
