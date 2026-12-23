@@ -289,10 +289,49 @@ class EdgeSmoothingMaskingCompositor(MaskingCompositor):
     reduce opacity on the cloudy side of an edge but cannot paint opacity into
     clear-sky pixels.
 
+    This is particularly useful for FCI operational imagery, where HRFI
+    visible reflectance is available at 500 m SSP, the 10.5 µm infrared
+    brightness temperature at 1 km SSP, and the EUMETSAT L2PF cloud mask at
+    2 km SSP (as of December 2026). The finer-resolution channels guide the
+    visual rendering of cloud edges in the coarser cloud mask.
+
     The filter uses visible reflectance during daytime and window-channel
     brightness temperature at night, blending the two guide signals across the
     configured SZA transition. It is intended for visual rendering of a
     cloud-only overlay, not scientific cloud classification.
+
+    ``settings.day.signal_range`` and ``settings.night.signal_range`` are the
+    low/high values used to normalize each guide to [0, 1]. Daytime VIS is used
+    directly, so brighter values have a larger guide value. Nighttime BT is
+    reversed, so colder values have a larger guide value. At SZA values up to
+    ``settings.day.max_sza`` only VIS guides the filter; from
+    ``settings.night.min_sza`` onward only BT does. The guide changes linearly
+    between those limits.
+
+    ``settings.edge.radius`` sets the local filter radius in output pixels
+    (the guided-filter window is ``2 * radius + 1`` pixels wide).
+    ``settings.edge.guide_sigma`` controls how strongly guide differences
+    affect filtering: smaller values preserve guide edges more strongly, while
+    larger values approach ordinary local smoothing. Filtering is restricted
+    to pixels whose local alpha range exceeds ``settings.edge.alpha_threshold``;
+    the threshold is in alpha units from 0 to 1. Even within this edge band,
+    pixels with zero baseline alpha remain transparent; only existing cloud
+    pixels have their opacity adjusted.
+
+    Example settings (the ``conditions`` mapping for cloud-type transparency is
+    still required)::
+
+        settings:
+          day:
+            signal_range: [0.0, 100.0]
+            max_sza: 85.0
+          night:
+            signal_range: [180.0, 330.0]
+            min_sza: 88.0
+          edge:
+            radius: 2
+            guide_sigma: 0.1
+            alpha_threshold: 0.05
     """
 
     def __init__(self, name: str, settings: Mapping[str, Any] | None = None, **kwargs: Any) -> None:
