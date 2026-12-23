@@ -126,6 +126,21 @@ modifiers:
     - name: solar_zenith_angle
       resolution: 371
 
+  # The solar zenith angle is a required prerequisite with an explicit resolution so the angles
+  # come from the geolocation files at the band's resolution instead of being computed by the
+  # modifier, and so that a solar zenith angle at the other resolution is never picked.
+  effective_solar_pathlength_corrected:
+    modifier: !!python/name:satpy.modifiers.EffectiveSolarPathLengthCorrector
+    prerequisites:
+    - name: solar_zenith_angle
+      resolution: 742
+
+  effective_solar_pathlength_corrected_iband:
+    modifier: !!python/name:satpy.modifiers.EffectiveSolarPathLengthCorrector
+    prerequisites:
+    - name: solar_zenith_angle
+      resolution: 371
+
   nir_emissive_lowres:
     modifier: !!python/name:satpy.modifiers.NIREmissivePartFromReflectance
     prerequisites:
