@@ -105,6 +105,8 @@ duplicate code and wasted time.
 After talking to the Satpy developers any additional work like code or
 documentation changes can be provided as a GitHub
 `Pull Request <https://help.github.com/articles/creating-a-pull-request/>`_.
+If you use AI tools for any part of your contribution, please read and follow
+our :doc:`ai_policy`.
 
 To make sure that your code complies with the pytroll python standard, you can
 run the `flake8 <http://flake8.pycqa.org/en/latest/>`_ linter on your changes
