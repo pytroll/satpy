@@ -540,3 +540,17 @@ class TestInferMode:
         from satpy.composites.core import GenericCompositor
         arr = xr.DataArray(np.ones((5, 5)), dims=("x", "y"))
         assert GenericCompositor.infer_mode(arr) == "L"
+
+
+def test_amsr2_rgb_uses_generic_compositor():
+    """The built-in AMSR2 recipe still composes three RGB bands."""
+    from satpy.composites.config_loader import load_compositor_configs_for_sensor
+    from satpy.composites.core import GenericCompositor
+
+    compositors, _, _ = load_compositor_configs_for_sensor("amsr2")
+    recipe = next(comp for key, comp in compositors.items() if key["name"] == "rgb_color")
+    assert type(recipe) is GenericCompositor
+    source = [xr.DataArray([[idx]], dims=("y", "x")) for idx in (1, 2, 3)]
+    result = recipe(source)
+    assert list(result.bands.values) == ["R", "G", "B"]
+    np.testing.assert_array_equal(result.values.ravel(), [1, 2, 3])
