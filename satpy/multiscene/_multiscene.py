@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import copy
 import logging
-import warnings
 from queue import Queue
 from threading import Thread
 from typing import Callable, Collection, Mapping
@@ -178,7 +177,7 @@ class MultiScene(object):
             cls,
             files_to_sort: Collection[str],
             reader: str | Collection[str] | None = None,
-            ensure_all_readers: bool = False,
+            *,
             scene_kwargs: Mapping | None = None,
             **kwargs
     ):
@@ -187,9 +186,6 @@ class MultiScene(object):
         Args:
             files_to_sort: files to read
             reader: reader or readers to use
-            ensure_all_readers: If True, limit to scenes where all
-                readers have at least one file.  If False (default), include
-                all scenes where at least one reader has at least one file.
             scene_kwargs: additional arguments to pass on to
                 :func:`satpy.scene.Scene.__init__` for each created scene.
 
@@ -202,17 +198,12 @@ class MultiScene(object):
 
         """
         from satpy.readers.core.grouping import group_files
+        if "ensure_all_readers" in kwargs:
+            raise TypeError("The 'ensure_all_readers' option was removed. Use missing='skip' to require all readers.")
+
         if scene_kwargs is None:
             scene_kwargs = {}
         file_groups = group_files(files_to_sort, reader=reader, **kwargs)
-        if ensure_all_readers:
-            warnings.warn(
-                "Argument ensure_all_readers is deprecated.  Use "
-                "missing='skip' instead.",
-                DeprecationWarning,
-                stacklevel=2
-            )
-            file_groups = [fg for fg in file_groups if all(fg.values())]
         scenes = (Scene(filenames=fg, **scene_kwargs) for fg in file_groups)
         return cls(scenes)
 
