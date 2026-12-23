@@ -742,16 +742,17 @@ composites:
       - name: vis_06
         modifiers: [effective_solar_pathlength_corrected]
       - name: ir_105
-    day_settings:
-      signal_range: [0.0, 100.0]
-      max_sza: 85.0
-    night_settings:
-      signal_range: [180.0, 330.0]
-      min_sza: 88.0
-    edge_settings:
-      radius: 2
-      guide_sigma: 0.1
-      alpha_threshold: 0.05
+    settings:
+      day:
+        signal_range: [0.0, 100.0]
+        max_sza: 85.0
+      night:
+        signal_range: [180.0, 330.0]
+        min_sza: 88.0
+      edge:
+        radius: 2
+        guide_sigma: 0.1
+        alpha_threshold: 0.05
     conditions:
       - method: equal
         value: Not processed (no or corrupt data)

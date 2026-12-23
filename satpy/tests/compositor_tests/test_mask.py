@@ -532,7 +532,7 @@ def test_edge_smoothing_masking_compositor_only_smooths_alpha_edges():
         "test",
         conditions=[{"method": "equal", "value": 0, "transparency": 100},
                     {"method": "equal", "value": 1, "transparency": 0}],
-        edge_settings={"radius": 1, "guide_sigma": 1.0, "alpha_threshold": 0.05})
+        settings={"edge": {"radius": 1, "guide_sigma": 1.0, "alpha_threshold": 0.05}})
 
     with mock.patch("satpy.modifiers.angles.get_cos_sza", return_value=xr.ones_like(image)):
         result = compositor([image, cloud_type, reflectance, temperature])

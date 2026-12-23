@@ -295,40 +295,46 @@ class EdgeSmoothingMaskingCompositor(MaskingCompositor):
     cloud-only overlay, not scientific cloud classification.
     """
 
-    def __init__(self, name: str, day_settings: Mapping[str, Any] | None = None,
-                 night_settings: Mapping[str, Any] | None = None,
-                 edge_settings: Mapping[str, Any] | None = None, **kwargs: Any) -> None:
-        """Configure the day/night guide signals and edge-filter parameters.
+    def __init__(self, name: str, settings: Mapping[str, Any] | None = None, **kwargs: Any) -> None:
+        """Configure guide signals and edge-filter parameters.
 
         Args:
             name: Composite name.
-            day_settings: Mapping containing ``signal_range`` (VIS reflectance
-                low/high in percent) and ``max_sza``.
-            night_settings: Mapping containing ``signal_range`` (window BT
-                low/high in K) and ``min_sza``.
-            edge_settings: Mapping containing ``radius`` (filter radius in
-                output pixels), ``guide_sigma`` (normalized guide contrast
-                scale), and ``alpha_threshold`` (minimum local alpha range for
-                filtering).
+            settings: Mapping with ``day``, ``night``, and ``edge`` settings.
+                Day settings contain ``signal_range`` (VIS reflectance low/high
+                in percent) and ``max_sza``. Night settings contain
+                ``signal_range`` (window BT low/high in K) and ``min_sza``.
+                Edge settings contain ``radius`` (filter radius in output
+                pixels), ``guide_sigma`` (normalized guide contrast scale),
+                and ``alpha_threshold`` (minimum local alpha range to filter).
             **kwargs: Additional arguments passed to :class:`MaskingCompositor`.
         """
+        settings = self._normalize_settings(settings, {"day": {}, "night": {}, "edge": {}}, "settings")
         self.day_settings = self._normalize_settings(
-            day_settings, {"signal_range": (0.0, 100.0), "max_sza": 85.0}, "day_settings")
+            settings["day"], {"signal_range": (0.0, 100.0), "max_sza": 85.0}, "settings.day")
         self.night_settings = self._normalize_settings(
-            night_settings, {"signal_range": (180.0, 330.0), "min_sza": 88.0}, "night_settings")
+            settings["night"], {"signal_range": (180.0, 330.0), "min_sza": 88.0}, "settings.night")
         self.edge_settings = self._normalize_settings(
-            edge_settings, {"radius": 2, "guide_sigma": 0.1, "alpha_threshold": 0.05}, "edge_settings")
-        self._validate_settings()
+            settings["edge"], {"radius": 2, "guide_sigma": 0.1, "alpha_threshold": 0.05}, "settings.edge")
+        self._validate_signal_ranges()
+        self._validate_sza_transition()
+        self._validate_edge_settings()
         super().__init__(name, **kwargs)
 
-    def _validate_settings(self) -> None:
-        """Validate SZA and edge-filter configuration values."""
+    def _validate_signal_ranges(self) -> None:
+        """Check that guide normalization ranges have positive widths."""
         day_low, day_high = self.day_settings["signal_range"]
         night_low, night_high = self.night_settings["signal_range"]
         if day_low >= day_high or night_low >= night_high:
             raise ValueError("Signal range lower bounds must be less than upper bounds")
+
+    def _validate_sza_transition(self) -> None:
+        """Check that daytime and nighttime SZA limits are ordered."""
         if self.day_settings["max_sza"] >= self.night_settings["min_sza"]:
             raise ValueError("day_settings max_sza must be less than night_settings min_sza")
+
+    def _validate_edge_settings(self) -> None:
+        """Check edge filter radius and thresholds."""
         if type(self.edge_settings["radius"]) is not int or self.edge_settings["radius"] < 1:
             raise ValueError("edge_settings radius must be a positive integer")
         if self.edge_settings["guide_sigma"] <= 0:
@@ -378,6 +384,11 @@ class EdgeSmoothingMaskingCompositor(MaskingCompositor):
         guide_data = da.where(da.isfinite(guide.data), guide.data, 0.5).astype(np.float32)
         alpha_data = alpha.data.astype(np.float32)
         radius = self.edge_settings["radius"]
+        filter_settings = (
+            radius,
+            self.edge_settings["guide_sigma"] ** 2,
+            self.edge_settings["alpha_threshold"],
+        )
         filtered_alpha = da.map_overlap(
             _edge_guided_filter,
             da.where(da.isfinite(alpha_data), alpha_data, 0.0),
@@ -386,9 +397,7 @@ class EdgeSmoothingMaskingCompositor(MaskingCompositor):
             boundary="reflect",
             trim=True,
             dtype=np.float32,
-            radius=radius,
-            guide_epsilon=self.edge_settings["guide_sigma"] ** 2,
-            alpha_threshold=self.edge_settings["alpha_threshold"],
+            filter_settings=filter_settings,
         )
         cloudy_pixels = da.isfinite(alpha_data) & (alpha_data > 0.0)
         alpha.data = da.where(cloudy_pixels, filtered_alpha, alpha_data)
@@ -396,11 +405,12 @@ class EdgeSmoothingMaskingCompositor(MaskingCompositor):
         return result
 
 
-def _edge_guided_filter(alpha: np.ndarray, guide: np.ndarray, radius: int,
-                        guide_epsilon: float, alpha_threshold: float) -> np.ndarray:
+def _edge_guided_filter(alpha: np.ndarray, guide: np.ndarray,
+                        filter_settings: tuple[int, float, float]) -> np.ndarray:
     """Apply a guided filter only where the alpha field has a local edge."""
     from scipy.ndimage import maximum_filter, minimum_filter, uniform_filter
 
+    radius, guide_epsilon, alpha_threshold = filter_settings
     size = 2 * radius + 1
     mean_guide = uniform_filter(guide, size=size, mode="reflect")
     mean_alpha = uniform_filter(alpha, size=size, mode="reflect")
