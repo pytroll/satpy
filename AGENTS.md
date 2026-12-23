@@ -123,11 +123,7 @@ satpy/
 
 ## Gotchas and anti-patterns
 
-- **Deprecation shims.** `satpy/readers/__init__.py`, `writers/__init__.py`,
-  `composites/__init__.py`, `enhancements/__init__.py`, `multiscene/__init__.py`, and ~20 legacy
-  reader modules (`netcdf_utils.py`, `hdf5_utils.py`, `seviri_base.py`, `abi_base.py`, …) are
-  module-level `__getattr__` forwarders driven by `satpy.utils._import_and_warn_new_location`.
-  **Always import from the real `*.core.*` / split modules.** Old paths are removed in Satpy 1.0.
+- Import reader base classes and utilities from their actual `satpy.readers.core` modules.
 - `satpy.writers.show` and `satpy.writers.to_image` are hard-removed and raise `AttributeError`.
 - **Stay lazy.** Avoid `.compute()`, `.values`, `np.asarray()`, or `bool()` on data in library
   code.
