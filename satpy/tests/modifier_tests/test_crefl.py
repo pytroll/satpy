@@ -316,3 +316,11 @@ class TestReflectanceCorrectorModifier:
 
         # make sure it can actually compute
         res.compute()
+
+
+def test_removed_dem_filename():
+    """DEM locations must be provided through url."""
+    from satpy.modifiers._crefl import ReflectanceCorrector
+
+    with pytest.raises(TypeError, match="dem_filename.*url"):
+        ReflectanceCorrector("crefl", dem_filename="old.hdf")

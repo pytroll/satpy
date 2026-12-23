@@ -1,7 +1,6 @@
 """Classes related to the CREFL (corrected reflectance) modifier."""
 
 import logging
-import warnings
 
 import numpy as np
 
@@ -18,15 +17,13 @@ class ReflectanceCorrector(ModifierBase, DataDownloadMixin):
     Uses a python rewrite of the C CREFL code written for VIIRS and MODIS.
     """
 
-    def __init__(self, *args, dem_filename=None, dem_sds="averaged elevation",  # noqa: D417
+    def __init__(self, *args, dem_sds="averaged elevation",  # noqa: D417
                  url=None, known_hash=None, **kwargs):
         """Initialize the compositor with values from the user or from the configuration file.
 
-        If `dem_filename` can't be found or opened then correction is done
-        assuming TOA or sealevel options.
+        Use `url` in place of the removed `dem_filename` option.
 
         Args:
-            dem_filename (str): DEPRECATED
             url (str): URL or local path to the Digital Elevation Model (DEM)
                 HDF4 file. If unset (None or empty string), then elevation
                 is assumed to be 0 everywhere.
@@ -35,13 +32,8 @@ class ReflectanceCorrector(ModifierBase, DataDownloadMixin):
             dem_sds (str): Name of the variable in the elevation file to load.
 
         """
-        if dem_filename is not None:
-            warnings.warn(
-                "'dem_filename' for 'ReflectanceCorrector' is "
-                "deprecated. Use 'url' instead.",
-                DeprecationWarning,
-                stacklevel=2
-            )
+        if "dem_filename" in kwargs:
+            raise TypeError("The 'dem_filename' option was removed. Use 'url' instead.")
 
         super(ReflectanceCorrector, self).__init__(*args, **kwargs)
         self.dem_sds = dem_sds
