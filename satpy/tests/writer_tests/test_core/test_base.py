@@ -86,3 +86,24 @@ class TestBaseWriter:
         assert os.path.isfile(os.path.join(self.base_dir, exp_fn2))
         # the original file should still exist
         assert os.path.isfile(os.path.join(self.base_dir, exp_fn))
+
+@pytest.mark.parametrize("kind", ["argument", "config"])
+def test_removed_file_pattern(kind, tmp_path):
+    """Writer file patterns must use the filename setting."""
+    from satpy.writers.core.base import Writer
+
+    option = "file_pattern" if kind == "config" else "filename"
+    config = tmp_path / "writer.yaml"
+    config.write_text(f"writer:\n  name: test\n  {option}: old.png\n")
+    kwargs = {"file_pattern": "old.png"} if kind == "argument" else {}
+
+    with pytest.raises(ValueError, match="file_pattern.*filename"):
+        Writer(config_files=[config], **kwargs)
+
+
+def test_removed_file_pattern_public_writer_loader():
+    """Writer creation reports the replacement through the public entry point."""
+    from satpy.writers.core.config import load_writer
+
+    with pytest.raises(ValueError, match="file_pattern.*filename"):
+        load_writer("geotiff", file_pattern="old.tif")
