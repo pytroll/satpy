@@ -1,7 +1,6 @@
 """Module for testing the satpy.readers.core.netcdf module."""
 
 import itertools
-from contextlib import nullcontext
 from unittest import mock
 
 import numpy as np
@@ -11,7 +10,6 @@ from satpy.readers.core.netcdf import (
     OPEN_STRATEGIES,
     NetCDF4FileHandler,
     NetCDF4FsspecFileHandler,
-    _FileHandleOpener,
     _TokenizedStore,
 )
 
@@ -454,33 +452,11 @@ class TestNetCDF4FileHandler:
         with pytest.raises(ValueError, match="Unknown open_strategy"):
             NetCDF4FileHandler(netcdf_file, {}, {}, open_strategy="magic")
 
-    @pytest.mark.parametrize(
-        ("cache_handle", "open_strategy", "exp_strategy"),
-        [
-            (True, None, "file_handle"),
-            (True, "file_handle", "file_handle"),
-            (True, "shared_store", None),
-            (False, None, "shared_store"),
-            (False, "shared_store", "shared_store"),
-            (False, "file_handle", None),
-        ],
-    )
-    def test_cache_handle_deprecated(self, netcdf_file, cache_handle, open_strategy, exp_strategy):
-        """Test that cache_handle is deprecated and mapped to an open strategy, which open_strategy can't contradict.
-
-        ``exp_strategy`` is None when the two conflict.
-
-        """
-        if exp_strategy is None:
-            conflict = pytest.raises(ValueError, match="conflicts with open_strategy")
-        else:
-            conflict = nullcontext()
-        with pytest.warns(DeprecationWarning, match="cache_handle"), conflict:
-            file_handler = NetCDF4FileHandler(
-                netcdf_file, {}, {}, cache_handle=cache_handle, open_strategy=open_strategy
-            )
-        if exp_strategy is not None:
-            assert isinstance(file_handler._opener, _FileHandleOpener) == (exp_strategy == "file_handle")
+    @pytest.mark.parametrize("cache_handle", [True, False])
+    def test_cache_handle_removed(self, netcdf_file, cache_handle):
+        """The old cache_handle keyword is rejected."""
+        with pytest.raises(TypeError, match="cache_handle"):
+            NetCDF4FileHandler(netcdf_file, {}, {}, cache_handle=cache_handle)
 
     def test_file_handle_h5netcdf_maskandscale_raises(self, netcdf_file):
         """Test that the file_handle strategy refuses auto_maskandscale=True with h5netcdf, which can't apply it."""
