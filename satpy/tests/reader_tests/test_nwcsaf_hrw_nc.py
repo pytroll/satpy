@@ -5,8 +5,10 @@ import datetime as dt
 import h5py
 import numpy as np
 import pytest
+from pytest_lazy_fixtures import lf as lazy_fixture
 
 from satpy.readers.nwcsaf_hrw_nc import POST_V2025_DATASETS, PRE_V2025_SEVIRI_WIND_CHANNELS
+from satpy.tests.reader_tests.test_nwcsaf_nc import create_nwcsaf_geo_ct_file, create_nwcsaf_geo_v2025_ct_file
 from satpy.tests.utils import RANDOM_GEN
 
 # This is the actual dtype of the trajectory items. We do not support it, so won't add this
@@ -325,3 +327,47 @@ def test_lon_and_lat_via_scene_v2025(hrw_v2025_file, dset):
     assert data.shape == (NUM_OBS,)
     assert "units" in data.attrs
     assert "standard_name" in data.attrs
+
+
+@pytest.mark.parametrize(
+    ("hrw_filename", "hrw_name"),
+    [
+        (lazy_fixture("hrw_file"), "wind_vis06_wind_speed"),
+        (lazy_fixture("hrw_v2025_file"), "wind_speed"),
+    ]
+)
+def test_available_datasets_keeps_configured_datasets(hrw_filename, hrw_name):
+    """Test that already configured datasets are passed on together with the dynamic ones."""
+    from satpy.readers.nwcsaf_hrw_nc import NWCSAFGEOHRWFileHandler
+
+    fh = NWCSAFGEOHRWFileHandler(hrw_filename, FILENAME_INFO, FILETYPE_INFO)
+    ct_info = {"name": "ct", "file_type": "nc_nwcsaf_ct"}
+    cma_info = {"name": "cma", "file_type": "nc_nwcsaf_cma"}
+    hrw_info = {"name": "configured_hrw", "file_type": FILETYPE_INFO["file_type"]}
+
+    avail = list(fh.available_datasets([(True, ct_info), (None, cma_info), (None, hrw_info)]))
+
+    assert avail[:3] == [(True, ct_info), (None, cma_info), (True, hrw_info)]
+    assert avail[3:] == list(fh.available_datasets())
+    assert hrw_name in [ds_info["name"] for _, ds_info in avail[3:]]
+
+
+@pytest.mark.parametrize(
+    ("hrw_filename", "create_ct_file", "hrw_name"),
+    [
+        (lazy_fixture("hrw_file"), create_nwcsaf_geo_ct_file, "wind_vis06_wind_speed"),
+        (lazy_fixture("hrw_v2025_file"), create_nwcsaf_geo_v2025_ct_file, "wind_speed"),
+    ]
+)
+def test_hrw_with_other_product_via_scene(tmp_path, hrw_filename, create_ct_file, hrw_name):
+    """Test that adding a HRW file doesn't make the datasets of another product unavailable."""
+    from satpy import Scene
+
+    scn = Scene(reader="nwcsaf-geo", filenames=[create_ct_file(tmp_path), hrw_filename])
+    available = scn.available_dataset_names()
+    assert "ct" in available
+    assert "cma" not in available
+
+    scn.load(["ct", hrw_name])
+    assert scn["ct"].dims == ("y", "x")
+    assert scn[hrw_name].shape == (NUM_OBS,)

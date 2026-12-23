@@ -241,6 +241,7 @@ class NWCSAFHRWBase(BaseFileHandler, metaclass=ABCMeta):
     @abstractmethod
     def available_datasets(self, configured_datasets=None):
         """Form the names for the available datasets."""
+        return super().available_datasets(configured_datasets)
 
     def _measurand_ds_info(self, prefix, measurand):
         ds_info = {
@@ -378,6 +379,7 @@ class NWCSAFHRWPreV2025FileHandler(NWCSAFHRWBase):
 
     def available_datasets(self, configured_datasets=None):
         """Form the names for the available datasets."""
+        yield from super().available_datasets(configured_datasets)
         for channel in PRE_V2025_SEVIRI_WIND_CHANNELS:
             prefix = self._get_channel_prefix(channel)
             dset = self.h5f[channel]
@@ -443,6 +445,7 @@ class NWCSAFHRWV2025FileHandler(NWCSAFHRWBase):
 
     def available_datasets(self, configured_datasets=None):
         """Form the names for the available datasets."""
+        yield from super().available_datasets(configured_datasets)
         for dset in POST_V2025_DATASETS:
             dset_name = dset
             if dset == "lon":
