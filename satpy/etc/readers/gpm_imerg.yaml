@@ -14,32 +14,39 @@ file_types:
         file_patterns: ['3B-HHR.MS.MRG.3IMERG.{date:%Y%m%d}-S{start_time:%H%M%S}-E{end_time:%H%M%S}.{sequence:4s}.{version_id:4s}.HDF5',
                         '3B-HHR-E.MS.MRG.3IMERG.{date:%Y%m%d}-S{start_time:%H%M%S}-E{end_time:%H%M%S}.{sequence:4s}.{version_id:4s}.RT-H5',
                         '3B-HHR-L.MS.MRG.3IMERG.{date:%Y%m%d}-S{start_time:%H%M%S}-E{end_time:%H%M%S}.{sequence:4s}.{version_id:4s}.RT-H5']
+# Where file_key has two entries, the first is the variable in V06 files and the second the one in V07 files
 datasets:
   HQobservationTime:
     name: HQobservationTime
+    file_key: [HQobservationTime, Intermediate/MWobservationTime]
     resolution: 0.1
     file_type: gpm_imerg_h5
     units: minutes
   HQprecipitation:
     name: HQprecipitation
+    file_key: [HQprecipitation, Intermediate/MWprecipitation]
     resolution: 3000
     file_type: gpm_imerg_h5
     units: mm/hr
   HQprecipSource:
     name: HQprecipSource
+    file_key: [HQprecipSource, Intermediate/MWprecipSource]
     resolution: 0.1
     file_type: gpm_imerg_h5
   IRkalmanFilterWeight:
     name: IRkalmanFilterWeight
+    file_key: [IRkalmanFilterWeight, Intermediate/IRinfluence]
     resolution: 0.1
     file_type: gpm_imerg_h5
   IRprecipitation:
     name: IRprecipitation
+    file_key: [IRprecipitation, Intermediate/IRprecipitation]
     resolution: 0.1
     file_type: gpm_imerg_h5
     units: mm/hr
   precipitationCal:
     name: precipitationCal
+    file_key: [precipitationCal, precipitation]
     resolution: 0.1
     file_type: gpm_imerg_h5
     units: mm/hr
@@ -49,6 +56,7 @@ datasets:
     file_type: gpm_imerg_h5
   precipitationUncal:
     name: precipitationUncal
+    file_key: [precipitationUncal, Intermediate/precipitationUncal]
     resolution: 0.1
     file_type: gpm_imerg_h5
     units: mm/hr
