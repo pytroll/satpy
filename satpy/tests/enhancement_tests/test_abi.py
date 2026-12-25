@@ -1,16 +1,15 @@
 """Unit testing for the ABI enhancement functions."""
 
-import unittest
 
 import dask.array as da
 import numpy as np
 import xarray as xr
 
 
-class TestABIEnhancement(unittest.TestCase):
+class TestABIEnhancement:
     """Test the ABI enhancement functions."""
 
-    def setUp(self):
+    def setup_method(self):
         """Create fake data for the tests."""
         data = da.linspace(0, 1, 16).reshape((4, 4))
         self.da = xr.DataArray(data, dims=("y", "x"), attrs={"test": "test"})

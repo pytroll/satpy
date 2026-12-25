@@ -134,8 +134,8 @@ satpy/
 - **Do not build dask arrays out of delayed objects.** To wrap a non-dask-friendly function, use
   `da.map_blocks` / `da.map_overlap` / `da.blockwise`, not `dask.delayed` + `da.from_delayed`.
   Modern dask pays a real performance penalty for mixing delayed objects with dask arrays, and Satpy
-  is migrating away from the pattern; the few remaining uses (`satpy/readers/eps_l1b.py`,
-  `aapp_l1b.py`, `readers/core/hrit.py`, `writers/mitiff.py`) are legacy, not examples to copy.
+  is migrating away from the pattern. The remaining uses in `satpy/readers/core/hrit.py` and
+  `satpy/writers/mitiff.py` are legacy.
   This does **not** apply to `Delayed` as a *return* type from `save_datasets(compute=False)`, which
   is the intended writer API (see `satpy/writers/core/compute.py`).
 - Prefer `np.float32`. Use `.where(cond, np.float32(np.nan))` to avoid silent float64 upcasting.
@@ -198,9 +198,10 @@ work on a normal dev machine without that data.
 
 ## Testing
 
-- pytest, not `unittest`. A `TestCase` → pytest migration is in progress (~43 of 122 reader test
-  files still use `unittest.TestCase`). Write new tests as plain functions with fixtures; if a class
-  is warranted, use a bare class with `setup_method`/`teardown_method`, not `TestCase`.
+- pytest, not `unittest`. No test class subclasses `unittest.TestCase` any more, but many converted
+  classes still rely on `setup_method`/`teardown_method` state instead of fixtures. Write new tests as
+  plain functions with fixtures; if a class is warranted, use a bare class named `Test*` (pytest
+  does not collect other names) with `setup_method`/`teardown_method`, not `TestCase`.
 - Preferred reader-test pattern: write a real file to `tmp_path`, then load it through the real
   reader via `load_readers([...], "<reader_name>")`. `satpy/tests/reader_tests/test_abi_l1b.py` is
   the model. The legacy alternative is the fake file-handler swap-in (`FakeNetCDF4FileHandler` in

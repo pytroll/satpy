@@ -3,6 +3,8 @@
 from tempfile import mkstemp
 from unittest import mock
 
+import dask
+import dask.array as da
 import numpy as np
 import pytest
 import xarray as xr
@@ -10,7 +12,7 @@ import xarray as xr
 import satpy
 from satpy._config import get_config_path
 from satpy.readers import eps_l1b as eps
-from satpy.tests.utils import make_dataid
+from satpy.tests.utils import assert_maximum_dask_computes, make_dataid
 
 # NOTE:
 # The following fixtures are not defined in this file, but are used and injected by Pytest:
@@ -49,12 +51,13 @@ def create_sections(structure):
 class BaseTestCaseEPSL1B():
     """Base class for EPS l1b test case."""
 
-    def _create_structure(self):
+    @classmethod
+    def _create_structure(cls):
         structure = [(1, ("mphr", 0)), (1, ("sphr", 0)), (11, ("ipr", 0)),
                      (1, ("geadr", 1)), (1, ("geadr", 2)), (1, ("geadr", 3)),
                      (1, ("geadr", 4)), (1, ("geadr", 5)), (1, ("geadr", 6)),
                      (1, ("geadr", 7)), (1, ("giadr", 1)), (1, ("giadr", 2)),
-                     (1, ("veadr", 1)), (self.scan_lines, ("mdr", 2))]
+                     (1, ("veadr", 1)), (cls.scan_lines, ("mdr", 2))]
         sections = create_sections(structure)
         return sections
 
@@ -72,18 +75,19 @@ class TestEPSL1B(BaseTestCaseEPSL1B):
     earth_views = 2048
 
     @pytest.fixture(scope="class")
-    def file_handler(self, tmp_dir):
+    @classmethod
+    def file_handler(cls, tmp_dir):
         """Set up the tests."""
         # ipr is not present in the xml format ?
 
-        sections = self._create_structure()
+        sections = cls._create_structure()
         sections[("mphr", 0)]["TOTAL_MDR"] = (b"TOTAL_MDR                     =   " +
-                                              bytes(str(self.scan_lines), encoding="ascii") +
+                                              bytes(str(cls.scan_lines), encoding="ascii") +
                                               b"\n")
         sections[("mphr", 0)]["SPACECRAFT_ID"] = b"SPACECRAFT_ID                 = M03\n"
         sections[("mphr", 0)]["INSTRUMENT_ID"] = b"INSTRUMENT_ID                 = AVHR\n"
         sections[("sphr", 0)]["EARTH_VIEWS_PER_SCANLINE"] = (b"EARTH_VIEWS_PER_SCANLINE      =  " +
-                                                             bytes(str(self.earth_views), encoding="ascii") +
+                                                             bytes(str(cls.earth_views), encoding="ascii") +
                                                              b"\n")
         sections[("sphr", 0)]["NAV_SAMPLE_RATE"] = b"NAV_SAMPLE_RATE               =  20\n"
 
@@ -199,6 +203,37 @@ class TestEPSL1B(BaseTestCaseEPSL1B):
             assert np.allclose(sun_zen_np1, sun_zen_np2)
 
 
+def test_navigation_by_scanline():
+    """A slice needs only its scanline block and one interpolation for both coordinates."""
+    from geotiepoints import metop20kmto1km
+
+    reader = eps.EPSAVHRRFile("test", {"start_time": "now", "end_time": "later"}, {})
+    reader.scanlines = 5
+    reader.pixels = 2048
+    lon = np.linspace(10, 30, 105) + np.arange(5)[:, None]
+    lat = 60 - lon
+    locations = da.from_array(np.stack([lat, lon], axis=-1), chunks=(2, -1, -1))
+    fields = {"EARTH_LOCATION_FIRST": locations[:, 0],
+              "EARTH_LOCATIONS": locations[:, 1:-1],
+              "EARTH_LOCATION_LAST": locations[:, -1],
+              "NAV_SAMPLE_RATE": 20}
+    with (
+        mock.patch.object(eps.EPSAVHRRFile, "__getitem__", side_effect=fields.__getitem__),
+        mock.patch("geotiepoints.metop20kmto1km", wraps=metop20kmto1km) as interpolate,
+    ):
+        with assert_maximum_dask_computes(0):
+            lons, lats = reader.get_full_lonlats()
+        interpolate.assert_not_called()
+        actual_lon, actual_lat = dask.compute(lons[-1:], lats[-1:])
+        interpolate.assert_called_once()
+        assert interpolate.call_args.args[0].shape == (1, 105)
+
+    assert lons.chunks == lats.chunks == ((2, 2, 1), (2048,))
+    expected_lon, expected_lat = metop20kmto1km(lon[-1:], lat[-1:])
+    np.testing.assert_allclose(actual_lon, expected_lon)
+    np.testing.assert_allclose(actual_lat, expected_lat)
+
+
 class TestWrongScanlinesEPSL1B(BaseTestCaseEPSL1B):
     """Test the filehandler on a corrupt file."""
 
@@ -206,18 +241,19 @@ class TestWrongScanlinesEPSL1B(BaseTestCaseEPSL1B):
     earth_views = 2048
 
     @pytest.fixture(scope="class")
-    def file_handler(self, tmp_dir):
+    @classmethod
+    def file_handler(cls, tmp_dir):
         """Set up the tests."""
         # ipr is not present in the xml format ?
 
-        sections = self._create_structure()
+        sections = cls._create_structure()
         sections[("mphr", 0)]["TOTAL_MDR"] = (b"TOTAL_MDR                     =   " +
-                                              bytes(str(self.scan_lines - 2), encoding="ascii") +
+                                              bytes(str(cls.scan_lines - 2), encoding="ascii") +
                                               b"\n")
         sections[("mphr", 0)]["SPACECRAFT_ID"] = b"SPACECRAFT_ID                 = M03\n"
         sections[("mphr", 0)]["INSTRUMENT_ID"] = b"INSTRUMENT_ID                 = AVHR\n"
         sections[("sphr", 0)]["EARTH_VIEWS_PER_SCANLINE"] = (b"EARTH_VIEWS_PER_SCANLINE      =  " +
-                                                             bytes(str(self.earth_views), encoding="ascii") +
+                                                             bytes(str(cls.earth_views), encoding="ascii") +
                                                              b"\n")
         sections[("sphr", 0)]["NAV_SAMPLE_RATE"] = b"NAV_SAMPLE_RATE               =  20\n"
         _fd, fname = mkstemp(dir=tmp_dir)

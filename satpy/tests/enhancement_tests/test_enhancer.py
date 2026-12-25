@@ -95,7 +95,8 @@ class _BaseCustomEnhancementConfigTests:
     TEST_CONFIGS: dict[str, str] = {}
 
     @pytest.fixture(scope="class", autouse=True)
-    def test_configs_path(self, tmp_path_factory):
+    @classmethod
+    def test_configs_path(cls, tmp_path_factory):
         """Create test enhancement configuration files in a temporary directory.
 
         The root temporary directory is changed to and returned.
@@ -105,7 +106,7 @@ class _BaseCustomEnhancementConfigTests:
         tmp_path = tmp_path_factory.mktemp("config")
         os.chdir(tmp_path)
 
-        for fn, content in self.TEST_CONFIGS.items():
+        for fn, content in cls.TEST_CONFIGS.items():
             config_rel_dir = os.path.dirname(fn)
             if config_rel_dir:
                 os.makedirs(config_rel_dir, exist_ok=True)

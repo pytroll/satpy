@@ -9,17 +9,18 @@ Options for loading:
 https://nwp-saf.eumetsat.int/site/download/documentation/aapp/NWPSAF-MF-UD-003_Formats_v8.0.pdf
 """
 
-import datetime as dt
 import functools
 import logging
 
 import dask.array as da
 import numpy as np
-import xarray as xr
-from dask import delayed
 
-from satpy.readers.core.file_handlers import BaseFileHandler
-from satpy.utils import get_chunk_size_limit
+from satpy.readers.core.aapp import AAPPL1BaseFileHandler, create_xarray
+from satpy.utils import get_chunk_size_limit, import_error_helper
+
+with import_error_helper("python-geotiepoints"):
+    from geotiepoints.geointerpolator import GeoInterpolator
+    from geotiepoints.interpolator import Interpolator
 
 CHANNEL_DTYPE = np.float32
 
@@ -52,96 +53,6 @@ AVHRR_PLATFORM_IDS2NAMES = {4: "NOAA-15",
                             12: "Metop-A",
                             13: "Metop-C",
                             14: "Metop simulator"}
-
-
-def create_xarray(arr):
-    """Create an `xarray.DataArray`."""
-    res = xr.DataArray(arr, dims=["y", "x"])
-    return res
-
-
-class AAPPL1BaseFileHandler(BaseFileHandler):
-    """A base file handler for the AAPP level-1 formats."""
-
-    def __init__(self, filename, filename_info, filetype_info):
-        """Initialize AAPP level-1 file handler object."""
-        super().__init__(filename, filename_info, filetype_info)
-
-        self.channels = None
-        self.units = None
-        self.sensor = "unknown"
-
-        self._data = None
-        self._header = None
-        self.area = None
-
-        self._channel_names = []
-        self._angle_names = []
-
-    def _set_filedata_layout(self):
-        """Set the file data type/layout."""
-        self._header_offset = 0
-        self._scan_type = np.dtype([("siteid", "<i2")])
-        self._header_type = np.dtype([("siteid", "<i2")])
-
-    @property
-    def start_time(self):
-        """Get the time of the first observation."""
-        return dt.datetime(self._data["scnlinyr"][0], 1, 1) + dt.timedelta(
-            days=int(self._data["scnlindy"][0]) - 1,
-            milliseconds=int(self._data["scnlintime"][0]))
-
-    @property
-    def end_time(self):
-        """Get the time of the final observation."""
-        return dt.datetime(self._data["scnlinyr"][-1], 1, 1) + dt.timedelta(
-            days=int(self._data["scnlindy"][-1]) - 1,
-            milliseconds=int(self._data["scnlintime"][-1]))
-
-    def _update_dataset_attributes(self, dataset, key, info):
-        dataset.attrs.update({"platform_name": self.platform_name,
-                              "sensor": self.sensor})
-        dataset.attrs.update(key.to_dict())
-        for meta_key in ("standard_name", "units"):
-            if meta_key in info:
-                dataset.attrs.setdefault(meta_key, info[meta_key])
-
-    def _get_platform_name(self, platform_names_lookup):
-        """Get the platform name from the file header."""
-        self.platform_name = platform_names_lookup.get(self._header["satid"][0], None)
-        if self.platform_name is None:
-            raise ValueError("Unsupported platform ID: %d" % self.header["satid"])
-
-    def read(self):
-        """Read the data."""
-        tic = dt.datetime.now()
-        header = np.memmap(self.filename, dtype=self._header_type, mode="r", shape=(1, ))
-        data = np.memmap(self.filename, dtype=self._scan_type, offset=self._header_offset, mode="r")
-        logger.debug("Reading time %s", str(dt.datetime.now() - tic))
-
-        self._header = header
-        self._data = data
-
-    def _calibrate_active_channel_data(self, key):
-        """Calibrate active channel data only."""
-        raise NotImplementedError("This should be implemented in the sub class")
-
-    def get_dataset(self, key, info):
-        """Get a dataset from the file."""
-        if key["name"] in self._channel_names:
-            dataset = self._calibrate_active_channel_data(key)
-            if dataset is None:
-                return None
-        elif key["name"] in ["longitude", "latitude"]:
-            dataset = self.navigate(key["name"])
-            dataset.attrs = info
-        elif key["name"] in self._angle_names:
-            dataset = self.get_angles(key["name"])
-        else:
-            raise ValueError("Not a supported dataset: %s", key["name"])
-
-        self._update_dataset_attributes(dataset, key, info)
-        return dataset
 
 
 class AVHRRAAPPL1BFile(AAPPL1BaseFileHandler):
@@ -237,35 +148,27 @@ class AVHRRAAPPL1BFile(AAPPL1BaseFileHandler):
         return sunz40km, satz40km, azidiff40km
 
     def _interpolate_arrays(self, *input_arrays, geolocation=False):
-        lines = input_arrays[0].shape[0]
-        try:
-            interpolator = self._create_40km_interpolator(lines, *input_arrays, geolocation=geolocation)
-        except ImportError:
-            logger.warning("Could not interpolate, python-geotiepoints missing.")
-            output_arrays = input_arrays
-        else:
-            output_delayed = delayed(interpolator.interpolate, nout=3)()
-            output_arrays = [da.from_delayed(out_array, (lines, 2048), in_array.dtype)
-                             for in_array, out_array in zip(input_arrays, output_delayed)]
-        return output_arrays
+        # GeoInterpolator accounts for longitude wrapping at the date line.
+        interpolator = GeoInterpolator if geolocation else Interpolator
+        # Match the channel chunks along track. Each scanline needs all its tie points.
+        line_chunks = get_aapp_chunks((input_arrays[0].shape[0], 2048))[0]
+        arrays = [da.from_array(arr, chunks=(line_chunks, -1)) for arr in input_arrays]
+        signature = "(n),(n)->(p),(p)" if geolocation else "(n),(n),(n)->(p),(p),(p)"
+        return da.apply_gufunc(
+            self._interpolate_40km_to_1km, signature, *arrays, interpolator=interpolator,
+            output_sizes={"p": 2048}, output_dtypes=[arr.dtype for arr in arrays],
+        )
 
     @staticmethod
-    def _create_40km_interpolator(lines, *arrays_40km, geolocation=False):
-        if geolocation:
-            # Slower but accurate at datum line
-            from geotiepoints.geointerpolator import GeoInterpolator as Interpolator
-        else:
-            from geotiepoints.interpolator import Interpolator
+    def _interpolate_40km_to_1km(*arrays_40km, interpolator):
         cols40km = np.arange(24, 2048, 40)
         cols1km = np.arange(2048)
-        rows40km = np.arange(lines)
-        rows1km = np.arange(lines)
+        rows = np.arange(arrays_40km[0].shape[0])
         along_track_order = 1
         cross_track_order = 3
-        satint = Interpolator(
-            arrays_40km, (rows40km, cols40km),
-            (rows1km, cols1km), along_track_order, cross_track_order)
-        return satint
+        satint = interpolator(
+            arrays_40km, (rows, cols40km), (rows, cols1km), along_track_order, cross_track_order)
+        return tuple(satint.interpolate())
 
     def navigate(self, coordinate_id):
         """Get the longitudes and latitudes of the scene."""

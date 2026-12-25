@@ -5,152 +5,135 @@ reader:
   description: GeoTIFF reader for Landsat-7 ETM+ L1 data.
   status: Beta
   supports_fsspec: true
-  sensors: etm+
+  sensors: [etm+]
   default_channels: []
   reader: !!python/name:satpy.readers.core.yaml_reader.FileYAMLReader
-  data_identification_keys:
-    name:
-      required: true
-    wavelength:
-      type: !!python/name:satpy.dataset.dataid.WavelengthRange
-    resolution:
-      transitive: false
-    calibration:
-      enum:
-        - reflectance
-        - brightness_temperature
-        - radiance
-        - counts
-      transitive: true
-    modifiers:
-      default: []
-      type: !!python/name:satpy.dataset.dataid.ModifierTuple
 
 file_types:
     # Spectral bands
     granule_B1:
-        file_reader: !!python/name:satpy.readers.core.landsat.ETMCHReader
-        file_patterns: ['{platform_type:1s}{data_type:1s}{spacecraft_id:2s}_{process_level_correction:4s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_B1.TIF']
+        file_reader: !!python/name:satpy.readers.core.landsat.ETML1FileHandler
+        file_patterns: ['LE07_L1{correction_level:2s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_B1.TIF']
         requires: [l1_metadata]
 
     granule_B2:
-        file_reader: !!python/name:satpy.readers.core.landsat.ETMCHReader
-        file_patterns: ['{platform_type:1s}{data_type:1s}{spacecraft_id:2s}_{process_level_correction:4s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_B2.TIF']
+        file_reader: !!python/name:satpy.readers.core.landsat.ETML1FileHandler
+        file_patterns: ['LE07_L1{correction_level:2s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_B2.TIF']
         requires: [l1_metadata]
 
     granule_B3:
-        file_reader: !!python/name:satpy.readers.core.landsat.ETMCHReader
-        file_patterns: ['{platform_type:1s}{data_type:1s}{spacecraft_id:2s}_{process_level_correction:4s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_B3.TIF']
+        file_reader: !!python/name:satpy.readers.core.landsat.ETML1FileHandler
+        file_patterns: ['LE07_L1{correction_level:2s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_B3.TIF']
         requires: [l1_metadata]
 
     granule_B4:
-        file_reader: !!python/name:satpy.readers.core.landsat.ETMCHReader
-        file_patterns: ['{platform_type:1s}{data_type:1s}{spacecraft_id:2s}_{process_level_correction:4s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_B4.TIF']
+        file_reader: !!python/name:satpy.readers.core.landsat.ETML1FileHandler
+        file_patterns: ['LE07_L1{correction_level:2s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_B4.TIF']
         requires: [l1_metadata]
 
     granule_B5:
-        file_reader: !!python/name:satpy.readers.core.landsat.ETMCHReader
-        file_patterns: ['{platform_type:1s}{data_type:1s}{spacecraft_id:2s}_{process_level_correction:4s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_B5.TIF']
+        file_reader: !!python/name:satpy.readers.core.landsat.ETML1FileHandler
+        file_patterns: ['LE07_L1{correction_level:2s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_B5.TIF']
         requires: [l1_metadata]
 
     granule_B7:
-        file_reader: !!python/name:satpy.readers.core.landsat.ETMCHReader
-        file_patterns: ['{platform_type:1s}{data_type:1s}{spacecraft_id:2s}_{process_level_correction:4s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_B7.TIF']
+        file_reader: !!python/name:satpy.readers.core.landsat.ETML1FileHandler
+        file_patterns: ['LE07_L1{correction_level:2s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_B7.TIF']
         requires: [l1_metadata]
 
     granule_B8:
-        file_reader: !!python/name:satpy.readers.core.landsat.ETMCHReader
-        file_patterns: ['{platform_type:1s}{data_type:1s}{spacecraft_id:2s}_{process_level_correction:4s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_B8.TIF']
+        file_reader: !!python/name:satpy.readers.core.landsat.ETML1FileHandler
+        file_patterns: ['LE07_L1{correction_level:2s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_B8.TIF']
         requires: [l1_metadata]
 
     # Thermal bands
     granule_B6_VCID_1:
-        file_reader: !!python/name:satpy.readers.core.landsat.ETMCHReader
-        file_patterns: ['{platform_type:1s}{data_type:1s}{spacecraft_id:2s}_{process_level_correction:4s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_B6_VCID_1.TIF']
+        file_reader: !!python/name:satpy.readers.core.landsat.ETML1FileHandler
+        file_patterns: ['LE07_L1{correction_level:2s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_B6_VCID_1.TIF']
         requires: [l1_metadata]
 
     granule_B6_VCID_2:
-        file_reader: !!python/name:satpy.readers.core.landsat.ETMCHReader
-        file_patterns: ['{platform_type:1s}{data_type:1s}{spacecraft_id:2s}_{process_level_correction:4s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_B6_VCID_2.TIF']
+        file_reader: !!python/name:satpy.readers.core.landsat.ETML1FileHandler
+        file_patterns: ['LE07_L1{correction_level:2s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_B6_VCID_2.TIF']
         requires: [l1_metadata]
 
     # Geometry datasets
     granule_sza:
-        file_reader: !!python/name:satpy.readers.core.landsat.ETMCHReader
-        file_patterns: ['{platform_type:1s}{data_type:1s}{spacecraft_id:2s}_{process_level_correction:4s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_SZA.TIF']
+        file_reader: !!python/name:satpy.readers.core.landsat.ETML1FileHandler
+        file_patterns: ['LE07_L1{correction_level:2s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_SZA.TIF']
         requires: [l1_metadata]
     granule_saa:
-        file_reader: !!python/name:satpy.readers.core.landsat.ETMCHReader
-        file_patterns: ['{platform_type:1s}{data_type:1s}{spacecraft_id:2s}_{process_level_correction:4s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_SAA.TIF']
+        file_reader: !!python/name:satpy.readers.core.landsat.ETML1FileHandler
+        file_patterns: ['LE07_L1{correction_level:2s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_SAA.TIF']
         requires: [l1_metadata]
     granule_vza:
-        file_reader: !!python/name:satpy.readers.core.landsat.ETMCHReader
-        file_patterns: ['{platform_type:1s}{data_type:1s}{spacecraft_id:2s}_{process_level_correction:4s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_VZA.TIF']
+        file_reader: !!python/name:satpy.readers.core.landsat.ETML1FileHandler
+        file_patterns: ['LE07_L1{correction_level:2s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_VZA.TIF']
         requires: [l1_metadata]
     granule_vaa:
-        file_reader: !!python/name:satpy.readers.core.landsat.ETMCHReader
-        file_patterns: ['{platform_type:1s}{data_type:1s}{spacecraft_id:2s}_{process_level_correction:4s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_VAA.TIF']
+        file_reader: !!python/name:satpy.readers.core.landsat.ETML1FileHandler
+        file_patterns: ['LE07_L1{correction_level:2s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_VAA.TIF']
         requires: [l1_metadata]
 
     # Gap masks
     granule_B1_GM:
-        file_reader: !!python/name:satpy.readers.core.landsat.ETMCHReader
-        file_patterns: ['{platform_type:1s}{data_type:1s}{spacecraft_id:2s}_{process_level_correction:4s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_GM_B1.TIF']
+        file_reader: !!python/name:satpy.readers.core.landsat.ETML1FileHandler
+        file_patterns: ['LE07_L1{correction_level:2s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_GM_B1.TIF']
         requires: [l1_metadata]
 
     granule_B2_GM:
-        file_reader: !!python/name:satpy.readers.core.landsat.ETMCHReader
-        file_patterns: ['{platform_type:1s}{data_type:1s}{spacecraft_id:2s}_{process_level_correction:4s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_GM_B2.TIF']
+        file_reader: !!python/name:satpy.readers.core.landsat.ETML1FileHandler
+        file_patterns: ['LE07_L1{correction_level:2s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_GM_B2.TIF']
         requires: [l1_metadata]
 
     granule_B3_GM:
-        file_reader: !!python/name:satpy.readers.core.landsat.ETMCHReader
-        file_patterns: ['{platform_type:1s}{data_type:1s}{spacecraft_id:2s}_{process_level_correction:4s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_GM_B3.TIF']
+        file_reader: !!python/name:satpy.readers.core.landsat.ETML1FileHandler
+        file_patterns: ['LE07_L1{correction_level:2s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_GM_B3.TIF']
         requires: [l1_metadata]
 
     granule_B4_GM:
-        file_reader: !!python/name:satpy.readers.core.landsat.ETMCHReader
-        file_patterns: ['{platform_type:1s}{data_type:1s}{spacecraft_id:2s}_{process_level_correction:4s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_GM_B4.TIF']
+        file_reader: !!python/name:satpy.readers.core.landsat.ETML1FileHandler
+        file_patterns: ['LE07_L1{correction_level:2s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_GM_B4.TIF']
         requires: [l1_metadata]
 
     granule_B5_GM:
-        file_reader: !!python/name:satpy.readers.core.landsat.ETMCHReader
-        file_patterns: ['{platform_type:1s}{data_type:1s}{spacecraft_id:2s}_{process_level_correction:4s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_GM_B5.TIF']
+        file_reader: !!python/name:satpy.readers.core.landsat.ETML1FileHandler
+        file_patterns: ['LE07_L1{correction_level:2s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_GM_B5.TIF']
         requires: [l1_metadata]
 
     granule_B6_VCID_1_GM:
-        file_reader: !!python/name:satpy.readers.core.landsat.ETMCHReader
-        file_patterns: ['{platform_type:1s}{data_type:1s}{spacecraft_id:2s}_{process_level_correction:4s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_GM_B6_VCID_1.TIF']
+        file_reader: !!python/name:satpy.readers.core.landsat.ETML1FileHandler
+        file_patterns: ['LE07_L1{correction_level:2s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_GM_B6_VCID_1.TIF']
         requires: [l1_metadata]
 
     granule_B6_VCID_2_GM:
-        file_reader: !!python/name:satpy.readers.core.landsat.ETMCHReader
-        file_patterns: ['{platform_type:1s}{data_type:1s}{spacecraft_id:2s}_{process_level_correction:4s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_GM_B6_VCID_2.TIF']
+        file_reader: !!python/name:satpy.readers.core.landsat.ETML1FileHandler
+        file_patterns: ['LE07_L1{correction_level:2s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_GM_B6_VCID_2.TIF']
         requires: [l1_metadata]
 
     granule_B7_GM:
-        file_reader: !!python/name:satpy.readers.core.landsat.ETMCHReader
-        file_patterns: ['{platform_type:1s}{data_type:1s}{spacecraft_id:2s}_{process_level_correction:4s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_GM_B7.TIF']
+        file_reader: !!python/name:satpy.readers.core.landsat.ETML1FileHandler
+        file_patterns: ['LE07_L1{correction_level:2s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_GM_B7.TIF']
         requires: [l1_metadata]
 
     granule_B8_GM:
-        file_reader: !!python/name:satpy.readers.core.landsat.ETMCHReader
-        file_patterns: ['{platform_type:1s}{data_type:1s}{spacecraft_id:2s}_{process_level_correction:4s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_GM_B8.TIF']
+        file_reader: !!python/name:satpy.readers.core.landsat.ETML1FileHandler
+        file_patterns: ['LE07_L1{correction_level:2s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_GM_B8.TIF']
         requires: [l1_metadata]
 
     # QA Variables
     granule_qa:
-        file_reader: !!python/name:satpy.readers.core.landsat.ETMCHReader
-        file_patterns: ['{platform_type:1s}{data_type:1s}{spacecraft_id:2s}_{process_level_correction:4s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_QA.TIF', '{platform_type:1s}{data_type:1s}{spacecraft_id:2s}_{process_level_correction:4s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_QA_PIXEL.TIF']
+        file_reader: !!python/name:satpy.readers.core.landsat.ETML1FileHandler
+        file_patterns: ['LE07_L1{correction_level:2s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_QA.TIF', 'LE07_L1{correction_level:2s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_QA_PIXEL.TIF']
         requires: [l1_metadata]
     granule_qa_radsat:
-        file_reader: !!python/name:satpy.readers.core.landsat.ETMCHReader
-        file_patterns: ['{platform_type:1s}{data_type:1s}{spacecraft_id:2s}_{process_level_correction:4s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category}_QA_RADSAT.TIF']
+        file_reader: !!python/name:satpy.readers.core.landsat.ETML1FileHandler
+        file_patterns: ['LE07_L1{correction_level:2s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_QA_RADSAT.TIF']
         requires: [l1_metadata]
 
     l1_metadata:
-        file_reader: !!python/name:satpy.readers.core.landsat.LandsatL1MDReader
-        file_patterns: ['{platform_type:1s}{data_type:1s}{spacecraft_id:2s}_{process_level_correction:4s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category}_MTL.xml']
+        file_reader: !!python/name:satpy.readers.core.landsat.LandsatL1MetadataFileHandler
+        file_patterns: ['LE07_L1{correction_level:2s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_MTL.xml']
 
 datasets:
   B1:
@@ -159,8 +142,13 @@ datasets:
     wavelength: [0.441, 0.477, 0.514]
     resolution: 30
     calibration:
+      # 8< v1.0
       reflectance:
         standard_name: toa_bidirectional_reflectance
+        units: "%"
+      # >8 v1.0
+      unnormalized_reflectance:
+        standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
       radiance:
         standard_name: toa_outgoing_radiance_per_unit_wavelength
@@ -169,6 +157,7 @@ datasets:
         standard_name: counts
         units: "1"
     file_type: granule_B1
+    fill_value: 0
 
   B2:
     name: B2
@@ -176,8 +165,13 @@ datasets:
     wavelength: [0.519, 0.560, 0.601]
     resolution: 30
     calibration:
+      # 8< v1.0
       reflectance:
         standard_name: toa_bidirectional_reflectance
+        units: "%"
+      # >8 v1.0
+      unnormalized_reflectance:
+        standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
       radiance:
         standard_name: toa_outgoing_radiance_per_unit_wavelength
@@ -186,6 +180,7 @@ datasets:
         standard_name: counts
         units: "1"
     file_type: granule_B2
+    fill_value: 0
 
   B3:
     name: B3
@@ -193,8 +188,13 @@ datasets:
     wavelength: [0.631, 0.661, 0.692]
     resolution: 30
     calibration:
+      # 8< v1.0
       reflectance:
         standard_name: toa_bidirectional_reflectance
+        units: "%"
+      # >8 v1.0
+      unnormalized_reflectance:
+        standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
       radiance:
         standard_name: toa_outgoing_radiance_per_unit_wavelength
@@ -203,6 +203,7 @@ datasets:
         standard_name: counts
         units: "1"
     file_type: granule_B3
+    fill_value: 0
 
   B4:
     name: B4
@@ -210,8 +211,13 @@ datasets:
     wavelength: [0.772, 0.835, 0.898]
     resolution: 30
     calibration:
+      # 8< v1.0
       reflectance:
         standard_name: toa_bidirectional_reflectance
+        units: "%"
+      # >8 v1.0
+      unnormalized_reflectance:
+        standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
       radiance:
         standard_name: toa_outgoing_radiance_per_unit_wavelength
@@ -220,6 +226,7 @@ datasets:
         standard_name: counts
         units: "1"
     file_type: granule_B4
+    fill_value: 0
 
   B5:
     name: B5
@@ -227,8 +234,13 @@ datasets:
     wavelength: [1.547, 1.648, 1.749]
     resolution: 30
     calibration:
+      # 8< v1.0
       reflectance:
         standard_name: toa_bidirectional_reflectance
+        units: "%"
+      # >8 v1.0
+      unnormalized_reflectance:
+        standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
       radiance:
         standard_name: toa_outgoing_radiance_per_unit_wavelength
@@ -237,6 +249,7 @@ datasets:
         standard_name: counts
         units: "1"
     file_type: granule_B5
+    fill_value: 0
 
   B7:
     name: B7
@@ -244,8 +257,13 @@ datasets:
     wavelength: [2.064, 2.204, 2.345]
     resolution: 30
     calibration:
+      # 8< v1.0
       reflectance:
         standard_name: toa_bidirectional_reflectance
+        units: "%"
+      # >8 v1.0
+      unnormalized_reflectance:
+        standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
       radiance:
         standard_name: toa_outgoing_radiance_per_unit_wavelength
@@ -254,6 +272,7 @@ datasets:
         standard_name: counts
         units: "1"
     file_type: granule_B7
+    fill_value: 0
 
   B8:
     name: B8
@@ -261,8 +280,13 @@ datasets:
     wavelength: [0.520, 0.710, 0.900]
     resolution: 15
     calibration:
+      # 8< v1.0
       reflectance:
         standard_name: toa_bidirectional_reflectance
+        units: "%"
+      # >8 v1.0
+      unnormalized_reflectance:
+        standard_name: product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units: "%"
       radiance:
         standard_name: toa_outgoing_radiance_per_unit_wavelength
@@ -271,6 +295,7 @@ datasets:
         standard_name: counts
         units: "1"
     file_type: granule_B8
+    fill_value: 0
 
   # Thermal bands
   B6_VCID_1:
@@ -289,6 +314,7 @@ datasets:
         standard_name: counts
         units: "1"
     file_type: granule_B6_VCID_1
+    fill_value: 0
 
   B6_VCID_2:
     name: B6_VCID_2
@@ -306,6 +332,7 @@ datasets:
         standard_name: counts
         units: "1"
     file_type: granule_B6_VCID_2
+    fill_value: 0
 
   # QA Variables
   qa:
@@ -313,12 +340,14 @@ datasets:
     sensor: etm+
     resolution: 30
     file_type: granule_qa
+    fill_value: 1
 
   qa_radsat:
     name: qa_radsat
     sensor: etm+
     resolution: 30
     file_type: granule_qa_radsat
+    fill_value: null
 
   # Angles datasets
   solar_zenith_angle:
@@ -328,6 +357,7 @@ datasets:
     resolution: 30
     units: "degrees"
     file_type: granule_sza
+    fill_value: 0
 
   solar_azimuth_angle:
     name: solar_azimuth_angle
@@ -336,6 +366,7 @@ datasets:
     resolution: 30
     units: "degrees"
     file_type: granule_saa
+    fill_value: 0
 
   satellite_zenith_angle:
     name: satellite_zenith_angle
@@ -344,6 +375,7 @@ datasets:
     resolution: 30
     units: "degrees"
     file_type: granule_vza
+    fill_value: 0
 
   satellite_azimuth_angle:
     name: satellite_azimuth_angle
@@ -352,6 +384,7 @@ datasets:
     resolution: 30
     units: "degrees"
     file_type: granule_vaa
+    fill_value: 0
 
   # Gap masks
   B1_GM:
@@ -359,42 +392,49 @@ datasets:
     sensor: etm+
     resolution: 30
     file_type: granule_B1_GM
+    fill_value: 0
 
   B2_GM:
     name: B2_GM
     sensor: etm+
     resolution: 30
     file_type: granule_B2_GM
+    fill_value: 0
 
   B3_GM:
     name: B3_GM
     sensor: etm+
     resolution: 30
     file_type: granule_B3_GM
+    fill_value: 0
 
   B4_GM:
     name: B4_GM
     sensor: etm+
     resolution: 30
     file_type: granule_B4_GM
+    fill_value: 0
 
   B5_GM:
     name: B5_GM
     sensor: etm+
     resolution: 30
     file_type: granule_B5_GM
+    fill_value: 0
 
   B6_VCID_1_GM:
     name: B6_VCID_1_GM
     sensor: etm+
     resolution: 30
     file_type: granule_B6_VCID_1_GM
+    fill_value: 0
 
   B6_VCID_2_GM:
     name: B6_VCID_2_GM
     sensor: etm+
     resolution: 30
     file_type: granule_B6_VCID_2_GM
+    fill_value: 0
 
 
   B7_GM:
@@ -402,9 +442,11 @@ datasets:
     sensor: etm+
     resolution: 30
     file_type: granule_B7_GM
+    fill_value: 0
 
   B8_GM:
     name: B8_GM
     sensor: etm+
     resolution: 15
     file_type: granule_B8_GM
+    fill_value: 0

@@ -1,7 +1,6 @@
 
 """Tests for modifiers in modifiers/atmosphere.py."""
 import datetime as dt
-import unittest
 from unittest import mock
 
 import dask.array as da
@@ -152,7 +151,7 @@ class TestPSPRayleighReflectance:
         return prereqs, opt_prereqs
 
 
-class TestPSPAtmosphericalCorrection(unittest.TestCase):
+class TestPSPAtmosphericalCorrection:
     """Test the pyspectral-based atmospheric correction modifier."""
 
     def test_call(self):

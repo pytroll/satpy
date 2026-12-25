@@ -1,9 +1,8 @@
 """Tests for SAR compositors."""
 
-import unittest
 
 
-class TestSARComposites(unittest.TestCase):
+class TestSARComposites:
     """Test SAR-specific composites."""
 
     def test_sar_ice(self):

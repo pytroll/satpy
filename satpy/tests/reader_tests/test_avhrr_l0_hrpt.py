@@ -11,6 +11,10 @@ from satpy.readers import hrpt
 from satpy.readers.hrpt import HRPTFile, scanline_dtype, time_seconds
 from satpy.tests.utils import make_dataid
 
+# Pygac's current default coefficients are still provisional, see
+# https://github.com/pytroll/pygac/pull/124
+pytestmark = pytest.mark.filterwarnings("ignore:Using CoeffStatus.PROVISIONAL:RuntimeWarning")
+
 NUMBER_OF_SCANS = 10
 SWATH_WIDTH = 2048
 

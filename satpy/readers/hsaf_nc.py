@@ -6,6 +6,10 @@ geostationary (GEO) infrared and low-Earth-orbit (LEO) microwave observations
 using the H SAF "Rapid Update" algorithm.
 
 Currently, this reader supports the following products:
+  * **H40B** – Precipitation rate at ground by blended FCI IR / LEO MW
+    precipitation over the Meteosat (0°) disk (MTG).
+  * **H42B** – Accumulated Precipitation rate at ground by blended FCI IR / LEO MW
+    precipitation over the Meteosat (0°) disk (MTG).
   * **H60/H60B** – Blended GEO/IR and LEO/MW instantaneous precipitation over
     the full Meteosat (0°) disk.
   * **H63** – Blended GEO/IR and LEO/MW instantaneous precipitation over the
@@ -27,6 +31,7 @@ import datetime as dt
 import logging
 
 import xarray as xr
+from pyproj import CRS
 
 from satpy.area import get_area_def
 from satpy.readers.core.file_handlers import BaseFileHandler
@@ -39,6 +44,7 @@ platform_translate = {"MSG1": "Meteosat-8",
                       "MSG2": "Meteosat-9",
                       "MSG3": "Meteosat-10",
                       "MSG4": "Meteosat-11",
+                      "MTG1": "Meteosat-12",
                       }
 
 CHUNK_SIZE = get_legacy_chunk_size()
@@ -51,7 +57,7 @@ class HSAFNCFileHandler(BaseFileHandler):
     - qind: quality index in percent
 
     The data is on a geostationary projection grid.
-    This file handler is tested with H SAF h60/h60b, h63 & h90 data in NetCDF
+    This file handler is tested with H SAF h60/h60b, h63, h90 & h40b data in NetCDF
     format.
     """
 
@@ -131,13 +137,14 @@ class HSAFNCFileHandler(BaseFileHandler):
         """Get the area definition of the band."""
         area_def = get_area_def(self._area_name)
 
-        if area_def.proj_dict["lon_0"] != self._lon_0:
+        crs_dict = area_def.crs.to_json_dict()
+        lon_0_param = next(param for param in crs_dict["conversion"]["parameters"]
+                           if param["name"] == "Longitude of natural origin")
+        if lon_0_param["value"] != self._lon_0:
             LOG.warning("Subsatellite longitude does not match the `lon_0` value in the AreaDefinition projection"
                         f" '{self._area_name}'. `lon_0` will now be adapted to the value from the loaded data.")
 
-            pdict_new = area_def.proj_dict.copy()
-            pdict_new["lon_0"] = self._lon_0
-
-            area_def = area_def.copy(projection=pdict_new)
+            lon_0_param["value"] = self._lon_0
+            area_def = area_def.copy(projection=CRS.from_json_dict(crs_dict))
 
         return area_def

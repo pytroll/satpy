@@ -1,5 +1,6 @@
 """Base classes and utilities for all readers configured by YAML files."""
 
+import datetime as dt
 import functools
 import glob
 import inspect
@@ -400,6 +401,9 @@ class GenericYAMLReader(AbstractYAMLReader):
                 fend = fend.replace(year=fstart.year,
                                     month=fstart.month,
                                     day=fstart.day)
+                if fend < fstart:
+                    # the file ends on the day after it starts
+                    fend += dt.timedelta(days=1)
                 filename_info["end_time"] = fend
             if self.metadata_matches(filename_info):
                 yield filename, filename_info
@@ -636,7 +640,7 @@ class FileYAMLReader(GenericYAMLReader, DataDownloadMixin):
         together. See that method's documentation for more information.
 
         Returns:
-            Generator of (bool, dict) where the boolean tells whether the
+            List of (bool, dict) where the boolean tells whether the
             current dataset is available from any of the file handlers. The
             boolean can also be None in the case where no loaded file handler
             is configured to load the dataset. The
@@ -649,11 +653,11 @@ class FileYAMLReader(GenericYAMLReader, DataDownloadMixin):
         # flatten all file handlers in to one list
         flat_fhs = (fh for fhs in self.file_handlers.values() for fh in fhs)
         id_values = list(self.all_ids.values())
-        configured_datasets = ((None, ds_info) for ds_info in id_values)
+        configured_datasets = [(None, ds_info) for ds_info in id_values]
         for fh in flat_fhs:
             # chain the 'available_datasets' methods together by calling the
-            # current file handler's method with the previous ones result
-            configured_datasets = fh.available_datasets(configured_datasets=configured_datasets)
+            # current file handler's method with the previous ones result.
+            configured_datasets = list(fh.available_datasets(configured_datasets=configured_datasets))
         return configured_datasets
 
     def update_ds_ids_from_file_handlers(self):
@@ -1127,7 +1131,7 @@ def _get_current_scene_orientation(area_extents_to_update):
 
 def _flip_dataset_data_and_area_extents(dataset, area_extents_to_update, flip_direction):
     """Flip the data and area extents array for a dataset."""
-    logger.info("Flipping Dataset {} {}.".format(dataset.attrs.get("name", "unknown_name"), flip_direction))
+    logger.debug("Flipping Dataset {} {}.".format(dataset.attrs.get("name", "unknown_name"), flip_direction))
     if flip_direction == "upsidedown":
         dataset = dataset[::-1, :]
         area_extents_to_update[:, [1, 3]] = area_extents_to_update[:, [3, 1]]

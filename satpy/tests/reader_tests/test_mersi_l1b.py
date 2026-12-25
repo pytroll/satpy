@@ -715,3 +715,84 @@ class TestMERSIRML1B(MERSIL1BTester):
         with pytest.warns(DeprecationWarning, match="is missing Solar Zenith Angle"):
             _ = reader.load([make_dataid(name="1", calibration="reflectance")])
     # >8 v1.0
+
+
+def _make_bt_handler(platform, extra_content):
+    """Make a MERSI file handler holding one emissive dataset with a known radiance."""
+    from satpy.readers.mersi_l1b import MERSIL1B
+    fh = MERSIL1B.__new__(MERSIL1B)
+    fh.filetype_info = {"file_type": "test"}
+    radiance = np.array([[20., 60., 100.], [0.5, 2., 10.]], dtype=np.float32)
+    emissive = xr.DataArray(
+        da.from_array(np.broadcast_to(radiance * 100, (6, 2, 3)).copy(), chunks=-1),
+        dims=("_bands", "_rows", "_cols"),
+        attrs={"Slope": np.array([0.01] * 6, dtype=np.float32),
+               "Intercept": np.array([0.] * 6, dtype=np.float32),
+               "valid_range": np.array([0, 25000])})
+    fh.file_content = {"/attr/Satellite Name": platform, "Data/EV_1KM_Emissive": emissive}
+    fh.file_content.update(extra_content)
+    return fh, radiance
+
+
+def _load_bt(fh, calibration_index, wavelength):
+    ds_info = {"file_key": "Data/EV_1KM_Emissive", "band_index": calibration_index,
+               "calibration_index": calibration_index}
+    dataset_id = {"name": str(20 + calibration_index), "calibration": "brightness_temperature",
+                  "wavelength": wavelength}
+    return fh.get_dataset(dataset_id, ds_info).values
+
+
+def _expected_bt(radiance, wavelength_um, coeff_a, coeff_b):
+    from pyspectral.blackbody import blackbody_wn_rad2temp
+    t_mono = np.asarray(blackbody_wn_rad2temp(1e6 / wavelength_um, radiance.astype(np.float64) * 1e-5))
+    return coeff_a * t_mono + coeff_b
+
+
+_CH25 = [11.5, 12.0, 12.5]
+_EFFECTIVE_WL_25 = np.array([0.47] * 19 + [3.79, 4.06, 7.22, 8.56, 10.71, 11.963], dtype=np.float32)
+_TBB_LL_LAYOUT = np.array([1.0, 1.0, 1.0, 1.0, 1.0, 1.00113, 0., 0., 0., 0., 0., -0.34284], dtype=np.float32)
+
+
+@pytest.mark.parametrize("platform", ["FY-3F", "FY-3H"])
+def test_mersi3_bt_uses_file_coefficients_and_effective_wavelength(platform):
+    """MERSI-3 applies A * T + B from TBB_Trans_Coefficient at the file's effective central wavelength."""
+    fh, radiance = _make_bt_handler(platform, {
+        "/attr/TBB_Trans_Coefficient": _TBB_LL_LAYOUT,
+        "/attr/Effect_Center_WaveLength": _EFFECTIVE_WL_25,
+    })
+    res = _load_bt(fh, 5, _CH25)
+    np.testing.assert_allclose(res, _expected_bt(radiance, 11.963, 1.00113, -0.34284), atol=1e-3)
+
+
+def test_mersi2_bt_applies_coefficients_forward():
+    """MERSI-2 applies A * T + B, not (T - B) / A."""
+    fh, radiance = _make_bt_handler("FY-3D", {
+        "/attr/TBB_Trans_Coefficient_A": np.array([1.0] * 5 + [1.0012], dtype=np.float32),
+        "/attr/TBB_Trans_Coefficient_B": np.array([0.0] * 5 + [-0.29], dtype=np.float32),
+        "/attr/Effect_Center_WaveLength": _EFFECTIVE_WL_25,
+    })
+    res = _load_bt(fh, 5, _CH25)
+    np.testing.assert_allclose(res, _expected_bt(radiance, 11.963, 1.0012, -0.29), atol=1e-3)
+
+
+def test_mersi_ll_bt_uses_calibration_group_effective_wavelength():
+    """MERSI-LL reads its effective central wavelengths from the Calibration group (CH1 to CH7)."""
+    effective = xr.DataArray(da.from_array(np.array([0.7, 3.79, 4.06, 7.22, 8.56, 10.71, 11.963],
+                                                    dtype=np.float32)))
+    fh, radiance = _make_bt_handler("FY-3E", {
+        "/attr/TBB_Trans_Coefficient": _TBB_LL_LAYOUT,
+        "Calibration/Effect_Center_WaveLength": effective,
+    })
+    res = _load_bt(fh, 5, _CH25)
+    np.testing.assert_allclose(res, _expected_bt(radiance, 11.963, 1.00113, -0.34284), atol=1e-3)
+
+
+@pytest.mark.parametrize("effective", [None, np.array([1.0] * 25, dtype=np.float32)])
+def test_bt_falls_back_to_nominal_wavelength(effective):
+    """Use the yaml wavelength when the file states none, or one outside the band."""
+    content = {"/attr/TBB_Trans_Coefficient": _TBB_LL_LAYOUT}
+    if effective is not None:
+        content["/attr/Effect_Center_WaveLength"] = effective
+    fh, radiance = _make_bt_handler("FY-3H", content)
+    res = _load_bt(fh, 5, _CH25)
+    np.testing.assert_allclose(res, _expected_bt(radiance, 12.0, 1.00113, -0.34284), atol=1e-3)

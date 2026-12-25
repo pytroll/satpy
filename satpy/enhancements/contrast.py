@@ -23,17 +23,26 @@ LOG = logging.getLogger(__name__)
 
 
 def stretch(img, **kwargs):
-    """Perform stretch."""
+    """Stretch image values.
+
+    See :meth:`~trollimage.xrimage.XRImage.stretch` for the supported keyword arguments.
+    """
     return img.stretch(**kwargs)
 
 
 def gamma(img, **kwargs):
-    """Perform gamma correction."""
+    """Apply gamma correction.
+
+    See :meth:`~trollimage.xrimage.XRImage.gamma` for the supported keyword arguments.
+    """
     return img.gamma(**kwargs)
 
 
 def invert(img, *args):
-    """Perform inversion."""
+    """Invert image values.
+
+    See :meth:`~trollimage.xrimage.XRImage.invert` for the supported positional arguments.
+    """
     return img.invert(*args)
 
 

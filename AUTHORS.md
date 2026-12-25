@@ -23,6 +23,7 @@ The following people have made contributions to this project:
 - [Manuel Carranza (manucarran)](https://github.com/manucarran)
 - [Guido Cioni (guidocioni)](https://github.com/guidocioni)
 - [Lorenzo Clementi (loreclem)](https://github.com/loreclem)
+- [Yucheng Du (yucheng-du)](https://github.com/yucheng-du)
 - [Colin Duff (ColinDuff)](https://github.com/ColinDuff)
 - [Radar, Satellite and Nowcasting Division (meteoswiss-mdr)](https://github.com/meteoswiss-mdr)
 - [Rohan Daruwala (rdaruwala)](https://github.com/rdaruwala)
@@ -66,6 +67,7 @@ The following people have made contributions to this project:
 - [Jussi Leinonen (jleinonen)](https://github.com/jleinonen) - meteoswiss
 - [Thomas Leppelt (m4sth0)](https://github.com/m4sth0) - Deutscher Wetterdienst
 - [Lu Liu (yukaribbba)](https://github.com/yukaribbba)
+- [Toyeshh Medikonda (toyeshhm)](https://github.com/toyeshhm)
 - [Andrea Meraner (ameraner)](https://github.com/ameraner)
 - [Aronne Merrelli (aronnem)](https://github.com/aronnem)
 - [Luca Merucci (lmeru)](https://github.com/lmeru)
@@ -99,6 +101,7 @@ The following people have made contributions to this project:
 - [Hauke Schulz (observingClouds)](https://github.com/observingClouds)
 - [Jakub Seidl (seidlj)](https://github.com/seidlj)
 - Martin Setvak - CHMI
+- [Mohd Shahvez (mrorobot)](https://github.com/mrorobot)
 - [Will Sharpe (wjsharpe)](https://github.com/wjsharpe)
 - [Eysteinn Sigurðsson (eysteinn)](https://github.com/eysteinn)
 - [Jean-Luc Shaw (jeanlucshaw)](https://github.com/jeanlucshaw)
@@ -125,3 +128,8 @@ The following people have made contributions to this project:
 - [Danny Kilkenny](https://github.com/DKilkenny)
 - [Syed Ahnaf Raza (syahra712)](https://github.com/syahra712)
 - [sapunyangkut](https://github.com/sapunyangkut)
+- [Tamon-James](https://github.com/Tamon-James)
+- [Mehmet Yağız Maktav (myagizmaktav)](https://github.com/myagizmaktav)
+- [maoji-y](https://github.com/maoji-y)
+- [JoshuaPinckard](https://github.com/JoshuaPinckard)
+- [rmz-oz (rmz-oz)](https://github.com/rmz-oz)
