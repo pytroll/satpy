@@ -86,6 +86,11 @@ arrays. Under each of this, a few options are available:
    Here for example, a composite that has in a given calibration type will pass this calibration
    type requirement to its dependencies.
 
+The order of the keys matters too. When several DataIDs match a query, they are compared one key
+at a time in this order, and a later key is only used when the DataIDs are equally close on all the
+keys before it. With the default keys, a closer wavelength is preferred over a finer resolution, which
+is preferred over a better calibration, which is preferred over fewer modifiers.
+
 
 If the definition of the metadata keys need to be done in python rather than in a yaml file, it will
 be a dictionary very similar to the yaml code. Here is the same example as above in python:

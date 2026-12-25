@@ -44,7 +44,8 @@ class TestLIL2():
     """Main test class for the LI L2 reader."""
 
     @pytest.fixture(autouse=True, scope="class")
-    def fake_handler(self):
+    @classmethod
+    def fake_handler(cls):
         """Wrap NetCDF4 FileHandler with our own fake handler."""
         patch_ctx = mock.patch.object(
             LINCFileHandler,

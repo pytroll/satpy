@@ -24,6 +24,7 @@ The name VII is currently still used in the filenames as well as in official sys
 """
 
 import logging
+from functools import cached_property
 
 import numpy as np
 import xarray as xr
@@ -38,20 +39,39 @@ class METimageL1BNCFileHandler(METimageNCBaseFileHandler):
     """Reader class for METimage (VII) L1B products in netCDF format."""
 
     def __init__(self, filename, filename_info, filetype_info, **kwargs):
-        """Read the calibration data and prepare the class for dataset reading."""
+        """Prepare the class for dataset reading."""
         kwargs.setdefault("orthorect", True)
         super().__init__(filename, filename_info, filetype_info, **kwargs)
 
-        # Read the variables which are required for the calibration
-        self._bt_conversion_a = self["data/calibration_data/bt_conversion_a"].values
-        self._bt_conversion_b = self["data/calibration_data/bt_conversion_b"].values
-        self._channel_cw_thermal = self["data/calibration_data/channel_cw_thermal"].values
+    @cached_property
+    def bt_conversion_a(self):
+        """Read calibration coefficient for brightness temperature calculation."""
+        return np.float32(self["data/calibration_data/bt_conversion_a"])
+
+    @cached_property
+    def bt_conversion_b(self):
+        """Read calibration coefficient for brightness temperature calculation."""
+        return np.float32(self["data/calibration_data/bt_conversion_b"])
+
+    @cached_property
+    def channel_cw_thermal(self):
+        """Read calibration coefficient for brightness temperature calculation."""
+        return np.float32(self["data/calibration_data/channel_cw_thermal"])
+
+    @cached_property
+    def earth_sun_distance(self):
+        """Read Earth-Sun distance in AU for reflectance calculation."""
+        return np.float32(self["status/satellite/earth_sun_distance_ratio"])
+
+    @cached_property
+    def integrated_solar_irradiance(self):
+        """Read integrated solar irradiance for reflectance calculation."""
         # Operational products name this variable in lowercase; pre-launch test
         # data (2021-era "_T_" dissemination granules) used a leading capital B.
         try:
-            self._integrated_solar_irradiance = self["data/calibration_data/band_averaged_solar_irradiance"].values
+            return np.float32(self["data/calibration_data/band_averaged_solar_irradiance"])
         except KeyError:
-            self._integrated_solar_irradiance = self["data/calibration_data/Band_averaged_solar_irradiance"].values
+            return np.float32(self["data/calibration_data/Band_averaged_solar_irradiance"])
 
     def _perform_calibration(self, variable: xr.DataArray, dataset_info: dict) -> xr.DataArray:
         """Perform the calibration.
@@ -65,21 +85,39 @@ class METimageL1BNCFileHandler(METimageNCBaseFileHandler):
 
         """
         calibration_name = dataset_info["calibration"]
+        # 8< v1.0
+        import warnings
+        if calibration_name == "reflectance":
+            warnings.warn(
+                "The 'reflectance' calibration for METimage is missing Solar Zenith Angle (SZA) "
+                "normalization and is actually unnormalized reflectance. To reflect this, "
+                "'reflectance' is deprecated; please use 'unnormalized_reflectance' instead. "
+                "The underlying data remain identical.",
+                DeprecationWarning,
+                stacklevel=2)
+        # >8 v1.0
+
         if calibration_name == "brightness_temperature":
             # Extract the values of calibration coefficients for the current channel
             chan_index = dataset_info["chan_thermal_index"]
-            cw = self._channel_cw_thermal[chan_index]
-            a = self._bt_conversion_a[chan_index]
-            b = self._bt_conversion_b[chan_index]
-            # Perform the calibration
+            cw = self.channel_cw_thermal[chan_index]
+            a = self.bt_conversion_a[chan_index]
+            b = self.bt_conversion_b[chan_index]
             calibrated_variable = self._calibrate_bt(variable, cw, a, b)
             calibrated_variable.attrs = variable.attrs
+        # 8< v1.0
         elif calibration_name == "reflectance":
             # Extract the values of calibration coefficients for the current channel
             chan_index = dataset_info["chan_solar_index"]
-            isi = self._integrated_solar_irradiance[chan_index]
-            # Perform the calibration
-            calibrated_variable = self._calibrate_refl(variable, isi)
+            isi = self.integrated_solar_irradiance[chan_index]
+            calibrated_variable = self._calibrate_refl(variable, isi, self.earth_sun_distance)
+            calibrated_variable.attrs = variable.attrs
+        # >8 v1.0
+        elif calibration_name == "unnormalized_reflectance":
+            # Extract the values of calibration coefficients for the current channel
+            chan_index = dataset_info["chan_solar_index"]
+            isi = self.integrated_solar_irradiance[chan_index]
+            calibrated_variable = self._calibrate_refl(variable, isi, self.earth_sun_distance)
             calibrated_variable.attrs = variable.attrs
         elif calibration_name == "radiance":
             calibrated_variable = variable
@@ -149,7 +187,7 @@ class METimageL1BNCFileHandler(METimageNCBaseFileHandler):
         """Perform the calibration to brightness temperature.
 
         Args:
-            radiance: numpy ndarray containing the radiance values.
+            radiance: xarray DataArray containing the radiance values.
             cw: center wavelength [μm].
             a: temperature coefficient [-].
             b: temperature coefficient [K].
@@ -163,16 +201,17 @@ class METimageL1BNCFileHandler(METimageNCBaseFileHandler):
         return bt_values
 
     @staticmethod
-    def _calibrate_refl(radiance: np.ndarray, isi: float) -> np.ndarray:
+    def _calibrate_refl(radiance: np.ndarray, isi: float, sun_earth_distance: float) -> np.ndarray:
         """Perform the calibration to reflectance.
 
         Args:
-            radiance: numpy ndarray containing the radiance values.
+            radiance: xarray DataArray containing the radiance values.
             isi: integrated solar irradiance [W/(m2 * μm)].
+            sun_earth_distance: Earth-Sun distance [AU].
 
         Returns:
             array containing the calibrated reflectance values.
 
         """
-        refl_values = (np.pi / isi) * radiance * 100.0
+        refl_values = (np.pi / isi) * radiance * 100.0 * sun_earth_distance ** 2
         return refl_values

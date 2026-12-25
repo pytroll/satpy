@@ -4,9 +4,17 @@
 import datetime as dt
 import os
 import sys
-import unittest
 
 import numpy as np
+import pytest
+
+from satpy.tests.reader_tests.utils import get_reader_dataset_names
+
+# NOTE:
+# The following fixtures are not defined in this file, but are used and injected by Pytest:
+# - tmp_path_factory
+
+pytestmark = pytest.mark.skipif(sys.platform.startswith("win"), reason="'eccodes' not supported on Windows")
 
 # TDB: this test is based on test_seviri_l2_bufr.py and test_iasi_l2.py
 
@@ -107,65 +115,48 @@ def save_test_data(path):
     return filepath
 
 
-class TesitAscatL2SoilmoistureBufr(unittest.TestCase):
-    """Test ASCAT Soil Mosture loader."""
+@pytest.fixture(scope="module")
+def ascat_file(tmp_path_factory):
+    """Create a fake ASCAT soil moisture BUFR file."""
+    return save_test_data(tmp_path_factory.mktemp("ascat_bufr"))
 
-    def setUp(self):
-        """Create temporary file to perform tests with."""
-        import tempfile
 
-        from satpy.readers.ascat_l2_soilmoisture_bufr import AscatSoilMoistureBufr
-        self.base_dir = tempfile.mkdtemp()
-        self.fname = save_test_data(self.base_dir)
-        self.fname_info = FILENAME_INFO
-        self.ftype_info = FILETYPE_INFO
-        self.reader = AscatSoilMoistureBufr(self.fname, self.fname_info, self.ftype_info)
+@pytest.fixture
+def scene(ascat_file):
+    """Create a Scene from the fake ASCAT soil moisture BUFR file."""
+    from satpy import Scene
+    return Scene(reader="ascat_l2_soilmoisture_bufr", filenames=[ascat_file])
 
-    def tearDown(self):
-        """Remove the temporary directory created for a test."""
-        try:
-            import shutil
-            shutil.rmtree(self.base_dir, ignore_errors=True)
-        except OSError:
-            pass
 
-    @unittest.skipIf(sys.platform.startswith("win"), "'eccodes' not supported on Windows")
-    def test_scene(self):
-        """Test scene creation."""
-        from satpy import Scene
-        fname = os.path.join(self.base_dir, FILENAME)
-        scn = Scene(reader="ascat_l2_soilmoisture_bufr", filenames=[fname])
-        assert "scatterometer" in scn.sensor_names
-        assert dt.datetime(2020, 12, 21, 9, 33, 0) == scn.start_time
-        assert dt.datetime(2020, 12, 21, 9, 33, 59) == scn.end_time
+def test_file_handler(ascat_file):
+    """Test that the file handler can be created directly."""
+    from satpy.readers.ascat_l2_soilmoisture_bufr import AscatSoilMoistureBufr
+    AscatSoilMoistureBufr(ascat_file, FILENAME_INFO, FILETYPE_INFO)
 
-    @unittest.skipIf(sys.platform.startswith("win"), "'eccodes' not supported on Windows")
-    def test_scene_load_available_datasets(self):
-        """Test that all datasets are available."""
-        from satpy import Scene
-        fname = os.path.join(self.base_dir, FILENAME)
-        scn = Scene(reader="ascat_l2_soilmoisture_bufr", filenames=[fname])
-        assert "surface_soil_moisture" in scn.available_dataset_names()
-        scn.load(scn.available_dataset_names())
-        loaded = [dataset.name for dataset in scn.values()]
-        assert sorted(loaded) == sorted(scn.available_dataset_names())
 
-    @unittest.skipIf(sys.platform.startswith("win"), "'eccodes' not supported on Windows")
-    def test_scene_dataset_values(self):
-        """Test loading data."""
-        from satpy import Scene
-        fname = os.path.join(self.base_dir, FILENAME)
-        scn = Scene(reader="ascat_l2_soilmoisture_bufr", filenames=[fname])
-        for name in scn.available_dataset_names():
-            scn.load([name])
-            loaded_values = scn[name].values
-            fill_value = scn[name].attrs["fill_value"]
-            # replace nans in data loaded from file with the fill value defined in the .yaml
-            # to make them comparable
-            loaded_values_nan_filled = np.nan_to_num(loaded_values, nan=fill_value)
-            key = scn[name].attrs["key"]
-            original_values = MSG[key]
-            # this makes each assertion below a separate test from unittest's point of view
-            # (note: if all subtests pass, they will count as one test)
-            with self.subTest(msg="Test failed for dataset: "+name):
-                assert np.allclose(original_values, loaded_values_nan_filled)
+def test_scene(scene):
+    """Test scene creation."""
+    assert "scatterometer" in scene.sensor_names
+    assert dt.datetime(2020, 12, 21, 9, 33, 0) == scene.start_time
+    assert dt.datetime(2020, 12, 21, 9, 33, 59) == scene.end_time
+
+
+def test_scene_load_available_datasets(scene):
+    """Test that all datasets are available."""
+    assert "surface_soil_moisture" in scene.available_dataset_names()
+    scene.load(scene.available_dataset_names())
+    loaded = [dataset.name for dataset in scene.values()]
+    assert sorted(loaded) == sorted(scene.available_dataset_names())
+
+
+@pytest.mark.parametrize("name", get_reader_dataset_names("ascat_l2_soilmoisture_bufr"))
+def test_scene_dataset_values(scene, name):
+    """Test loading data."""
+    scene.load([name])
+    loaded_values = scene[name].values
+    fill_value = scene[name].attrs["fill_value"]
+    # replace nans in data loaded from file with the fill value defined in the .yaml
+    # to make them comparable
+    loaded_values_nan_filled = np.nan_to_num(loaded_values, nan=fill_value)
+    original_values = MSG[scene[name].attrs["key"]]
+    assert np.allclose(original_values, loaded_values_nan_filled)

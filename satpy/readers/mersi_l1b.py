@@ -150,11 +150,12 @@ class MERSIL1B(HDF5FileHandler):
             data = self._get_rad_dataset(data, ds_info, dataset_id)
 
         elif dataset_id.get("calibration") == "brightness_temperature":
-            # Converts um^-1 (wavenumbers) and (mW/m^2)/(str/cm^-1) (radiance data)
-            # to SI units m^-1, mW*m^-3*str^-1.
-            wave_number = 1. / (dataset_id["wavelength"][1] / 1e6)
             # MERSI-1 doesn't have additional corrections
             calibration_index = None if self.sensor_name == "mersi-1" else ds_info["calibration_index"]
+            # Converts um^-1 (wavenumbers) and (mW/m^2)/(str/cm^-1) (radiance data)
+            # to SI units m^-1, mW*m^-3*str^-1.
+            wavelength = self._get_central_wavelength(dataset_id["wavelength"], calibration_index)
+            wave_number = 1. / (wavelength / 1e6)
             data = self._get_bt_dataset(data, calibration_index, wave_number)
 
         data.attrs = attrs
@@ -250,8 +251,39 @@ class MERSIL1B(HDF5FileHandler):
             rad = data
         return rad
 
+    def _get_central_wavelength(self, nominal_wavelength, calibration_index):
+        """Get the central wavelength (um) at which to convert radiance to brightness temperature.
+
+        The ``TBB_Trans_Coefficient`` pairs in the files are fitted against the
+        monochromatic brightness temperature at the band's effective central
+        wavelength, which the files state in ``Effect_Center_WaveLength``
+        (root attribute for MERSI-2/MERSI-3, ``Calibration/Effect_Center_WaveLength``
+        for MERSI-LL). The thermal bands are the last six values in either case.
+        When the file has no such value, or it falls outside the band's
+        wavelength range, the nominal central wavelength from the yaml is used.
+        """
+        nominal = nominal_wavelength[1]
+        if calibration_index is None:
+            return nominal
+        for key in ("/attr/Effect_Center_WaveLength", "Calibration/Effect_Center_WaveLength"):
+            try:
+                values = np.asarray(self[key], dtype=np.float64).ravel()
+            except KeyError:
+                continue
+            if values.size < N_TOT_IR_CHANS_LL:
+                continue
+            value = values[values.size - N_TOT_IR_CHANS_LL + calibration_index]
+            if np.isfinite(value) and nominal_wavelength[0] <= value <= nominal_wavelength[2]:
+                return float(value)
+        return nominal
+
     def _get_bt_dataset(self, data, calibration_index, wave_number):
         """Get the dataset as brightness temperature.
+
+        The radiance is first converted to a monochromatic brightness temperature
+        ``T_mono`` at ``wave_number``, then the band correction from the file is applied::
+
+            T = A * T_mono + B
 
         Apparently we don't use these calibration factors for Rad -> BT::
 
@@ -284,12 +316,12 @@ class MERSIL1B(HDF5FileHandler):
         elif self.sensor_name == "mersi-2":
             corr_coeff_a = float(self["/attr/TBB_Trans_Coefficient_A"][calibration_index])
             corr_coeff_b = float(self["/attr/TBB_Trans_Coefficient_B"][calibration_index])
-        elif self.sensor_name == "mersi-ll":
-            # MERSI-LL stores these coefficients differently
+        elif self.sensor_name in ("mersi-ll", "mersi-3"):
+            # MERSI-LL and MERSI-3 store the six A values followed by the six B values
             try:
                 coeffs = self["/attr/TBB_Trans_Coefficient"]
-                corr_coeff_a = coeffs[calibration_index]
-                corr_coeff_b = coeffs[calibration_index + N_TOT_IR_CHANS_LL]
+                corr_coeff_a = float(coeffs[calibration_index])
+                corr_coeff_b = float(coeffs[calibration_index + N_TOT_IR_CHANS_LL])
             except KeyError:
                 return data
         else:
@@ -297,8 +329,7 @@ class MERSIL1B(HDF5FileHandler):
             corr_coeff_a = 0
 
         if corr_coeff_a != 0:
-            data = (data - corr_coeff_b) / corr_coeff_a if self.sensor_name != "mersi-1" else \
-                data * corr_coeff_a + corr_coeff_b
+            data = data * corr_coeff_a + corr_coeff_b
         # some bands have 0 counts for the first N columns and
         # seem to be invalid data points
         data = data.where(data != 0)

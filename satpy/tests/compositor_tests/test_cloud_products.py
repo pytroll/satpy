@@ -1,7 +1,6 @@
 
 """Tests for cloud product compositors."""
 
-import unittest
 
 import dask.array as da
 import numpy as np
@@ -111,7 +110,7 @@ class TestCloudCompositorCommonMask:
         np.testing.assert_raises(ValueError, self.colormap_composite, [data])
 
 
-class TestPrecipCloudsCompositor(unittest.TestCase):
+class TestPrecipCloudsCompositor:
     """Test the PrecipClouds compositor."""
 
     def test_call(self):

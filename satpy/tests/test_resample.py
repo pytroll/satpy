@@ -5,7 +5,6 @@ import os
 import shutil
 import sys
 import tempfile
-import unittest
 from unittest import mock
 
 import dask.array as da
@@ -89,7 +88,7 @@ def get_test_data(input_shape=(100, 50), output_shape=(200, 100), output_proj=No
     return ds1, source, ds2, swath_def, target
 
 
-class TestHLResample(unittest.TestCase):
+class TestHLResample:
     """Test the higher level resampling functions."""
 
     def test_type_preserve(self):
@@ -115,7 +114,7 @@ class TestHLResample(unittest.TestCase):
         assert np.all(res.values == expected_filled)
 
 
-class TestKDTreeResampler(unittest.TestCase):
+class TestKDTreeResampler:
     """Test the kd-tree resampler."""
 
     @mock.patch("satpy.resample.kdtree.xr.Dataset")
@@ -349,7 +348,7 @@ class TestNativeResampler:
         assert new_data.shape == (140, 140)
 
 
-class TestBilinearResampler(unittest.TestCase):
+class TestBilinearResampler:
     """Test the bilinear resampler."""
 
     @mock.patch("satpy.resample.kdtree._move_existing_caches")
@@ -450,10 +449,10 @@ class TestBilinearResampler(unittest.TestCase):
             shutil.rmtree(the_dir)
 
 
-class TestBucketAvg(unittest.TestCase):
+class TestBucketAvg:
     """Test the bucket resampler."""
 
-    def setUp(self):
+    def setup_method(self):
         """Create fake area definitions and resampler to be tested."""
         from satpy.resample.bucket import BucketAvg
         get_lonlats = mock.MagicMock()
@@ -562,10 +561,10 @@ class TestBucketAvg(unittest.TestCase):
         assert res.dims == ("foo", "bar", "baz")
 
 
-class TestBucketSum(unittest.TestCase):
+class TestBucketSum:
     """Test the sum bucket resampler."""
 
-    def setUp(self):
+    def setup_method(self):
         """Create fake area definitions and resampler to be tested."""
         from satpy.resample.bucket import BucketSum
         get_lonlats = mock.MagicMock()
@@ -614,10 +613,10 @@ class TestBucketSum(unittest.TestCase):
             skipna=True)
 
 
-class TestBucketCount(unittest.TestCase):
+class TestBucketCount:
     """Test the count bucket resampler."""
 
-    def setUp(self):
+    def setup_method(self):
         """Create fake area definitions and resampler to be tested."""
         from satpy.resample.bucket import BucketCount
         get_lonlats = mock.MagicMock()
@@ -654,10 +653,10 @@ class TestBucketCount(unittest.TestCase):
         assert res.shape == (3, 5, 5)
 
 
-class TestBucketFraction(unittest.TestCase):
+class TestBucketFraction:
     """Test the fraction bucket resampler."""
 
-    def setUp(self):
+    def setup_method(self):
         """Create fake area definitions and resampler to be tested."""
         from satpy.resample.bucket import BucketFraction
         get_lonlats = mock.MagicMock()

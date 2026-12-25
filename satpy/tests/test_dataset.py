@@ -2,17 +2,23 @@
 """Test objects and functions in the dataset module."""
 
 import datetime as dt
-import unittest
 
 import numpy as np
 import pytest
 
-from satpy.dataset.dataid import DataID, DataQuery, ModifierTuple, WavelengthRange, minimal_default_keys_config
+from satpy.dataset.dataid import (
+    DataID,
+    DataQuery,
+    ModifierTuple,
+    WavelengthRange,
+    default_id_keys_config,
+    minimal_default_keys_config,
+)
 from satpy.readers.pmw_channels_definitions import FrequencyDoubleSideBand, FrequencyQuadrupleSideBand, FrequencyRange
 from satpy.tests.utils import make_cid, make_dataid, make_dsq
 
 
-class TestDataID(unittest.TestCase):
+class TestDataID:
     """Test DataID object creation and other methods."""
 
     def test_basic_init(self):
@@ -82,47 +88,45 @@ class TestDataID(unittest.TestCase):
         assert not d2.create_less_modified_query()["modifiers"]
 
 
-class TestCombineMetadata(unittest.TestCase):
+class TestCombineMetadata:
     """Test how metadata is combined."""
 
-    def setUp(self):
-        """Set up the test case."""
-        # The times need to be in ascending order (oldest first)
-        self.start_time_dts = (
-            {"start_time": dt.datetime(2018, 2, 1, 11, 58, 0)},
-            {"start_time": dt.datetime(2018, 2, 1, 11, 59, 0)},
-            {"start_time": dt.datetime(2018, 2, 1, 12, 0, 0)},
-            {"start_time": dt.datetime(2018, 2, 1, 12, 1, 0)},
-            {"start_time": dt.datetime(2018, 2, 1, 12, 2, 0)},
-        )
-        self.end_time_dts = (
-            {"end_time": dt.datetime(2018, 2, 1, 11, 58, 0)},
-            {"end_time": dt.datetime(2018, 2, 1, 11, 59, 0)},
-            {"end_time": dt.datetime(2018, 2, 1, 12, 0, 0)},
-            {"end_time": dt.datetime(2018, 2, 1, 12, 1, 0)},
-            {"end_time": dt.datetime(2018, 2, 1, 12, 2, 0)},
-        )
-        self.other_time_dts = (
-            {"other_time": dt.datetime(2018, 2, 1, 11, 58, 0)},
-            {"other_time": dt.datetime(2018, 2, 1, 11, 59, 0)},
-            {"other_time": dt.datetime(2018, 2, 1, 12, 0, 0)},
-            {"other_time": dt.datetime(2018, 2, 1, 12, 1, 0)},
-            {"other_time": dt.datetime(2018, 2, 1, 12, 2, 0)},
-        )
-        self.start_time_dts_with_none = (
-            {"start_time": None},
-            {"start_time": dt.datetime(2018, 2, 1, 11, 59, 0)},
-            {"start_time": dt.datetime(2018, 2, 1, 12, 0, 0)},
-            {"start_time": dt.datetime(2018, 2, 1, 12, 1, 0)},
-            {"start_time": dt.datetime(2018, 2, 1, 12, 2, 0)},
-        )
-        self.end_time_dts_with_none = (
-            {"end_time": dt.datetime(2018, 2, 1, 11, 58, 0)},
-            {"end_time": dt.datetime(2018, 2, 1, 11, 59, 0)},
-            {"end_time": dt.datetime(2018, 2, 1, 12, 0, 0)},
-            {"end_time": dt.datetime(2018, 2, 1, 12, 1, 0)},
-            {"end_time": None},
-        )
+    # The times need to be in ascending order (oldest first)
+    start_time_dts = (
+        {"start_time": dt.datetime(2018, 2, 1, 11, 58, 0)},
+        {"start_time": dt.datetime(2018, 2, 1, 11, 59, 0)},
+        {"start_time": dt.datetime(2018, 2, 1, 12, 0, 0)},
+        {"start_time": dt.datetime(2018, 2, 1, 12, 1, 0)},
+        {"start_time": dt.datetime(2018, 2, 1, 12, 2, 0)},
+    )
+    end_time_dts = (
+        {"end_time": dt.datetime(2018, 2, 1, 11, 58, 0)},
+        {"end_time": dt.datetime(2018, 2, 1, 11, 59, 0)},
+        {"end_time": dt.datetime(2018, 2, 1, 12, 0, 0)},
+        {"end_time": dt.datetime(2018, 2, 1, 12, 1, 0)},
+        {"end_time": dt.datetime(2018, 2, 1, 12, 2, 0)},
+    )
+    other_time_dts = (
+        {"other_time": dt.datetime(2018, 2, 1, 11, 58, 0)},
+        {"other_time": dt.datetime(2018, 2, 1, 11, 59, 0)},
+        {"other_time": dt.datetime(2018, 2, 1, 12, 0, 0)},
+        {"other_time": dt.datetime(2018, 2, 1, 12, 1, 0)},
+        {"other_time": dt.datetime(2018, 2, 1, 12, 2, 0)},
+    )
+    start_time_dts_with_none = (
+        {"start_time": None},
+        {"start_time": dt.datetime(2018, 2, 1, 11, 59, 0)},
+        {"start_time": dt.datetime(2018, 2, 1, 12, 0, 0)},
+        {"start_time": dt.datetime(2018, 2, 1, 12, 1, 0)},
+        {"start_time": dt.datetime(2018, 2, 1, 12, 2, 0)},
+    )
+    end_time_dts_with_none = (
+        {"end_time": dt.datetime(2018, 2, 1, 11, 58, 0)},
+        {"end_time": dt.datetime(2018, 2, 1, 11, 59, 0)},
+        {"end_time": dt.datetime(2018, 2, 1, 12, 0, 0)},
+        {"end_time": dt.datetime(2018, 2, 1, 12, 1, 0)},
+        {"end_time": None},
+    )
 
     def test_average_datetimes(self):
         """Test the average_datetimes helper function."""
@@ -602,12 +606,13 @@ class TestDataQuery:
         assert not d2.create_less_modified_query()["modifiers"]
 
 
-class TestIDQueryInteractions(unittest.TestCase):
+class TestIDQueryInteractions:
     """Test the interactions between DataIDs and DataQuerys."""
 
-    def setUp(self) -> None:
-        """Set up the test case."""
-        self.default_id_keys_config = {
+    @pytest.fixture
+    def default_id_keys_config(self):
+        """Get a default ID keys configuration."""
+        return {
             "name": {
                 "required": True,
             },
@@ -629,22 +634,22 @@ class TestIDQueryInteractions(unittest.TestCase):
             },
         }
 
-    def test_hash_equality(self):
+    def test_hash_equality(self, default_id_keys_config):
         """Test hash equality."""
         dq = DataQuery(modifiers=tuple(), name="cheese_shops")
-        did = DataID(self.default_id_keys_config, name="cheese_shops")
+        did = DataID(default_id_keys_config, name="cheese_shops")
         assert hash(dq) == hash(did)
 
-    def test_id_filtering(self):
+    def test_id_filtering(self, default_id_keys_config):
         """Check did filtering."""
         dq = DataQuery(modifiers=tuple(), name="cheese_shops")
-        did = DataID(self.default_id_keys_config, name="cheese_shops")
-        did2 = DataID(self.default_id_keys_config, name="ni")
+        did = DataID(default_id_keys_config, name="cheese_shops")
+        did2 = DataID(default_id_keys_config, name="ni")
         res = dq.filter_dataids([did2, did])
         assert len(res) == 1
         assert res[0] == did
 
-        dataid_container = [DataID(self.default_id_keys_config,
+        dataid_container = [DataID(default_id_keys_config,
                                    name="ds1",
                                    resolution=250,
                                    calibration="reflectance",
@@ -660,80 +665,89 @@ class TestIDQueryInteractions(unittest.TestCase):
         did = make_cid(name="static_image")
         assert len(dq.filter_dataids([did])) == 0
 
-    def test_inequality(self):
+    def test_inequality(self, default_id_keys_config):
         """Check (in)equality."""
-        assert DataQuery(wavelength=10) != DataID(self.default_id_keys_config, name="VIS006")
+        assert DataQuery(wavelength=10) != DataID(default_id_keys_config, name="VIS006")
 
-    def test_sort_dataids(self):
+    def test_sort_dataids(self, default_id_keys_config):
         """Check dataid sorting."""
         dq = DataQuery(name="cheese_shops", wavelength=2, modifiers="*")
-        did = DataID(self.default_id_keys_config, name="cheese_shops", wavelength=(1, 2, 3))
-        did2 = DataID(self.default_id_keys_config, name="cheese_shops", wavelength=(1.1, 2.1, 3.1))
+        did = DataID(default_id_keys_config, name="cheese_shops", wavelength=(1, 2, 3))
+        did2 = DataID(default_id_keys_config, name="cheese_shops", wavelength=(1.1, 2.1, 3.1))
         dsids, distances = dq.sort_dataids([did2, did])
         assert list(dsids) == [did, did2]
-        assert np.allclose(distances, [0, 0.1])
+        # one distance per key: name, wavelength, modifiers
+        assert np.allclose(distances, [(0, 0, 0), (0, 0.1, 0)])
 
         dq = DataQuery(name="cheese_shops")
-        did = DataID(self.default_id_keys_config, name="cheese_shops", resolution=200)
-        did2 = DataID(self.default_id_keys_config, name="cheese_shops", resolution=400)
+        did = DataID(default_id_keys_config, name="cheese_shops", resolution=200)
+        did2 = DataID(default_id_keys_config, name="cheese_shops", resolution=400)
         dsids, distances = dq.sort_dataids([did2, did])
         assert list(dsids) == [did, did2]
         assert distances[0] < distances[1]
 
-        did = DataID(self.default_id_keys_config, name="cheese_shops", calibration="counts")
-        did2 = DataID(self.default_id_keys_config, name="cheese_shops", calibration="reflectance")
+        did = DataID(default_id_keys_config, name="cheese_shops", calibration="counts")
+        did2 = DataID(default_id_keys_config, name="cheese_shops", calibration="reflectance")
         dsids, distances = dq.sort_dataids([did2, did])
         assert list(dsids) == [did2, did]
         assert distances[0] < distances[1]
 
-        did = DataID(self.default_id_keys_config, name="cheese_shops", modifiers=tuple())
-        did2 = DataID(self.default_id_keys_config, name="cheese_shops", modifiers=tuple(["out_of_stock"]))
+        did = DataID(default_id_keys_config, name="cheese_shops", modifiers=tuple())
+        did2 = DataID(default_id_keys_config, name="cheese_shops", modifiers=tuple(["out_of_stock"]))
         dsids, distances = dq.sort_dataids([did2, did])
         assert list(dsids) == [did, did2]
         assert distances[0] < distances[1]
 
-    def test_sort_dataids_with_different_set_of_keys(self):
+    def test_sort_dataids_with_different_set_of_keys(self, default_id_keys_config):
         """Check sorting data ids when the query has a different set of keys."""
         dq = DataQuery(name="solar_zenith_angle", calibration="reflectance")
-        dids = [DataID(self.default_id_keys_config, name="solar_zenith_angle", resolution=1000, modifiers=()),
-                DataID(self.default_id_keys_config, name="solar_zenith_angle", resolution=500, modifiers=()),
-                DataID(self.default_id_keys_config, name="solar_zenith_angle", resolution=250, modifiers=())]
+        dids = [DataID(default_id_keys_config, name="solar_zenith_angle", resolution=1000, modifiers=()),
+                DataID(default_id_keys_config, name="solar_zenith_angle", resolution=500, modifiers=()),
+                DataID(default_id_keys_config, name="solar_zenith_angle", resolution=250, modifiers=())]
         dsids, distances = dq.sort_dataids(dids)
         assert distances[0] < distances[1]
         assert distances[1] < distances[2]
 
-    def test_seviri_hrv_has_priority_over_vis008(self):
-        """Check that the HRV channel has priority over VIS008 when querying 0.8µm."""
-        dids = [DataID(self.default_id_keys_config, name="HRV",
-                       wavelength=WavelengthRange(min=0.5, central=0.7, max=0.9, unit="µm"), resolution=1000.134348869,
-                       calibration="reflectance", modifiers=()),
-                DataID(self.default_id_keys_config, name="HRV",
-                       wavelength=WavelengthRange(min=0.5, central=0.7, max=0.9, unit="µm"), resolution=1000.134348869,
-                       calibration="radiance", modifiers=()),
-                DataID(self.default_id_keys_config, name="HRV",
-                       wavelength=WavelengthRange(min=0.5, central=0.7, max=0.9, unit="µm"), resolution=1000.134348869,
-                       calibration="counts", modifiers=()),
-                DataID(self.default_id_keys_config, name="VIS006",
-                       wavelength=WavelengthRange(min=0.56, central=0.635, max=0.71, unit="µm"),
-                       resolution=3000.403165817, calibration="reflectance", modifiers=()),
-                DataID(self.default_id_keys_config, name="VIS006",
-                       wavelength=WavelengthRange(min=0.56, central=0.635, max=0.71, unit="µm"),
-                       resolution=3000.403165817, calibration="radiance", modifiers=()),
-                DataID(self.default_id_keys_config, name="VIS006",
-                       wavelength=WavelengthRange(min=0.56, central=0.635, max=0.71, unit="µm"),
-                       resolution=3000.403165817, calibration="counts", modifiers=()),
-                DataID(self.default_id_keys_config, name="VIS008",
-                       wavelength=WavelengthRange(min=0.74, central=0.81, max=0.88, unit="µm"),
-                       resolution=3000.403165817, calibration="reflectance", modifiers=()),
-                DataID(self.default_id_keys_config, name="VIS008",
-                       wavelength=WavelengthRange(min=0.74, central=0.81, max=0.88, unit="µm"),
-                       resolution=3000.403165817, calibration="radiance", modifiers=()),
-                DataID(self.default_id_keys_config, name="VIS008",
-                       wavelength=WavelengthRange(min=0.74, central=0.81, max=0.88, unit="µm"),
-                       resolution=3000.403165817, calibration="counts", modifiers=())]
-        dq = DataQuery(wavelength=0.8)
-        res, distances = dq.sort_dataids(dids)
-        assert res[0]["name"] == "HRV"
+
+@pytest.mark.parametrize(
+    ("query", "preferred", "other"),
+    [
+        pytest.param(
+            {"wavelength": 0.8},
+            {"name": "VIS008", "wavelength": (0.74, 0.81, 0.88), "resolution": 3000.403165817},
+            {"name": "HRV", "wavelength": (0.5, 0.7, 0.9), "resolution": 1000.134348869},
+            id="closer_wavelength_over_finer_resolution",
+        ),
+        pytest.param(
+            {"name": "M05"},
+            {"name": "M05", "resolution": 742, "calibration": "counts"},
+            {"name": "M05", "resolution": 1000, "calibration": "reflectance"},
+            id="finer_resolution_over_calibration",
+        ),
+        pytest.param(
+            {"name": "M05"},
+            {"name": "M05", "calibration": "reflectance", "modifiers": ("sunz_corrected", "rayleigh_corrected")},
+            {"name": "M05", "calibration": "unnormalized_reflectance", "modifiers": ()},
+            id="calibration_over_fewer_modifiers",
+        ),
+    ],
+)
+def test_sort_dataids_key_priority(query, preferred, other):
+    """Check that an earlier ID key decides the order before any later key is compared."""
+    preferred_id = DataID(default_id_keys_config, **preferred)
+    other_id = DataID(default_id_keys_config, **other)
+    dsids, distances = DataQuery(**query).sort_dataids([other_id, preferred_id])
+    assert list(dsids) == [preferred_id, other_id]
+    assert distances[0] < distances[1]
+
+
+def test_sort_dataids_non_matching_last():
+    """Check that a DataID not matching the query sorts last even if an earlier key is closer."""
+    non_matching = DataID(default_id_keys_config, name="M05", resolution=742, calibration="radiance")
+    matching = DataID(default_id_keys_config, name="M05", resolution=1000, calibration="reflectance")
+    dsids, distances = DataQuery(name="M05", calibration="reflectance").sort_dataids([non_matching, matching])
+    assert list(dsids) == [matching, non_matching]
+    assert distances[1] is np.inf
 
 
 def test_frequency_quadruple_side_band_class_method_convert():
