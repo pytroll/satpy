@@ -191,4 +191,19 @@ def resample_dataset(dataset, destination_area, **kwargs):
     new_data.attrs.update(new_attrs)
     new_data.attrs.update(area=destination_area)
 
-    return new_data
+    return _ensure_crs_coord(new_data, destination_area)
+
+
+def _ensure_crs_coord(data_arr, area):
+    """Add the "crs" coordinate if the resampler didn't.
+
+    Resamplers implemented outside Satpy (like gradient search) don't add it,
+    and the CF writer needs it to describe the x/y coordinates.
+    """
+    from pyresample.geometry import AreaDefinition
+
+    from satpy.coords import add_crs_xy_coords
+
+    if "crs" in data_arr.coords or not isinstance(area, AreaDefinition):
+        return data_arr
+    return add_crs_xy_coords(data_arr, area)
