@@ -18,6 +18,7 @@ def _reset_satpy_config(tmpdir):
     test_config = {
         "cache_dir": str(tmpdir / "cache"),
         "data_dir": str(tmpdir / "data"),
+        "demo_data_dir": ".",
         "config_path": [],
         "cache_lonlats": False,
         "cache_sensor_angles": False,
