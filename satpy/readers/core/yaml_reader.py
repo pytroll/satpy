@@ -468,6 +468,7 @@ class FileYAMLReader(GenericYAMLReader, DataDownloadMixin):
 
         self.file_handlers = {}
         self.available_ids = {}
+        self._loading_ancillary = False
         self.register_data_files()
 
     @property
@@ -847,18 +848,32 @@ class FileYAMLReader(GenericYAMLReader, DataDownloadMixin):
 
     def _load_ancillary_variables(self, datasets, **kwargs):
         """Load the ancillary variables of `datasets`."""
-        all_av_ids = self._gather_ancillary_variables_ids(datasets)
-        loadable_av_ids = [av_id for av_id in all_av_ids if av_id not in datasets]
-        if not all_av_ids:
-            return
-        if loadable_av_ids:
-            self.load(loadable_av_ids, previous_datasets=datasets, **kwargs)
+        attempted_av_ids = set(datasets.keys())
+        self._loading_ancillary = True
+        try:
+            while True:
+                all_av_ids = self._gather_ancillary_variables_ids(datasets)
+                loadable_av_ids = [av_id for av_id in all_av_ids if av_id not in attempted_av_ids]
+                if not loadable_av_ids:
+                    break
+                attempted_av_ids.update(loadable_av_ids)
+                self.load(loadable_av_ids, previous_datasets=datasets, **kwargs)
+        finally:
+            self._loading_ancillary = False
 
+        self._assign_ancillary_datasets(datasets)
+
+    @staticmethod
+    def _assign_ancillary_datasets(datasets):
+        """Replace ancillary variable DataIDs with loaded DataArrays."""
         for dataset in datasets.values():
             new_vars = []
             for av_id in dataset.attrs.get("ancillary_variables", []):
                 if isinstance(av_id, DataID):
-                    new_vars.append(datasets[av_id])
+                    if av_id in datasets:
+                        new_vars.append(datasets[av_id])
+                    else:
+                        logger.warning("Can't load ancillary dataset %s", str(av_id))
                 else:
                     new_vars.append(av_id)
             dataset.attrs["ancillary_variables"] = new_vars
@@ -875,12 +890,15 @@ class FileYAMLReader(GenericYAMLReader, DataDownloadMixin):
                 ancillary_variables = ancillary_variables.split(" ")
             av_ids = []
             for key in ancillary_variables:
+                if isinstance(key, xr.DataArray):
+                    av_ids.append(key)
+                    continue
                 try:
                     av_ids.append(self.get_dataset_key(key))
                 except KeyError:
                     logger.warning("Can't load ancillary dataset %s", str(key))
 
-            all_av_ids |= set(av_ids)
+            all_av_ids |= {av_id for av_id in av_ids if isinstance(av_id, DataID)}
             dataset.attrs["ancillary_variables"] = av_ids
         return all_av_ids
 
@@ -938,7 +956,8 @@ class FileYAMLReader(GenericYAMLReader, DataDownloadMixin):
                 all_datasets[dsid] = ds
                 if dsid in dsids:
                     datasets[dsid] = ds
-        self._load_ancillary_variables(all_datasets, **kwargs)
+        if not getattr(self, "_loading_ancillary", False):
+            self._load_ancillary_variables(all_datasets, **kwargs)
 
         return datasets
 
