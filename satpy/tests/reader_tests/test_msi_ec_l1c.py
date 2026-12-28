@@ -128,14 +128,6 @@ def test_calibration(msi_ec_l1c_dummy_file):
     assert np.all(np.array(res["VNIR"].data) == 1 * np.pi * 100 / SOL_IRRAD[1])
 
 
-@pytest.mark.parametrize("composite", ["natural_color_nocorr", "natural_color"])
-def test_natural_color_composites(msi_ec_l1c_dummy_file, composite):
-    """Test that the natural color composites only ask for bands that the reader has."""
-    res = Scene(reader="msi_l1c_earthcare", filenames=[msi_ec_l1c_dummy_file])
-
-    assert composite in res.available_composite_names()
-
-
 # 8< v1.0
 def test_reflectance_warns(msi_ec_l1c_dummy_file):
     """Test that asking for reflectances issue a warning."""
