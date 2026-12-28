@@ -39,8 +39,8 @@ datasets:
     coordinates: [longitude, latitude]
     fill_value: 9969209968386869046778552952102584320.0
 
-  VNIR:
-    name: VNIR
+  NIR:
+    name: NIR
     sensor: ec_msi
     wavelength: [0.855, 0.865, 0.875]
     resolution: 500
