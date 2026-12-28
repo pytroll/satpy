@@ -80,7 +80,7 @@ def test_get_pixvalues(msi_ec_l1c_dummy_file):
         # assert len(available_datasets) == 27
 
         vis_id = make_dataid(name="VIS", calibration="unnormalized_reflectance")
-        vnir_id = make_dataid(name="VNIR", calibration="unnormalized_reflectance")
+        vnir_id = make_dataid(name="NIR", calibration="unnormalized_reflectance")
         res.load([vis_id, vnir_id, "TIR1", "TIR3", "solar_azimuth_angle", "land_water_mask"])
         #assert len(res) == 6
         with pytest.raises(KeyError):
@@ -122,10 +122,10 @@ def test_calibration(msi_ec_l1c_dummy_file):
     assert res["VIS"].attrs["units"] == "W m-2 sr-1"
     assert np.all(np.array(res["VIS"].data) == 1)
 
-    res.load([make_dataid(name="VNIR", calibration="unnormalized_reflectance")])
-    assert res["VNIR"].attrs["calibration"] == "unnormalized_reflectance"
-    assert res["VNIR"].attrs["units"] == "%"
-    assert np.all(np.array(res["VNIR"].data) == 1 * np.pi * 100 / SOL_IRRAD[1])
+    res.load([make_dataid(name="NIR", calibration="unnormalized_reflectance")])
+    assert res["NIR"].attrs["calibration"] == "unnormalized_reflectance"
+    assert res["NIR"].attrs["units"] == "%"
+    assert np.all(np.array(res["NIR"].data) == 1 * np.pi * 100 / SOL_IRRAD[1])
 
 
 # 8< v1.0
