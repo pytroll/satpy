@@ -421,7 +421,14 @@ class DataID(dict):
         raise TypeError("Cannot change a DataID")
 
     def __lt__(self, other):
-        """Check lesser than."""
+        """Check if this DataID sorts before *other*.
+
+        The DataIDs are compared one key at a time, in the order of the ID keys,
+        and the first key with different values decides. If only one of them has a
+        key, the other one is treated as if it had 0, an empty string or an empty
+        tuple for it, depending on the type of the value. Keys that both are
+        missing are skipped.
+        """
         list_self, list_other = [], []
         for key in self._id_keys:
             if key not in self and key not in other:
