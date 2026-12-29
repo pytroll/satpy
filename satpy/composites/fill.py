@@ -351,7 +351,7 @@ class BackgroundCompositor(GenericCompositor):
     RGBA          RGBA          RGBA
     ============  ============  ========
 
-    Pixels missing (NaN) in one of the inputs are taken from the other one.
+    Where the background is missing (NaN), the foreground is used unless it is fully transparent.
 
     """
 
