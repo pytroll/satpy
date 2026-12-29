@@ -261,6 +261,21 @@ class TestHRITMSGFileHandler(TestHRITMSGBase):
         # Make sure _get_raw_mda() doesn't modify the original dictionary
         assert "loff" in self.reader.mda
 
+    @pytest.mark.parametrize(("lengths", "expected_length"), [
+        ([3008896, 5743136], None),
+        ([17223680, 17223680], 17223680),
+        ([3008896], 3008896),
+    ])
+    def test_combine_compressed_raw_metadata(self, lengths, expected_length):
+        """Segment sizes must not hide calibration shared by the whole scan."""
+        calibration = {"Level15ImageCalibration": {"CalSlope": 0.47, "CalOffset": -0.13}}
+        headers = [{"compression_flag_for_data": 1, "data_field_length": n,
+                    "RadiometricProcessing": calibration} for n in lengths]
+        combined = self.reader.combine_info([{"raw_metadata": h} for h in headers])
+        assert combined["raw_metadata"]["RadiometricProcessing"] == calibration
+        assert combined["raw_metadata"].get("data_field_length") == expected_length
+        assert [h["data_field_length"] for h in headers] == lengths
+
     def test_satpos_no_valid_orbit_polynomial(self):
         """Test satellite position if there is no valid orbit polynomial."""
         reader = setup.get_fake_file_handler(
