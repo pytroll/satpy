@@ -6,9 +6,6 @@ sphinx:
   configuration: doc/source/conf.py
   fail_on_warning: true
 
-# Optionally build your docs in additional formats such as PDF and ePub
-formats: all
-
 build:
   os: "ubuntu-24.04"
   tools:

@@ -12,6 +12,9 @@ dependencies:
   - donfig
   # 2.19.1 seems to cause library linking issues
   - eccodes>=2.20
+  # jasper 4.3.0 changed its soname and breaks eccodes<=2.50.0, remove when eccodes is rebuilt
+  # https://github.com/conda-forge/jasper-feedstock/pull/64
+  - jasper<4.3
   - graphviz
   - numba
   - numpy
