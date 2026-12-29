@@ -10,6 +10,7 @@ from pyresample.geometry import AreaDefinition, StackedAreaDefinition
 from pytest_lazy_fixtures import lf as lazy_fixture
 
 import satpy
+from satpy.modifiers.geometry import EffectiveSolarPathLengthCorrector, SunZenithCorrector, SunZenithReducer
 
 
 def _sunz_area_def():
@@ -128,6 +129,21 @@ class TestSunZenithCorrectorBase:
 
         with pytest.raises(ValueError, match="DummyCorrector must define a 'method'"):
             DummyCorrector(name="dummy_test")
+
+    @pytest.mark.parametrize(
+        ("modifier_class", "kwargs"),
+        [
+            pytest.param(SunZenithCorrector, {"correction_limit": None, "max_sza": None}, id="sunz_corrected"),
+            pytest.param(EffectiveSolarPathLengthCorrector, {}, id="effective_solar_pathlength_corrected"),
+            pytest.param(SunZenithReducer, {}, id="sunz_reduced"),
+        ],
+    )
+    def test_sza_as_prerequisite(self, sunz_ds1, sunz_sza, modifier_class, kwargs):
+        """Test that an SZA given as a required prerequisite is used instead of computing one."""
+        comp = modifier_class(name="sza_test", modifiers=tuple(), **kwargs)
+        res = comp((sunz_ds1, sunz_sza))
+        expected = comp((sunz_ds1,), optional_datasets=[sunz_sza])
+        np.testing.assert_allclose(res.values, expected.values)
 
 
 class TestSunZenithCorrector:

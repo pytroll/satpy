@@ -10,6 +10,28 @@ Format documentation:
 
  - http://npp.gsfc.nasa.gov/science/sciencedocuments/082012/474-00001-03_CDFCBVolIII_RevC.pdf
 
+Calibration
+-----------
+
+The reflective bands (I01-I03 and M01-M11) are available as ``reflectance``, ``unnormalized_reflectance``,
+and ``radiance``:
+
+- ``reflectance`` (the default) is the SDR ``Reflectance`` variable. The SDR processing has already divided
+  it by the cosine of the solar zenith angle, so it has the ``sunz_corrected`` modifier
+  (``sunz_corrected_iband`` for the I bands).
+- ``unnormalized_reflectance`` is the SDR ``Reflectance`` multiplied by the cosine of the solar zenith angle
+  from the matching geolocation file, which undoes that normalization. It has no modifiers, so Satpy's own
+  modifiers can be applied to it. It needs the geolocation files, either passed to the reader or found in
+  the same directory through the ``N_GEO_Ref`` attribute of the band files.
+- ``radiance`` is the SDR ``Radiance`` variable, with no modifiers.
+
+.. code-block:: python
+
+    from satpy import DataQuery, Scene
+
+    scn = Scene(filenames=filenames, reader="viirs_sdr")
+    scn.load([DataQuery(name="I01", calibration="unnormalized_reflectance")])
+
 """
 
 import datetime as dt
@@ -20,6 +42,7 @@ from glob import glob
 
 import numpy as np
 
+from satpy.dataset.dataid import DataQuery
 from satpy.readers.core.viirs_atms_sdr import ATMS_DATASET_KEYS, DATASET_KEYS, VIIRS_DATASET_KEYS, JPSS_SDR_FileHandler
 from satpy.readers.core.yaml_reader import FileYAMLReader
 
@@ -317,6 +340,28 @@ class VIIRSSDRReader(FileYAMLReader):
             if len(set(ds_info["dataset_groups"]) & {"GITCO", "GIMGO", "GMTCO", "GMODO"}) > 1:
                 fhs = self.get_right_geo_fhs(dsid, fhs)
             return fhs
+
+    def _load_dataset_data(self, file_handlers, dsid, **kwargs):
+        """Load the dataset, undoing the solar zenith angle normalization for unnormalized reflectances."""
+        data = super()._load_dataset_data(file_handlers, dsid, **kwargs)
+        if dsid.get("calibration") != "unnormalized_reflectance":
+            return data
+        sza = self._load_solar_zenith_angle(dsid, **kwargs)
+        if sza.shape != data.shape:
+            raise ValueError(
+                f"Solar zenith angle shape {sza.shape} doesn't match the {dsid['name']} shape {data.shape}. "
+                "The geolocation files must cover the same granules as the band files.")
+        cos_sza = np.cos(np.deg2rad(sza.data)).astype(data.dtype)
+        return data.copy(data=data.data * cos_sza)
+
+    def _load_solar_zenith_angle(self, dsid, **kwargs):
+        """Load the solar zenith angle at the resolution of `dsid` from the geolocation files."""
+        sza_id = self.get_dataset_key(DataQuery(name="solar_zenith_angle", resolution=dsid["resolution"]))
+        sza_fhs = self._get_file_handlers(sza_id)
+        if not sza_fhs:
+            raise KeyError(f"No geolocation files found for {dsid['name']}; they are needed for the solar "
+                           "zenith angle used to compute 'unnormalized_reflectance'")
+        return super()._load_dataset_data(sza_fhs, sza_id, **kwargs)
 
     def _get_coordinates_for_dataset_key(self, dsid):
         """Get the coordinate dataset keys for `dsid`.
