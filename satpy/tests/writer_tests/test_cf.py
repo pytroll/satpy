@@ -104,6 +104,28 @@ class TestCFWriter:
                 expected_prereq = ("DataQuery(name='hej')")
                 assert f["test-array"].attrs["prerequisites"] == expected_prereq
 
+    @pytest.mark.parametrize("encoding", [None, {"dtype": "int16"}])
+    def test_save_dataset_fill_value(self, encoding):
+        """Test that the fill_value argument of save_dataset is used as _FillValue."""
+        scn = Scene()
+        scn["1"] = xr.DataArray(da.from_array([1.0, np.nan, 3.0]))
+        enc = {"1": encoding} if encoding else None
+        with TempFile() as filename:
+            scn.save_dataset("1", filename=filename, writer="cf", fill_value=-99, encoding=enc)
+            with xr.open_dataset(filename, mask_and_scale=False) as f:
+                assert f["CHANNEL_1"].attrs["_FillValue"] == -99
+                np.testing.assert_array_equal(f["CHANNEL_1"][:], [1, -99, 3])
+
+    def test_save_dataset_fill_value_encoding_precedence(self):
+        """Test that a _FillValue given in the encoding takes precedence over fill_value."""
+        scn = Scene()
+        scn["test-array"] = xr.DataArray(da.from_array([1.0, np.nan, 3.0]))
+        with TempFile() as filename:
+            scn.save_dataset("test-array", filename=filename, writer="cf", fill_value=-99,
+                             encoding={"test-array": {"_FillValue": -1}})
+            with xr.open_dataset(filename, mask_and_scale=False) as f:
+                assert f["test-array"].attrs["_FillValue"] == -1
+
     def test_save_dataset_a_digit(self):
         """Test saving an array to netcdf/cf where dataset name starting with a digit."""
         scn = Scene()
