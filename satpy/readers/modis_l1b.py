@@ -207,9 +207,6 @@ class HDFEOSBandReader(HDFEOSBaseFileReader):
             info.setdefault("units", "K")
             info.setdefault("standard_name", "toa_brightness_temperature")
         elif key["calibration"] in [
-                # 8< v1.0
-                "reflectance",
-                # >8 v1.0
                 "unnormalized_reflectance"]:
             projectable = calibrate_refl(array, var_attrs, index)
             info.setdefault("units", "%")
@@ -241,17 +238,6 @@ class MixedHDFEOSReader(HDFEOSGeoReader, HDFEOSBandReader):
 
     def get_dataset(self, key, info):
         """Get the dataset."""
-        # 8< v1.0
-        import warnings
-        if key.get("calibration") == "reflectance":
-            warnings.warn(
-                "The 'reflectance' calibration for MODIS L1b is missing Solar Zenith Angle (SZA) "
-                "normalization and is actually unnormalized reflectance. To reflect this, "
-                "'reflectance' is deprecated; please use 'unnormalized_reflectance' instead. "
-                "The underlying data remain identical.",
-                DeprecationWarning,
-                stacklevel=2)
-        # >8 v1.0
         if key["name"] in HDFEOSGeoReader.DATASET_NAMES:
             return HDFEOSGeoReader.get_dataset(self, key, info)
         return HDFEOSBandReader.get_dataset(self, key, info)

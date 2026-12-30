@@ -55,9 +55,6 @@ datasets:
       500: { file_type: hdf_eos_data_500m }
       1000: { file_type: hdf_eos_data_1000m }
     calibration:
-      # 8< v1.0
-      - reflectance
-      # >8 v1.0
       - unnormalized_reflectance
       - radiance
       - counts
@@ -73,9 +70,6 @@ datasets:
       500: { file_type: hdf_eos_data_500m }
       1000: { file_type: hdf_eos_data_1000m }
     calibration:
-      # 8< v1.0
-      - reflectance
-      # >8 v1.0
       - unnormalized_reflectance
       - radiance
       - counts
@@ -90,9 +84,6 @@ datasets:
       500: { file_type: hdf_eos_data_500m }
       1000: { file_type: hdf_eos_data_1000m }
     calibration:
-      # 8< v1.0
-      - reflectance
-      # >8 v1.0
       - unnormalized_reflectance
       - radiance
       - counts
@@ -107,9 +98,6 @@ datasets:
       500: { file_type: hdf_eos_data_500m }
       1000: { file_type: hdf_eos_data_1000m }
     calibration:
-      # 8< v1.0
-      - reflectance
-      # >8 v1.0
       - unnormalized_reflectance
       - radiance
       - counts
@@ -124,9 +112,6 @@ datasets:
       500: { file_type: hdf_eos_data_500m }
       1000: { file_type: hdf_eos_data_1000m }
     calibration:
-      # 8< v1.0
-      - reflectance
-      # >8 v1.0
       - unnormalized_reflectance
       - radiance
       - counts
@@ -141,9 +126,6 @@ datasets:
       500: { file_type: hdf_eos_data_500m }
       1000: { file_type: hdf_eos_data_1000m }
     calibration:
-      # 8< v1.0
-      - reflectance
-      # >8 v1.0
       - unnormalized_reflectance
       - radiance
       - counts
@@ -158,9 +140,6 @@ datasets:
       500: { file_type: hdf_eos_data_500m }
       1000: { file_type: hdf_eos_data_1000m }
     calibration:
-      # 8< v1.0
-      - reflectance
-      # >8 v1.0
       - unnormalized_reflectance
       - radiance
       - counts
@@ -174,9 +153,6 @@ datasets:
     name: "8"
     resolution: 1000
     calibration:
-      # 8< v1.0
-      - reflectance
-      # >8 v1.0
       - unnormalized_reflectance
       - radiance
       - counts
@@ -190,9 +166,6 @@ datasets:
     name: "9"
     resolution: 1000
     calibration:
-      # 8< v1.0
-      - reflectance
-      # >8 v1.0
       - unnormalized_reflectance
       - radiance
       - counts
@@ -206,9 +179,6 @@ datasets:
     name: "10"
     resolution: 1000
     calibration:
-      # 8< v1.0
-      - reflectance
-      # >8 v1.0
       - unnormalized_reflectance
       - radiance
       - counts
@@ -222,9 +192,6 @@ datasets:
     name: "11"
     resolution: 1000
     calibration:
-      # 8< v1.0
-      - reflectance
-      # >8 v1.0
       - unnormalized_reflectance
       - radiance
       - counts
@@ -238,9 +205,6 @@ datasets:
     name: "12"
     resolution: 1000
     calibration:
-      # 8< v1.0
-      - reflectance
-      # >8 v1.0
       - unnormalized_reflectance
       - radiance
       - counts
@@ -254,9 +218,6 @@ datasets:
     name: "13hi"
     resolution: 1000
     calibration:
-      # 8< v1.0
-      - reflectance
-      # >8 v1.0
       - unnormalized_reflectance
       - radiance
       - counts
@@ -270,9 +231,6 @@ datasets:
     name: "13lo"
     resolution: 1000
     calibration:
-      # 8< v1.0
-      - reflectance
-      # >8 v1.0
       - unnormalized_reflectance
       - radiance
       - counts
@@ -286,9 +244,6 @@ datasets:
     name: "14hi"
     resolution: 1000
     calibration:
-      # 8< v1.0
-      - reflectance
-      # >8 v1.0
       - unnormalized_reflectance
       - radiance
       - counts
@@ -302,9 +257,6 @@ datasets:
     name: "14lo"
     resolution: 1000
     calibration:
-      # 8< v1.0
-      - reflectance
-      # >8 v1.0
       - unnormalized_reflectance
       - radiance
       - counts
@@ -318,9 +270,6 @@ datasets:
     name: "15"
     resolution: 1000
     calibration:
-      # 8< v1.0
-      - reflectance
-      # >8 v1.0
       - unnormalized_reflectance
       - radiance
       - counts
@@ -334,9 +283,6 @@ datasets:
     name: "16"
     resolution: 1000
     calibration:
-      # 8< v1.0
-      - reflectance
-      # >8 v1.0
       - unnormalized_reflectance
       - radiance
       - counts
@@ -350,9 +296,6 @@ datasets:
     name: "17"
     resolution: 1000
     calibration:
-      # 8< v1.0
-      - reflectance
-      # >8 v1.0
       - unnormalized_reflectance
       - radiance
       - counts
@@ -366,9 +309,6 @@ datasets:
     name: "18"
     resolution: 1000
     calibration:
-      # 8< v1.0
-      - reflectance
-      # >8 v1.0
       - unnormalized_reflectance
       - radiance
       - counts
@@ -382,9 +322,6 @@ datasets:
     name: "19"
     resolution: 1000
     calibration:
-      # 8< v1.0
-      - reflectance
-      # >8 v1.0
       - unnormalized_reflectance
       - radiance
       - counts
@@ -458,9 +395,6 @@ datasets:
     name: "26"
     resolution: 1000
     calibration:
-      # 8< v1.0
-      - reflectance
-      # >8 v1.0
       - unnormalized_reflectance
       - radiance
       - counts

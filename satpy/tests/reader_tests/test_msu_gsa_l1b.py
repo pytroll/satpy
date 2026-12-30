@@ -162,9 +162,3 @@ class TestMSUGSABReader:
 
         # Check the RAD->REFL conversion
         np.testing.assert_allclose(100 * np.pi * rad / float(SOLCONST), refl)
-
-    def test_reflectance_warns(self):
-        """Test that a warning is issued if reflectance is requested."""
-        ds_ids = [make_dataid(name="C01", calibration="reflectance")]
-        with pytest.warns(DeprecationWarning, match="is missing Solar Zenith Angle"):
-            _ = self.reader.load(ds_ids)

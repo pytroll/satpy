@@ -169,9 +169,6 @@ class AMIL1bNetCDF(BaseFileHandler):
 
     def get_dataset(self, dataset_id, ds_info):
         """Load a dataset as a xarray DataArray."""
-        # 8< v1.0
-        _warn_if_reflectance(dataset_id)
-        # >8 v1.0
         file_key = ds_info.get("file_key", dataset_id["name"])
         data = self.nc[file_key]
         # hold on to attributes for later
@@ -198,9 +195,6 @@ class AMIL1bNetCDF(BaseFileHandler):
 
         if dataset_id["calibration"] in (
                 "radiance",
-                # 8< v1.0
-                "reflectance",
-                # >8 v1.0
                 "unnormalized_reflectance",
                 "brightness_temperature"):
             data = gain * data + offset
@@ -210,9 +204,6 @@ class AMIL1bNetCDF(BaseFileHandler):
             elif isinstance(self.user_calibration, dict):
                 data = self._apply_user_rad_correction(data)
         if dataset_id["calibration"] in [
-                # 8< v1.0
-                "reflectance",
-                # >8 v1.0
                 "unnormalized_reflectance"]:
             # depends on the radiance calibration above
             rad_to_alb = self.nc.attrs["Radiance_to_Albedo_c"]
@@ -294,16 +285,3 @@ class AMIL1bNetCDF(BaseFileHandler):
                                                              self.user_calibration)
         data = apply_rad_correction(data, rad_slope, rad_offset)
         return data
-
-# 8< v1.0
-def _warn_if_reflectance(dataset_id):
-    import warnings
-    if dataset_id["calibration"] == "reflectance":
-        warnings.warn(
-            "The 'reflectance' calibration for AMI L1b is missing Solar Zenith Angle (SZA) "
-            "normalization and is actually unnormalized reflectance. To reflect this, "
-            "'reflectance' is deprecated; please use 'unnormalized_reflectance' instead. "
-            "The underlying data remain identical.",
-            DeprecationWarning,
-            stacklevel=2)
-# >8 v1.0

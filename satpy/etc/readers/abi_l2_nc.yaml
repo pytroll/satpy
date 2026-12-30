@@ -21,9 +21,6 @@ datasets:
     name: C01
     wavelength: [0.450, 0.470, 0.490]
     calibration:
-      # 8< v1.0
-      - reflectance
-      # >8 v1.0
       - unnormalized_reflectance
     file_key: CMI
     file_type: [abi_l2_cmip_c01, abi_l2_mcmip]
@@ -32,9 +29,6 @@ datasets:
     name: C02
     wavelength: [0.590, 0.640, 0.690]
     calibration:
-      # 8< v1.0
-      - reflectance
-      # >8 v1.0
       - unnormalized_reflectance
     file_key: CMI
     file_type: [abi_l2_cmip_c02, abi_l2_mcmip]
@@ -43,9 +37,6 @@ datasets:
     name: C03
     wavelength: [0.8455, 0.865, 0.8845]
     calibration:
-      # 8< v1.0
-      - reflectance
-      # >8 v1.0
       - unnormalized_reflectance
     file_key: CMI
     file_type: [abi_l2_cmip_c03, abi_l2_mcmip]
@@ -54,9 +45,6 @@ datasets:
     name: C04
     wavelength: [1.3705, 1.378, 1.3855]
     calibration:
-      # 8< v1.0
-      - reflectance
-      # >8 v1.0
       - unnormalized_reflectance
     file_key: CMI
     file_type: [abi_l2_cmip_c04, abi_l2_mcmip]
@@ -65,9 +53,6 @@ datasets:
     name: C05
     wavelength: [1.580, 1.610, 1.640]
     calibration:
-      # 8< v1.0
-      - reflectance
-      # >8 v1.0
       - unnormalized_reflectance
     file_key: CMI
     file_type: [abi_l2_cmip_c05, abi_l2_mcmip]
@@ -76,9 +61,6 @@ datasets:
     name: C06
     wavelength: [2.225, 2.250, 2.275]
     calibration:
-      # 8< v1.0
-      - reflectance
-      # >8 v1.0
       - unnormalized_reflectance
     file_key: CMI
     file_type: [abi_l2_cmip_c06, abi_l2_mcmip]

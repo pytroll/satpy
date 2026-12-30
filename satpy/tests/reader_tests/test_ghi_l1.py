@@ -249,23 +249,6 @@ class Test_HDF_GHI_L1_cal:
             assert res[band_name].shape == (2, 5)
             self._check_units(band_name, res)
 
-    # 8< v1.0
-    def test_reflectance_warns(self):
-        """Test that requesting reflectance issues a warning."""
-        from satpy.tests.utils import make_dsq
-
-        reader = self._create_reader_for_resolutions(*RESOLUTION_LIST)
-
-        dsqs = []
-        for band in ALL_BAND_NAMES:
-            if band < "C07":
-                dsqs.append(make_dsq(name=band, calibration="reflectance"))
-            else:
-                dsqs.append(band)
-
-        with pytest.warns(DeprecationWarning, match="is missing Solar Zenith Angle"):
-            _ = reader.load(dsqs)
-    # >8 v1.0
 
     def test_ghi_orbital_parameters_are_correct(self):
         """Test orbital parameters are set correctly."""
@@ -299,10 +282,7 @@ class Test_HDF_GHI_L1_cal:
             ds_q = make_dsq(name=band_name, resolution=resolution_to_test)
             res = get_key(ds_q, available_datasets, num_results=0, best=False)
             if band_name < "C07":
-                # 8< v1.0
-                assert len(res) == 3
-                # >8 v1.0
-                # assert len(res) == 2
+                assert len(res) == 2
             else:
                 assert len(res) == 3
 
@@ -402,9 +382,6 @@ class Test_HDF_GHI_L1_cal:
             ds_q = make_dsq(name=band_name, resolution=resolution_to_test)
             res = get_key(ds_q, available_datasets, num_results=0, best=False)
             if band_name < "C07":
-                # 8< v1.0
-                assert len(res) == 3
-                # >8 v1.0
-                # assert len(res) == 2
+                assert len(res) == 2
             else:
                 assert len(res) == 3

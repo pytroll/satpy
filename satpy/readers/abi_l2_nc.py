@@ -28,9 +28,6 @@ from satpy.readers.core.abi import NC_ABI_BASE
 LOG = logging.getLogger(__name__)
 
 REFLECTIVE_CALIBRATIONS = (
-    # 8< v1.0
-    "reflectance",
-    # >8 v1.0
     "unnormalized_reflectance",
 )
 
@@ -46,17 +43,6 @@ class NC_ABI_L2(NC_ABI_BASE):
 
     def get_dataset(self, key, info):
         """Load a dataset."""
-        # 8< v1.0
-        import warnings
-        if key.get("calibration") == "reflectance":
-            warnings.warn(
-                "The 'reflectance' calibration for ABI L2 is missing Solar Zenith Angle (SZA) "
-                "normalization and is actually unnormalized reflectance. To reflect this, "
-                "'reflectance' is deprecated; please use 'unnormalized_reflectance' instead. "
-                "The underlying data remain identical.",
-                DeprecationWarning,
-                stacklevel=2)
-        # >8 v1.0
         var = info["file_key"]
         if self.filetype_info["file_type"] == "abi_l2_mcmip":
             var += "_" + key["name"]

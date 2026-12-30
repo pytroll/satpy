@@ -59,7 +59,7 @@ method. Printing the Scene object will list each of the
         orbital_parameters:   {'projection_longitude': 0.0, 'pr...
         sensor:               seviri
         platform_name:        Meteosat-11
-        standard_name:        toa_bidirectional_reflectance
+        standard_name:        product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units:                %
         wavelength:           (0.74, 0.81, 0.88)
         start_time:           2018-02-28 15:00:10.814000
@@ -67,7 +67,7 @@ method. Printing the Scene object will list each of the
         area:                 Area ID: some_area_name\nDescription: On-the-fly ar...
         name:                 VIS008
         resolution:           3000.40316582
-        calibration:          reflectance
+        calibration:          unnormalized_reflectance
         polarization:         None
         level:                None
         modifiers:            ()
@@ -81,7 +81,7 @@ method. Printing the Scene object will list each of the
         orbital_parameters:   {'projection_longitude': 0.0, 'pr...
         sensor:               seviri
         platform_name:        Meteosat-11
-        standard_name:        toa_bidirectional_reflectance
+        standard_name:        product_of_cosine_solar_zenith_angle_and_toa_bidirectional_reflectance
         units:                %
         wavelength:           (1.5, 1.64, 1.78)
         start_time:           2018-02-28 15:00:10.814000
@@ -89,7 +89,7 @@ method. Printing the Scene object will list each of the
         area:                 Area ID: some_area_name\nDescription: On-the-fly ar...
         name:                 VIS006
         resolution:           3000.40316582
-        calibration:          reflectance
+        calibration:          unnormalized_reflectance
         polarization:         None
         level:                None
         modifiers:            ()

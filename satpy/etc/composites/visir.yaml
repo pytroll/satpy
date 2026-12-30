@@ -630,9 +630,9 @@ composites:
     compositor: !!python/name:satpy.composites.arithmetic.RatioCompositor
     prerequisites: &llm
       - wavelength: 0.905  # workaround for https://github.com/pytroll/satpy/issues/1913
-        calibration: reflectance
+        calibration: [reflectance, unnormalized_reflectance]
       - wavelength: 0.86
-        calibration: reflectance
+        calibration: [reflectance, unnormalized_reflectance]
     standard_name: essl_low_level_moisture
 
   day_essl_low_level_moisture:

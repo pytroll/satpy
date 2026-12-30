@@ -21,12 +21,7 @@ FILL_VALUE = -1  # scanline not intersecting the earth
 FULL_DISK_ANGLE = 0.33124
 USUAL_SCAN_DURATION = dt.timedelta(minutes=25)  # Source: GMS User Guide, section 3.3.1
 # Calibration levels for which the lookup table yields fractions that need to be converted to percent.
-PERCENT_CALIBRATIONS = (
-    # 8< v1.0
-    "reflectance",  # deprecated name of "unnormalized_reflectance" (GMS-5)
-    # >8 v1.0
-    "unnormalized_reflectance"
-)
+PERCENT_CALIBRATIONS = ("unnormalized_reflectance",)
 
 
 def _lookup_calibration_value(counts, calib_table):

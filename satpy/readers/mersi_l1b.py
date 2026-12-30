@@ -114,17 +114,6 @@ class MERSIL1B(HDF5FileHandler):
 
     def get_dataset(self, dataset_id, ds_info):
         """Load data variable and metadata and calibrate if needed."""
-        # 8< v1.0
-        import warnings
-        if "calibration" in dataset_id and dataset_id["calibration"] == "reflectance":
-            warnings.warn(
-                "The 'reflectance' calibration for MERSI L1b is missing Solar Zenith Angle (SZA) "
-                "normalization and is actually unnormalized reflectance. To reflect this, "
-                "'reflectance' is deprecated; please use 'unnormalized_reflectance' instead. "
-                "The underlying data remain identical.",
-                DeprecationWarning,
-                stacklevel=2)
-        # >8 v1.0
         file_key = ds_info.get("file_key", dataset_id["name"])
         band_index = ds_info.get("band_index")
         data = self[file_key]
@@ -140,9 +129,6 @@ class MERSIL1B(HDF5FileHandler):
         data = self._get_dn_corrections(data, band_index, dataset_id, attrs)
 
         if dataset_id.get("calibration") in [
-                # 8< v1.0
-                "reflectance",
-                # >8 v1.0
                 "unnormalized_reflectance"]:
             data = self._get_ref_dataset(data, ds_info)
 
