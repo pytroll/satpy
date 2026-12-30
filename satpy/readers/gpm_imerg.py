@@ -4,6 +4,8 @@
 References:
    - The NASA IMERG ATBD:
      https://pmm.nasa.gov/sites/default/files/document_files/IMERG_ATBD_V06.pdf
+   - The IMERG V07 release notes, which list the variables renamed since V06:
+     https://gpm.nasa.gov/sites/default/files/2024-12/IMERG_V07_ReleaseNotes_241126.pdf
 
 """
 
@@ -52,9 +54,7 @@ class Hdf5IMERG(HDF5FileHandler):
 
     def get_dataset(self, dataset_id, ds_info):
         """Load a dataset."""
-        file_key = ds_info.get("file_key", dataset_id["name"])
-        dsname = "Grid/" + file_key
-        data = self.get(dsname)
+        data = self[self._get_variable_path(dataset_id, ds_info)]
         data = data.squeeze().transpose()
         if data.ndim >= 2:
             data = data.rename({data.dims[-2]: "y", data.dims[-1]: "x"})
@@ -70,6 +70,17 @@ class Hdf5IMERG(HDF5FileHandler):
             if isinstance(val, np.ndarray) and isinstance(val[0][0], h5py.h5r.Reference):
                 del data.attrs[key]
         return data
+
+    def _get_variable_path(self, dataset_id, ds_info):
+        """Get the path of the variable in the file, which depends on the IMERG version."""
+        file_keys = ds_info.get("file_key", dataset_id["name"])
+        if not isinstance(file_keys, list):
+            file_keys = [file_keys]
+        for file_key in file_keys:
+            path = "Grid/" + file_key
+            if path in self:
+                return path
+        raise KeyError(f"Unable to find any of the possible keys for {dataset_id}: {file_keys}")
 
     def get_area_def(self, dsid):
         """Create area definition from the gridded lat/lon values."""
