@@ -596,6 +596,12 @@ def _actual_attrs(data_arr):
             "band_coords": {"band", "bands"} & data_arr.coords.keys()}
 
 
+def _check_dask_array(data_arr, dtype):
+    # The type declared by the dask array can differ from the type of the computed data, both are checked
+    assert isinstance(data_arr.data, da.Array)
+    assert (data_arr.dtype, data_arr.data.compute().dtype) == (dtype, dtype), data_arr.attrs["name"]
+
+
 # 8< v1.0
 # Loading 'reflectance', the default calibration of the spectral bands, is deprecated for level-1 products
 @pytest.mark.filterwarnings("ignore:The 'reflectance' calibration:DeprecationWarning")
@@ -603,17 +609,19 @@ def _actual_attrs(data_arr):
 @pytest.mark.parametrize("product", product_params(), indirect=True)
 def test_all_datasets_load(product, landsat_files):
     """Test the reader is auto-detected and every dataset is available and loads, not only the bands of other tests."""
-    # All Landsat readers used to match the files of every Landsat product
+    # The file patterns of the Landsat readers are similar, only the product's own reader must match its files
     found = find_files_and_readers(base_dir=os.path.dirname(landsat_files.mtl), reader=READERS)
     assert {reader: set(filenames) for reader, filenames in found.items()} == {
         product.reader: set(landsat_files.all_paths)}
 
-    # Bugs in less used datasets, like the one fixed in #3300 for MSS bands other than B4, show up here
     scn = Scene(filenames=found)
     assert set(scn.available_dataset_names()) == set(landsat_files.paths)
 
     scn.load(scn.available_dataset_names())
     assert {data_id["name"] for data_id in scn.keys()} == set(landsat_files.paths)
+    # QA and gap mask datasets keep the integer type of the file, the default calibrations and the angles are float
+    for name, counts in landsat_files.counts.items():
+        _check_dask_array(scn[name], counts.dtype if name in landsat_files.uncalibrated_names else np.float32)
 
 
 # The files are given to the Scene as paths, or as FSFile objects like files on remote file systems
@@ -628,12 +636,12 @@ def test_basic_load(product, landsat_files, to_filenames):
                                                                 {product.sensor})
     for name in product.band_names:
         assert _actual_attrs(scn[name]) == _expected_attrs(product, name)
+        _check_dask_array(scn[name], landsat_files.counts[name].dtype)
 
 
 @pytest.mark.parametrize("product", product_params(), indirect=True)
 def test_time_filtering(product, landsat_files):
     """Test the files are filtered by the timezone-naive start and end times of the Scene's filter parameters."""
-    # Comparing the times failed when the reader returned timezone-aware times
     def scene_in_window(offset):
         start_time = product.start_time + offset
         filter_parameters = {"start_time": start_time, "end_time": start_time + timedelta(minutes=2)}
@@ -674,9 +682,10 @@ def test_calibration(product, case, landsat_files):
     with _expect_deprecation(case.deprecated):
         data_arr = landsat_files.load([case.dataset], calibration=case.calibration)[case.dataset]
 
+    _check_dask_array(data_arr, np.float32)
     # The attributes of the file describe the counts, not the calibrated values
-    assert (data_arr.dtype, data_arr.attrs["units"], data_arr.attrs["standard_name"], FILE_ATTRS & data_arr.attrs.keys()
-            ) == (np.float32, case.units, case.standard_name, set())
+    assert (data_arr.attrs["units"], data_arr.attrs["standard_name"], FILE_ATTRS & data_arr.attrs.keys()) == (
+        case.units, case.standard_name, set())
     # absolute tolerance for the float32 rounding of values close to zero
     np.testing.assert_allclose(data_arr.values, expected, rtol=1e-5, atol=1e-4)
 
@@ -702,7 +711,7 @@ def _integer_attrs(data_arr):
 @pytest.mark.parametrize("product", product_params(), indirect=True)
 def test_integer_datasets(product, landsat_files):
     """Test the counts, QA and gap mask datasets keep the values and type of the file, with fill values as attribute."""
-    # Valid zeros of the QA bands were masked as NaN before #3567
+    # The test files contain zeros, which are valid values of the QA bands and must not be masked
     qa_names = landsat_files.uncalibrated_names
     counts_names = landsat_files.counts_names
     scn = Scene(reader=product.reader, filenames=landsat_files.select(*qa_names, *counts_names))
@@ -727,10 +736,10 @@ def test_integer_datasets(product, landsat_files):
 def test_reader_config(reader):
     """Test the sensor name, the wavelengths and the fill values of the datasets in the reader YAML file."""
     datasets = _reader_config(reader)["datasets"]
-    # Uppercase sensor names broke finding the sensor's composites and enhancements on case-sensitive file systems
+    # The composite and enhancement files are found by the sensor name, which must be lowercase like their filenames
     assert read_reader_config(next(configs_for_reader(reader)))["sensors"] == [
         next(product.sensor for product in PRODUCTS if product.reader == reader)]
-    # The central wavelength of OLI-TIRS B11 used to be outside of the range
+    # Wavelengths are (min, central, max)
     wavelengths = {name: info["wavelength"] for name, info in datasets.items() if "wavelength" in info}
     assert wavelengths
     assert {name: wl for name, wl in wavelengths.items() if not wl[0] < wl[1] < wl[2]} == {}
@@ -789,8 +798,7 @@ def test_metadata(product, landsat_files):
 @pytest.mark.parametrize("product", product_params("pan_extent"), indirect=True)
 def test_pan_band(product, landsat_files):
     """Test the panchromatic band and its ETM+ gap mask get their own, finer area."""
-    # The area is chosen by the resolution of the dataset, B8_GM used to get the reflective area (#3589). The area of
-    # the other bands is checked by test_basic_load.
+    # The area is chosen by the resolution of the dataset. The area of the other bands is checked by test_basic_load.
     names = sorted(PAN_DATASETS & landsat_files.paths.keys())
     scn = landsat_files.load(names, calibration="counts")
 
@@ -852,7 +860,6 @@ def test_polar_area_def(tmp_path, true_scale_lat, epsg, description):
 
 def test_tirs_only_granule(granules, tmp_path):
     """Test the thermal bands of TIRS-only granules calibrate and get the thermal grid, the only one in the metadata."""
-    # Building the area failed when the metadata file had no reflective grid
     name = OLI_TIRS_L1.thermal
     landsat_files = granules(OLI_TIRS_L1)
     tirs_only_file = shutil.copy(landsat_files.paths[name], tmp_path / os.path.basename(
@@ -921,7 +928,6 @@ def test_channel_handler_errors(landsat_files):
     handler = landsat_files.channel_handler(SPECTRAL)
     with pytest.raises(ValueError, match=f"Requested channel B5 does not match the reader channel {SPECTRAL}"):
         handler.get_dataset({"name": "B5", "calibration": "counts"}, {})
-    # Unknown calibrations used to return None instead of the data
     with pytest.raises(ValueError, match="Unknown calibration: invalid"):
         handler.calibrate(xr.DataArray(da.zeros(SHAPE)), "invalid")
 
@@ -954,7 +960,7 @@ def test_platform_dependent_wavelengths(product, landsat_files):
 
 @pytest.mark.parametrize("product", product_params("wavelengths"), indirect=True)
 def test_mss_available_datasets(product, landsat_files):
-    """Test the MSS file handler claims only its own dataset and yields (availability, info) pairs (see #3300)."""
+    """Test the MSS file handler claims only its own dataset and yields (availability, info) pairs."""
     other_band = next(name for name in product.wavelengths if name != SPECTRAL)
     own_info = {"name": other_band, "file_type": f"granule_{other_band}"}
     foreign_info = {"name": SPECTRAL, "file_type": f"granule_{SPECTRAL}"}
@@ -962,6 +968,5 @@ def test_mss_available_datasets(product, landsat_files):
 
     # (None, info): nobody claimed the dataset yet, the handler of its file sets it to available.
     # (False, info): another handler already decided, which must be kept.
-    # Before #3300 the info of bands other than B4 was replaced by an (availability, info) tuple.
     configured = [(None, own_info), (None, foreign_info), (False, own_info)]
     assert list(handler.available_datasets(configured)) == [(True, own_info), (None, foreign_info), (False, own_info)]
