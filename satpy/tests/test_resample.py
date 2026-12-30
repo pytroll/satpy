@@ -114,6 +114,25 @@ class TestHLResample:
         assert np.all(res.values == expected_filled)
 
 
+def test_gradient_search_adds_crs_coordinate():
+    """Test that resampling with gradient search keeps the CRS coordinate."""
+    pytest.importorskip("shapely")
+    from pyresample.geometry import AreaDefinition
+
+    from satpy.coords import add_crs_xy_coords
+    from satpy.resample.base import resample_dataset
+
+    source = AreaDefinition("src", "src", "src", {"proj": "geos", "h": 35786023, "lon_0": 0},
+                            50, 50, [-2e6, -2e6, 2e6, 2e6])
+    target = AreaDefinition("dst", "dst", "dst", "EPSG:4326", 20, 20, [-10, -10, 10, 10])
+    data = xr.DataArray(da.ones((50, 50)), dims=("y", "x"), attrs={"area": source, "name": "data"})
+    data = add_crs_xy_coords(data, source)
+
+    result = resample_dataset(data, target, resampler="gradient_search")
+
+    assert result.coords["crs"].item() == target.crs
+
+
 class TestKDTreeResampler:
     """Test the kd-tree resampler."""
 
