@@ -220,7 +220,7 @@ def _unzip_local_file(filename: str, prefix=None):
         return None
     fdn, tmpfilepath = tempfile.mkstemp(prefix=prefix,
                                         dir=config["tmp_dir"])
-    LOGGER.info("Using temp file for BZ2 decompression: %s", tmpfilepath)
+    LOGGER.debug("Using temp file for BZ2 decompression: %s", tmpfilepath)
     # check pbzip2 status
     pbzip2 = _unzip_with_pbzip(filename, tmpfilepath, fdn)
     if pbzip2 is not None:
@@ -257,7 +257,7 @@ def _unzip_with_pbzip(filename, tmpfilepath, fdn):
             stdout.seek(0)
             shutil.copyfileobj(stdout, ofpt)
         except IOError:
-            LOGGER.debug("Failed to read bzipped file %s", str(filename))
+            LOGGER.warning("Failed to read bzipped file %s", str(filename))
             os.remove(tmpfilepath)
             raise
     return tmpfilepath
