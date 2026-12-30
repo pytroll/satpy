@@ -300,47 +300,6 @@ class CFWriter(Writer):
             written.append(res)
         return written
 
-    @staticmethod
-    def da2cf(dataarray, epoch=None, flatten_attrs=False, exclude_attrs=None,
-              include_orig_name=True, numeric_name_prefix="CHANNEL_"):
-        """Convert the dataarray to something cf-compatible.
-
-        Args:
-            dataarray (xarray.DataArray):
-                The data array to be converted.
-            epoch (str):
-                Reference time for encoding of time coordinates.
-                If None, the default reference time is defined using `from satpy.cf.coords import EPOCH`
-            flatten_attrs (bool):
-                If True, flatten dict-type attributes.
-            exclude_attrs (list):
-                List of dataset attributes to be excluded.
-            include_orig_name (bool):
-                Include the original dataset name in the netcdf variable attributes.
-            numeric_name_prefix (str):
-                Prepend dataset name with this if starting with a digit.
-        """
-        from satpy.cf.data_array import make_cf_data_array
-        warnings.warn("CFWriter.da2cf is deprecated."
-                      "Use satpy.cf.dataarray.make_cf_data_array instead.",
-                      DeprecationWarning, stacklevel=3)
-        return make_cf_data_array(dataarray=dataarray,
-                                  epoch=epoch,
-                                  flatten_attrs=flatten_attrs,
-                                  exclude_attrs=exclude_attrs,
-                                  include_orig_name=include_orig_name,
-                                  numeric_name_prefix=numeric_name_prefix)
-
-    @staticmethod
-    def update_encoding(dataset, to_netcdf_kwargs):
-        """Update encoding info (deprecated)."""
-        from satpy.cf.encoding import update_encoding
-
-        warnings.warn("CFWriter.update_encoding is deprecated. "
-                      "Use satpy.cf.encoding.update_encoding instead.",
-                      DeprecationWarning, stacklevel=3)
-        return update_encoding(dataset, to_netcdf_kwargs)
-
 
 # --------------------------------------------------------------------------.
 # NetCDF version
