@@ -635,6 +635,89 @@ class TestFileYAMLReaderLoading:
         np.testing.assert_array_equal(res["ch01"].attrs["area"].lats, lats)
         assert res["ch01"].attrs.get("reader") == "fake"
 
+    @staticmethod
+    def _make_ancillary_reader(datasets):
+        """Prepare a reader with configured datasets and an unloaded file type."""
+        datasets_cfg = {
+            "ch1": {"name": "ch01",
+                    "wavelength": [0.5, 0.6, 0.7],
+                    "calibration": "reflectance",
+                    "file_type": "ftype1"},
+            "qual_ok": {"name": "qual_ok",
+                        "file_type": "ftype1"},
+            "qual_fail": {"name": "qual_fail",
+                          "file_type": "ftype1"},
+            "qual_missing_ft": {"name": "qual_missing_ft",
+                                "file_type": "ftype2"},
+        }
+        res_dict = {
+            "reader": {"name": "fake", "sensors": ["canon"]},
+            "file_types": {
+                "ftype1": {"name": "ft1", "file_reader": BaseFileHandler, "file_patterns": ["a{something:3s}.bla"]},
+                "ftype2": {"name": "ft2", "file_reader": BaseFileHandler, "file_patterns": ["b{something:3s}.bla"]},
+            },
+            "datasets": datasets_cfg,
+        }
+        reader = yr.FileYAMLReader(
+            res_dict,
+            filter_parameters={"start_time": dt.datetime(2000, 1, 1), "end_time": dt.datetime(2000, 1, 2)},
+        )
+        calls = []
+
+        def _get_dataset(dsid, *_args, **_kwargs):
+            calls.append(dsid["name"])
+            val = datasets[dsid["name"]]
+            if isinstance(val, Exception):
+                raise val
+            return val
+
+        fake_fh = DummyReader("", {}, {"file_type": "ftype1"})
+        fake_fh.get_dataset = _get_dataset
+        reader.file_handlers = {"ftype1": [fake_fh]}
+        return reader, calls
+
+    @pytest.mark.parametrize(
+        ("anc_vars", "expected_names"),
+        [
+            (["qual_ok", "qual_fail"], ["qual_ok"]),
+            (["qual_missing_ft"], []),
+        ],
+        ids=["key_error_with_valid_sibling", "missing_file_type"],
+    )
+    def test_load_dataset_with_unloadable_ancillary_variables(self, caplog, anc_vars, expected_names):
+        """Test that unloadable ancillary variables warn and do not cause infinite recursion."""
+        datasets = {
+            "ch01": xr.DataArray(np.ones((2, 2)), dims=["y", "x"], attrs={"ancillary_variables": anc_vars}),
+            "qual_ok": xr.DataArray(np.zeros((2, 2)), dims=["y", "x"]),
+            "qual_fail": KeyError("missing ancillary variable"),
+        }
+        reader, calls = self._make_ancillary_reader(datasets)
+
+        with caplog.at_level("WARNING", logger="satpy"):
+            res = reader.load(["ch01"])
+        assert [av.attrs["name"] for av in res["ch01"].attrs["ancillary_variables"]] == expected_names
+        assert calls.count("qual_fail") <= 1
+        assert any(rec.levelname in ("WARNING", "ERROR") for rec in caplog.records)
+
+    def test_load_dataset_with_nested_and_circular_ancillary_variables(self):
+        """Test nested ancillary variables with a deeper failure and circular reference."""
+        datasets = {
+            "ch01": xr.DataArray(np.ones((2, 2)), dims=["y", "x"], attrs={"ancillary_variables": ["qual_ok"]}),
+            "qual_ok": xr.DataArray(
+                np.zeros((2, 2)),
+                dims=["y", "x"],
+                attrs={"ancillary_variables": ["ch01", "qual_fail"]},
+            ),
+            "qual_fail": KeyError("missing nested ancillary variable"),
+        }
+        reader, calls = self._make_ancillary_reader(datasets)
+
+        res = reader.load(["ch01"])
+        loaded_anc = res["ch01"].attrs["ancillary_variables"]
+        assert [av.attrs["name"] for av in loaded_anc] == ["qual_ok"]
+        assert [av.attrs["name"] for av in loaded_anc[0].attrs["ancillary_variables"]] == ["ch01"]
+        assert calls.count("qual_fail") == 1
+
 
 class TestFileFileYAMLReaderMultipleFileTypes:
     """Test units from FileYAMLReader with multiple file types."""
