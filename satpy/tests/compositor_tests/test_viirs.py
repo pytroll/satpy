@@ -107,6 +107,16 @@ class TestVIIRSComposites:
         data = res.compute()
         np.testing.assert_allclose(data.data, 0.999, rtol=1e-4)
 
+    def test_adaptive_dnb_without_adaptive_equalization(self, dnb, sza):
+        """All regions, including twilight, should match regular histogram equalization."""
+        from satpy.composites.viirs import AdaptiveDNB, HistogramDNB
+
+        comp = AdaptiveDNB("adaptive_dnb", adaptive_day="never", adaptive_mixed="never", adaptive_night="never")
+        expected = HistogramDNB("histogram_dnb")((dnb, sza))
+        with assert_maximum_dask_computes(max_computes=0):
+            result = comp((dnb, sza))
+        xr.testing.assert_allclose(result.compute(), expected.compute())
+
     def test_hncc_dnb(self, area, dnb, sza, lza):
         """Test the 'hncc_dnb' compositor."""
         from satpy.composites.viirs import NCCZinke
