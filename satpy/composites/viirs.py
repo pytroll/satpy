@@ -180,7 +180,7 @@ class AdaptiveDNB(HistogramDNB):
             else:
                 LOG.debug("Histogram equalizing DNB mixed data...")
                 histogram_equalization(dnb_data,
-                                       day_mask,
+                                       mask,
                                        out=output_dataset)
         if self.adaptive_night == "always" or (
                 has_multi_times and self.adaptive_night == "multiple"):
