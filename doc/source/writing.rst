@@ -142,6 +142,38 @@ and save them all at once.
     >>> compute_writer_results(results)
 
 
+Adding coastlines and borders to images
+=======================================
+
+Overlays use the dataset's geographic area to position features on the
+image. Decorations, such as text, are positioned in image coordinates.
+
+With `Pycoast <https://pycoast.readthedocs.io/en/latest/>`_ installed, set
+``coast_dir`` to the directory containing the ``GSHHS_shp`` and ``WDBII_shp``
+subdirectories. Pass separate options for coastlines and borders in the
+nested ``overlays`` dictionary. For example, given a loaded or resampled
+dataset named ``true_color`` with an area definition:
+
+.. code-block:: python
+
+    overlay = {
+        "coast_dir": "/path/to/pycoast/shapefiles",
+        "overlays": {
+            "coasts": {"resolution": "l", "level": 1, "outline": "yellow", "width": 2},
+            "borders": {"resolution": "l", "level": 1, "outline": "cyan", "width": 2},
+        },
+    }
+    scn.save_dataset("true_color", filename="true_color.png",
+                     writer="simple_image", overlay=overlay)
+
+Here ``"l"`` selects low-resolution shapes and border level 1 draws national
+boundaries. The same dictionary can be passed as
+``scn.show("true_color", overlay=overlay)``.
+
+``overlay`` is the keyword on the Scene methods. Satpy passes the inner
+``overlays`` mapping to Pycoast's ``ContourWriterAGG.add_overlay_from_dict``.
+Use the Pycoast feature names and options inside that mapping.
+
 Adding text to images
 =====================
 
