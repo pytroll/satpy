@@ -516,3 +516,29 @@ class TestFireMaskCompositor:
 
         assert np.array_equal(res.data.compute(),
                               np.array([[True, False], [False, False]]))
+
+
+def test_edge_smoothing_masking_compositor_only_smooths_alpha_edges():
+    """Smooth a mask-derived alpha step while leaving the distant background/interior alone."""
+    from satpy.composites.resolution import EdgeSmoothingMaskingCompositor
+
+    image = xr.DataArray(da.ones((8, 8), chunks=(4, 4)), dims=("y", "x"))
+    mask_values = np.zeros((8, 8), dtype=np.uint8)
+    mask_values[:, 4:] = 1
+    cloud_type = xr.DataArray(da.from_array(mask_values, chunks=(4, 4)), dims=("y", "x"))
+    reflectance = xr.full_like(image, 50.0)
+    temperature = xr.full_like(image, 250.0)
+    compositor = EdgeSmoothingMaskingCompositor(
+        "test",
+        conditions=[{"method": "equal", "value": 0, "transparency": 100},
+                    {"method": "equal", "value": 1, "transparency": 0}],
+        settings={"edge": {"radius": 1, "guide_sigma": 1.0, "alpha_threshold": 0.05}})
+
+    with mock.patch("satpy.modifiers.angles.get_cos_sza", return_value=xr.ones_like(image)):
+        result = compositor([image, cloud_type, reflectance, temperature])
+    alpha = result.sel(bands="A").compute()
+
+    assert 0.0 < alpha[3, 4] < 1.0
+    assert alpha[3, 3] == 0.0
+    assert alpha[3, 0] == 0.0
+    assert alpha[3, 7] == 1.0
