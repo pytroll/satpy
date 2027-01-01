@@ -8,7 +8,7 @@ from dask import array as da
 
 from satpy import Scene
 from satpy.dataset.dataid import default_id_keys_config
-from satpy.tests.utils import make_cid, make_dataid
+from satpy.tests.utils import assert_maximum_dask_computes, make_cid, make_dataid
 
 # NOTE:
 # The following fixtures are not defined in this file, but are used and injected by Pytest:
@@ -541,6 +541,67 @@ class TestSceneResampling:
         assert len(list(new_scene.keys())) == 2
         assert "comp27" in new_scene
         assert "ds13" in new_scene
+
+
+def _make_global_scene(width, projection="EPSG:4326"):
+    from pyresample.geometry import AreaDefinition
+
+    area = AreaDefinition("global", "global", "global", projection, width, 180, (-180, -90, 180, 90))
+    x, y = area.get_proj_vectors()
+    data = da.arange(area.size, dtype=np.float32, chunks=width * 30).reshape(area.shape)
+    scene = Scene()
+    scene["pixel_id"] = xr.DataArray(data, dims=("y", "x"), coords={"y": y, "x": x}, attrs={"area": area})
+    return scene
+
+
+@pytest.mark.parametrize(("width", "center_lon", "size"), [(360, 140.7, 40), (361, -137.2, 96)])
+def test_resample_global_area_across_dateline(width, center_lon, size):
+    """Reducing a global grid must preserve pixels on both sides of the dateline."""
+    from pyresample.geometry import AreaDefinition
+
+    scene = _make_global_scene(width)
+    destination = AreaDefinition(
+        "disk", "disk", "disk", {"proj": "geos", "lon_0": center_lon, "h": 35785831.0, "ellps": "WGS84"},
+        size, size, (-5500000, -5500000, 5500000, 5500000),
+    )
+    with assert_maximum_dask_computes(0):
+        result = scene.resample(destination, radius_of_influence=150000)["pixel_id"]
+        reference = scene.resample(destination, reduce_data=False, radius_of_influence=150000)["pixel_id"]
+    reference = reference.compute()
+    lons, _ = destination.get_lonlats()
+    assert np.isfinite(reference.data[(lons > 170) & (lons <= 180)]).any()
+    assert np.isfinite(reference.data[(lons < -170) & (lons >= -180)]).any()
+    xr.testing.assert_equal(result.compute(), reference)
+
+
+@pytest.mark.parametrize("extent", [(-180, -15, -140, 15), (140, -15, 180, 15), (-180, -90, 180, 90)])
+def test_reduce_global_area_with_contiguous_longitudes(extent):
+    """Test a contiguous geographic crop keeps the original column coordinates."""
+    scene = _make_global_scene(361)
+    data = scene["pixel_id"]
+    source = data.attrs["area"]
+    destination = source.copy(area_extent=extent, width=40, height=30)
+    slice_x, slice_y = source.get_area_slices(destination)
+    expected = data.isel(x=slice_x, y=slice_y)
+    expected.attrs["area"] = source[slice_y, slice_x]
+
+    with assert_maximum_dask_computes(0):
+        result, _ = scene._reduce_data(data, source, destination, reduce_data=True, reductions={}, resample_kwargs={})
+    xr.testing.assert_identical(result.compute(), expected.compute())
+
+
+def test_reduce_global_area_with_wrapped_extent():
+    """Test the same CRS extent outside the source longitude range still allows a latitude crop."""
+    scene = _make_global_scene(361, "+proj=longlat +datum=WGS84 +pm=180")
+    data = scene["pixel_id"]
+    source = data.attrs["area"]
+    destination = source.copy(area_extent=(160, -10, 200, 10), width=41, height=18)
+    _, slice_y = source.get_area_slices(destination)
+    expected = data.isel(y=slice_y)
+    expected.attrs["area"] = source[slice_y, :]
+
+    result, _ = scene._reduce_data(data, source, destination, reduce_data=True, reductions={}, resample_kwargs={})
+    xr.testing.assert_identical(result.compute(), expected.compute())
 
 
 class TestSceneAggregation:
