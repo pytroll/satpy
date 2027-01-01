@@ -11,6 +11,7 @@ import pytest
 
 from satpy import Scene
 from satpy.dataset import DataQuery
+from satpy.tests.utils import assert_maximum_dask_computes, assert_reader_dataarray
 
 h5py = pytest.importorskip("h5py")
 pytest.importorskip("geotiepoints")
@@ -157,6 +158,8 @@ def test_geolocation(product_file):
     """Test the geolocation of the data."""
     query = _query()
     data = _load(product_file, query)[query]
+    with assert_maximum_dask_computes(0):
+        assert_reader_dataarray(data)
     area = data.attrs["area"]
     lines, columns = (grid.ravel() for grid in np.mgrid[0:csg.SHAPE[0]:13, 0:csg.SHAPE[1]:19])
     expected_lons, expected_lats, _ = _locate(lines, columns)

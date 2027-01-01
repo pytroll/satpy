@@ -184,6 +184,7 @@ class TestMCMIPReading:
         from pyresample.geometry import AreaDefinition
 
         from satpy import Scene
+        from satpy.tests.utils import assert_maximum_dask_computes, assert_reader_dataarray
         fake_ds = _create_mcmip_dataset()
         xr_.open_dataset.return_value = fake_ds
 
@@ -224,6 +225,8 @@ class TestMCMIPReading:
         exp_attrs.update(exp_metadata)
 
         res = scn[product]
+        with assert_maximum_dask_computes(0):
+            assert_reader_dataarray(res)
         np.testing.assert_allclose(res.data, exp_data, equal_nan=True)
         assert isinstance(res.attrs["area"], AreaDefinition)
         _compare_subdict(res.attrs, exp_attrs)

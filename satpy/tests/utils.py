@@ -401,6 +401,33 @@ def _get_did_for_fake_scene(area, arr, extra_attrs, daskify):
     return new
 
 
+def assert_reader_dataarray(data: DataArray) -> None:
+    """Check a geolocated 2D satellite image after loading it with a reader.
+
+    Projected grids must have 1D coordinates matching the pixel centres of
+    the area. For swaths the geolocation lives in the area itself, so no
+    additional x or y coordinate is required. Image pixels are never read.
+
+    Args:
+        data: A single band with dimensions (y, x) and reader metadata.
+    """
+    assert isinstance(data, DataArray), "Expected an xarray.DataArray"
+    assert data.dims == ("y", "x"), f"Expected dimensions ('y', 'x'), got {data.dims}"
+    for key in ("area", "platform_name", "sensor", "start_time", "end_time", "units"):
+        assert data.attrs.get(key) is not None, f"Missing reader attribute: {key}"
+
+    area = data.attrs["area"]
+    assert isinstance(area, BaseDefinition), "Expected a pyresample area"
+    assert area.shape == data.shape, f"Area shape {area.shape} does not match data shape {data.shape}"
+    if hasattr(area, "get_proj_vectors"):
+        x, y = area.get_proj_vectors()
+        for dim, expected in (("x", x), ("y", y)):
+            assert dim in data.coords, f"Missing coordinate: {dim}"
+            coord = data.coords[dim]
+            assert coord.dims == (dim,), f"Expected a 1D {dim} coordinate along {dim}"
+            np.testing.assert_allclose(coord, expected, err_msg=f"{dim} coordinate does not match area")
+
+
 def assert_attrs_equal(attrs, attrs_exp, tolerance=0):
     """Test that attributes are equal.
 
