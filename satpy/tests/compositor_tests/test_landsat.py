@@ -49,13 +49,19 @@ SNOW = ("ndsi", "ndsi_with_true_color")
 UNCORRECTED_RGBS = {"true_color_uncorr": ("red", "green", "blue")}
 RAW_RGBS = {"true_color_raw": ("red", "green", "blue"),
             "green_snow": ("swir1", "red", "thermal")}
-OVERVIEW = ("red", "nir", "thermal")
+OVERVIEWS = {"overview": ("red", "nir", "thermal"),
+             "overview_raw": ("red", "nir", "thermal")}
 
 AEROSOL_TYPES = {"true_color": "rayleigh_only"} | {
     f"true_color_{name}": f"{name}_aerosol"
     for name in ("antarctic", "continental_average", "continental_clean", "continental_polluted", "desert",
                  "marine_clean", "marine_polluted", "marine_tropical", "rural", "urban")}
 
+# The bands of all the RGB composites above
+RGB_ROLES = {name: RGBS["true_color"] for name in AEROSOL_TYPES} | RGBS | UNCORRECTED_RGBS | RAW_RGBS | OVERVIEWS
+
+# The corrections which the composites for level 1 data can apply to the bands
+ALL_CORRECTIONS = ("sunz", "rayleigh")
 SUNZ_MODIFIER = "effective_solar_pathlength_corrected"
 # The Rayleigh correction applied by the fake pyspectral class
 RAYLEIGH_REFLECTANCE = 3
@@ -69,7 +75,7 @@ def _composite_names(product_id):
     if product_id in L2_IDS:
         return {_l2_name(name) for name in (*RGBS, *INDICES, *SNOW)}
     names = {*RGBS, *INDICES, *SNOW, *UNCORRECTED_RGBS, *RAW_RGBS}
-    return names | (set(AEROSOL_TYPES) if product_id == "oli_tirs_l1" else {"overview", "overview_raw"})
+    return names | (set(AEROSOL_TYPES) if product_id == "oli_tirs_l1" else set(OVERVIEWS))
 
 
 def _l2_name(name):
@@ -123,8 +129,8 @@ def _load_composite(scn, product_id, name):
     return scn[name]
 
 
-def _expected_band(scn, product_id, role, sunz=True, rayleigh=True):
-    """Get the values of a band with the corrections expected in the composites."""
+def _expected_band(scn, product_id, role, corrections=ALL_CORRECTIONS):
+    """Get the values of a band with the ``corrections`` expected in the composite, if they apply to the band."""
     name = BANDS[product_id][role]
     if role == "thermal":
         query = DataQuery(name=name, calibration="brightness_temperature")
@@ -133,10 +139,10 @@ def _expected_band(scn, product_id, role, sunz=True, rayleigh=True):
         query = DataQuery(name=name, calibration="reflectance")
     else:
         query = DataQuery(name=name, calibration="unnormalized_reflectance",
-                          modifiers=(SUNZ_MODIFIER,) if sunz else ())
+                          modifiers=(SUNZ_MODIFIER,) if "sunz" in corrections else ())
     scn.load([query])
     data = scn[query].values
-    has_rayleigh = rayleigh and role in RAYLEIGH_ROLES and product_id.endswith("_l1")
+    has_rayleigh = "rayleigh" in corrections and role in RAYLEIGH_ROLES and product_id.endswith("_l1")
     return data - RAYLEIGH_REFLECTANCE if has_rayleigh else data
 
 
@@ -146,12 +152,11 @@ def _expected_ratio(scn, product_id, roles):
         return (first - second) / (first + second)
 
 
-def _check_rgb(make_scene, product_id, name, roles, **corrections):
-    scn = make_scene(product_id)
+def _check_rgb(scn, product_id, name, corrections=ALL_CORRECTIONS):
     rgb = _load_composite(scn, product_id, name)
     assert list(rgb["bands"].values) == ["R", "G", "B"]
-    for channel, role in zip(rgb.transpose("bands", "y", "x").values, roles, strict=True):
-        np.testing.assert_allclose(channel, _expected_band(scn, product_id, role, **corrections), rtol=1e-5)
+    for channel, role in zip(rgb.transpose("bands", "y", "x").values, RGB_ROLES[name], strict=True):
+        np.testing.assert_allclose(channel, _expected_band(scn, product_id, role, corrections), rtol=1e-5)
 
 
 @pytest.mark.parametrize("product_id", BANDS)
@@ -169,25 +174,25 @@ def test_available_composites(product_id, make_scene):
 @_cases(RGBS)
 def test_rgb(product_id, name, make_scene):
     """Test the bands and the corrections of the RGB composites."""
-    _check_rgb(make_scene, product_id, name, RGBS[name])
+    _check_rgb(make_scene(product_id), product_id, name)
 
 
 @_cases(UNCORRECTED_RGBS)
 def test_rgb_without_rayleigh_correction(product_id, name, make_scene):
     """Test the RGB composites with only the Sun angle correction."""
-    _check_rgb(make_scene, product_id, name, UNCORRECTED_RGBS[name], rayleigh=False)
+    _check_rgb(make_scene(product_id), product_id, name, corrections=("sunz",))
 
 
 @_cases(RAW_RGBS)
 def test_raw_rgb(product_id, name, make_scene):
     """Test the RGB composites without corrections."""
-    _check_rgb(make_scene, product_id, name, RAW_RGBS[name], sunz=False, rayleigh=False)
+    _check_rgb(make_scene(product_id), product_id, name, corrections=())
 
 
-@_cases(("overview", "overview_raw"))
+@_cases(OVERVIEWS)
 def test_overview(product_id, name, make_scene):
     """Test that the overview uses the red band, which the generic recipe doesn't select for TM and ETM+."""
-    _check_rgb(make_scene, product_id, name, OVERVIEW, sunz=name == "overview", rayleigh=False)
+    _check_rgb(make_scene(product_id), product_id, name, corrections=("sunz",) if name == "overview" else ())
 
 
 @_cases(INDICES)
@@ -236,5 +241,5 @@ def test_snow_index_with_true_color(product_id, name, make_scene):
 @pytest.mark.parametrize(("name", "aerosol_type"), AEROSOL_TYPES.items())
 def test_oli_tirs_aerosol_types(name, aerosol_type, make_scene, fake_rayleigh):
     """Test the true color composites with the different aerosol types."""
-    _check_rgb(make_scene, "oli_tirs_l1", name, RGBS["true_color"])
+    _check_rgb(make_scene("oli_tirs_l1"), "oli_tirs_l1", name)
     assert {call.kwargs["aerosol_type"] for call in fake_rayleigh.call_args_list} == {aerosol_type}
