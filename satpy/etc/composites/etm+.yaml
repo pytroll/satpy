@@ -1,0 +1,39 @@
+# The reflective bands have the same names as the TM bands, so the modifiers and composites are inherited from TM.
+sensor_name: visir/tm/etm+
+
+composites:
+  # Level 1 data has two thermal bands with the same wavelength. The low gain one is used here, as it has a wider range.
+  overview:
+    compositor: !!python/name:satpy.composites.core.GenericCompositor
+    prerequisites:
+      - name: B3
+        calibration: unnormalized_reflectance
+        modifiers: [effective_solar_pathlength_corrected]
+      - name: B4
+        calibration: unnormalized_reflectance
+        modifiers: [effective_solar_pathlength_corrected]
+      - name: B6_VCID_1
+        calibration: brightness_temperature
+    standard_name: overview
+
+  overview_raw:
+    compositor: !!python/name:satpy.composites.core.GenericCompositor
+    prerequisites:
+      - name: B3
+        calibration: unnormalized_reflectance
+      - name: B4
+        calibration: unnormalized_reflectance
+      - name: B6_VCID_1
+        calibration: brightness_temperature
+    standard_name: overview
+
+  green_snow:
+    compositor: !!python/name:satpy.composites.core.GenericCompositor
+    prerequisites:
+      - name: B5
+        calibration: unnormalized_reflectance
+      - name: B3
+        calibration: unnormalized_reflectance
+      - name: B6_VCID_1
+        calibration: brightness_temperature
+    standard_name: green_snow

@@ -131,11 +131,14 @@ file_types:
         file_patterns: ['LE07_L2{correction_level:2s}_{tilepath:3s}{tilerow:3s}_{observation_date:%Y%m%d}_{processing_date:%Y%m%d}_{collection_id:2s}_{collection_category:2s}_MTL.xml']
 
 datasets:
+  # The surface reflectance is already corrected for the Sun angle and the atmosphere, which is shown by the modifiers.
+  # It prevents the corrections in the composites for level 1 data from being applied again.
   B1:
     name: B1
     sensor: etm+
     wavelength: [0.441, 0.477, 0.514]
     resolution: 30
+    modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
     calibration:
       reflectance:
         standard_name: surface_bidirectional_reflectance
@@ -151,6 +154,7 @@ datasets:
     sensor: etm+
     wavelength: [0.519, 0.560, 0.601]
     resolution: 30
+    modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
     calibration:
       reflectance:
         standard_name: surface_bidirectional_reflectance
@@ -166,6 +170,7 @@ datasets:
     sensor: etm+
     wavelength: [0.631, 0.661, 0.692]
     resolution: 30
+    modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
     calibration:
       reflectance:
         standard_name: surface_bidirectional_reflectance
@@ -181,6 +186,7 @@ datasets:
     sensor: etm+
     wavelength: [0.772, 0.835, 0.898]
     resolution: 30
+    modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
     calibration:
       reflectance:
         standard_name: surface_bidirectional_reflectance
@@ -196,6 +202,7 @@ datasets:
     sensor: etm+
     wavelength: [1.547, 1.648, 1.749]
     resolution: 30
+    modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
     calibration:
       reflectance:
         standard_name: surface_bidirectional_reflectance
@@ -211,6 +218,7 @@ datasets:
     sensor: etm+
     wavelength: [2.064, 2.204, 2.345]
     resolution: 30
+    modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
     calibration:
       reflectance:
         standard_name: surface_bidirectional_reflectance

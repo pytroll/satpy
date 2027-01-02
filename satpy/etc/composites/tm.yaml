@@ -1,0 +1,394 @@
+sensor_name: visir/tm
+
+modifiers:
+  rayleigh_corrected:
+    modifier: !!python/name:satpy.modifiers.PSPRayleighReflectance
+    atmosphere: us-standard
+    aerosol_type: rayleigh_only
+    prerequisites:
+      - name: B3
+        calibration: unnormalized_reflectance
+        modifiers: [effective_solar_pathlength_corrected]
+    optional_prerequisites:
+      - name: satellite_azimuth_angle
+      - name: satellite_zenith_angle
+      - name: solar_azimuth_angle
+      - name: solar_zenith_angle
+
+composites:
+  true_color:
+    compositor: !!python/name:satpy.composites.core.GenericCompositor
+    prerequisites:
+      - name: B3
+        calibration: unnormalized_reflectance
+        modifiers: [effective_solar_pathlength_corrected, rayleigh_corrected]
+      - name: B2
+        calibration: unnormalized_reflectance
+        modifiers: [effective_solar_pathlength_corrected, rayleigh_corrected]
+      - name: B1
+        calibration: unnormalized_reflectance
+        modifiers: [effective_solar_pathlength_corrected, rayleigh_corrected]
+    standard_name: true_color
+
+  true_color_uncorr:
+    compositor: !!python/name:satpy.composites.core.GenericCompositor
+    prerequisites:
+      - name: B3
+        calibration: unnormalized_reflectance
+        modifiers: [effective_solar_pathlength_corrected]
+      - name: B2
+        calibration: unnormalized_reflectance
+        modifiers: [effective_solar_pathlength_corrected]
+      - name: B1
+        calibration: unnormalized_reflectance
+        modifiers: [effective_solar_pathlength_corrected]
+    standard_name: true_color
+
+  true_color_raw:
+    compositor: !!python/name:satpy.composites.core.GenericCompositor
+    prerequisites:
+      - name: B3
+        calibration: unnormalized_reflectance
+      - name: B2
+        calibration: unnormalized_reflectance
+      - name: B1
+        calibration: unnormalized_reflectance
+    standard_name: true_color
+
+  natural_color:
+    compositor: !!python/name:satpy.composites.core.GenericCompositor
+    prerequisites:
+      - name: B5
+        calibration: unnormalized_reflectance
+        modifiers: [effective_solar_pathlength_corrected]
+      - name: B4
+        calibration: unnormalized_reflectance
+        modifiers: [effective_solar_pathlength_corrected]
+      - name: B3
+        calibration: unnormalized_reflectance
+        modifiers: [effective_solar_pathlength_corrected, rayleigh_corrected]
+    standard_name: natural_color
+
+  urban_color:
+    compositor: !!python/name:satpy.composites.core.GenericCompositor
+    prerequisites:
+      - name: B7
+        calibration: unnormalized_reflectance
+        modifiers: [effective_solar_pathlength_corrected]
+      - name: B5
+        calibration: unnormalized_reflectance
+        modifiers: [effective_solar_pathlength_corrected]
+      - name: B3
+        calibration: unnormalized_reflectance
+        modifiers: [effective_solar_pathlength_corrected, rayleigh_corrected]
+    standard_name: natural_color
+
+  false_color:
+    compositor: !!python/name:satpy.composites.core.GenericCompositor
+    prerequisites:
+      - name: B4
+        calibration: unnormalized_reflectance
+        modifiers: [effective_solar_pathlength_corrected]
+      - name: B3
+        calibration: unnormalized_reflectance
+        modifiers: [effective_solar_pathlength_corrected, rayleigh_corrected]
+      - name: B2
+        calibration: unnormalized_reflectance
+        modifiers: [effective_solar_pathlength_corrected, rayleigh_corrected]
+    standard_name: natural_color
+
+  ndvi:
+    # Normalized Difference Vegetation Index
+    # For more information please review https://custom-scripts.sentinel-hub.com/sentinel-2/ndvi/
+    compositor: !!python/name:satpy.composites.core.SingleBandCompositor
+    prerequisites:
+      - compositor: !!python/name:satpy.composites.arithmetic.RatioCompositor
+        prerequisites:
+          - compositor: !!python/name:satpy.composites.arithmetic.DifferenceCompositor
+            prerequisites:
+              - name: B4
+                calibration: unnormalized_reflectance
+                modifiers: [effective_solar_pathlength_corrected]
+              - name: B3
+                calibration: unnormalized_reflectance
+                modifiers: [effective_solar_pathlength_corrected, rayleigh_corrected]
+          - compositor: !!python/name:satpy.composites.arithmetic.SumCompositor
+            prerequisites:
+              - name: B4
+                calibration: unnormalized_reflectance
+                modifiers: [effective_solar_pathlength_corrected]
+              - name: B3
+                calibration: unnormalized_reflectance
+                modifiers: [effective_solar_pathlength_corrected, rayleigh_corrected]
+    standard_name: ndvi
+
+  ndmi:
+    # Normalized Difference Moisture Index
+    # For more information please review https://custom-scripts.sentinel-hub.com/sentinel-2/ndmi/
+    compositor: !!python/name:satpy.composites.core.SingleBandCompositor
+    prerequisites:
+      - compositor: !!python/name:satpy.composites.arithmetic.RatioCompositor
+        prerequisites:
+          - compositor: !!python/name:satpy.composites.arithmetic.DifferenceCompositor
+            prerequisites:
+              - name: B4
+                calibration: unnormalized_reflectance
+                modifiers: [effective_solar_pathlength_corrected]
+              - name: B5
+                calibration: unnormalized_reflectance
+                modifiers: [effective_solar_pathlength_corrected]
+          - compositor: !!python/name:satpy.composites.arithmetic.SumCompositor
+            prerequisites:
+              - name: B4
+                calibration: unnormalized_reflectance
+                modifiers: [effective_solar_pathlength_corrected]
+              - name: B5
+                calibration: unnormalized_reflectance
+                modifiers: [effective_solar_pathlength_corrected]
+    standard_name: ndmi
+
+  ndwi:
+    # Normalized Difference Water Index
+    # For more information please review https://custom-scripts.sentinel-hub.com/sentinel-2/ndwi/
+    compositor: !!python/name:satpy.composites.core.SingleBandCompositor
+    prerequisites:
+      - compositor: !!python/name:satpy.composites.arithmetic.RatioCompositor
+        prerequisites:
+          - compositor: !!python/name:satpy.composites.arithmetic.DifferenceCompositor
+            prerequisites:
+              - name: B2
+                calibration: unnormalized_reflectance
+                modifiers: [effective_solar_pathlength_corrected, rayleigh_corrected]
+              - name: B4
+                calibration: unnormalized_reflectance
+                modifiers: [effective_solar_pathlength_corrected]
+          - compositor: !!python/name:satpy.composites.arithmetic.SumCompositor
+            prerequisites:
+              - name: B2
+                calibration: unnormalized_reflectance
+                modifiers: [effective_solar_pathlength_corrected, rayleigh_corrected]
+              - name: B4
+                calibration: unnormalized_reflectance
+                modifiers: [effective_solar_pathlength_corrected]
+    standard_name: ndwi
+
+  ndsi:
+    # Normalized Difference Snow Index
+    # For more information please review https://custom-scripts.sentinel-hub.com/sentinel-2/ndsi/
+    compositor: !!python/name:satpy.composites.mask.MaskingCompositor
+    prerequisites:
+      - name: B5
+        calibration: unnormalized_reflectance
+        modifiers: [effective_solar_pathlength_corrected]
+      - compositor: !!python/name:satpy.composites.arithmetic.RatioCompositor
+        prerequisites:
+          - compositor: !!python/name:satpy.composites.arithmetic.DifferenceCompositor
+            prerequisites:
+              - name: B2
+                calibration: unnormalized_reflectance
+                modifiers: [effective_solar_pathlength_corrected, rayleigh_corrected]
+              - name: B5
+                calibration: unnormalized_reflectance
+                modifiers: [effective_solar_pathlength_corrected]
+          - compositor: !!python/name:satpy.composites.arithmetic.SumCompositor
+            prerequisites:
+              - name: B2
+                calibration: unnormalized_reflectance
+                modifiers: [effective_solar_pathlength_corrected, rayleigh_corrected]
+              - name: B5
+                calibration: unnormalized_reflectance
+                modifiers: [effective_solar_pathlength_corrected]
+    conditions:
+      - method: less_equal
+        value: 0.42
+        transparency: 100
+      - method: isnan
+        transparency: 100
+    standard_name: ndsi
+
+  ndsi_with_true_color:
+    compositor: !!python/name:satpy.composites.fill.BackgroundCompositor
+    prerequisites:
+      - name: ndsi
+      - name: true_color
+    standard_name: image_ready
+
+  # The generic recipes select the green band instead of the red one by wavelength
+  overview:
+    compositor: !!python/name:satpy.composites.core.GenericCompositor
+    prerequisites:
+      - name: B3
+        calibration: unnormalized_reflectance
+        modifiers: [effective_solar_pathlength_corrected]
+      - name: B4
+        calibration: unnormalized_reflectance
+        modifiers: [effective_solar_pathlength_corrected]
+      - name: B6
+        calibration: brightness_temperature
+    standard_name: overview
+
+  overview_raw:
+    compositor: !!python/name:satpy.composites.core.GenericCompositor
+    prerequisites:
+      - name: B3
+        calibration: unnormalized_reflectance
+      - name: B4
+        calibration: unnormalized_reflectance
+      - name: B6
+        calibration: brightness_temperature
+    standard_name: overview
+
+  green_snow:
+    compositor: !!python/name:satpy.composites.core.GenericCompositor
+    prerequisites:
+      - name: B5
+        calibration: unnormalized_reflectance
+      - name: B3
+        calibration: unnormalized_reflectance
+      - name: B6
+        calibration: brightness_temperature
+    standard_name: green_snow
+
+  # Composites for level 2 data, where the corrections are already applied to the surface reflectance
+  true_color_l2:
+    compositor: !!python/name:satpy.composites.core.GenericCompositor
+    prerequisites:
+      - name: B3
+        modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
+      - name: B2
+        modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
+      - name: B1
+        modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
+    standard_name: true_color
+
+  natural_color_l2:
+    compositor: !!python/name:satpy.composites.core.GenericCompositor
+    prerequisites:
+      - name: B5
+        modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
+      - name: B4
+        modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
+      - name: B3
+        modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
+    standard_name: natural_color
+
+  urban_color_l2:
+    compositor: !!python/name:satpy.composites.core.GenericCompositor
+    prerequisites:
+      - name: B7
+        modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
+      - name: B5
+        modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
+      - name: B3
+        modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
+    standard_name: natural_color
+
+  false_color_l2:
+    compositor: !!python/name:satpy.composites.core.GenericCompositor
+    prerequisites:
+      - name: B4
+        modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
+      - name: B3
+        modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
+      - name: B2
+        modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
+    standard_name: natural_color
+
+  ndvi_l2:
+    # Normalized Difference Vegetation Index
+    # For more information please review https://custom-scripts.sentinel-hub.com/sentinel-2/ndvi/
+    compositor: !!python/name:satpy.composites.core.SingleBandCompositor
+    prerequisites:
+      - compositor: !!python/name:satpy.composites.arithmetic.RatioCompositor
+        prerequisites:
+          - compositor: !!python/name:satpy.composites.arithmetic.DifferenceCompositor
+            prerequisites:
+              - name: B4
+                modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
+              - name: B3
+                modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
+          - compositor: !!python/name:satpy.composites.arithmetic.SumCompositor
+            prerequisites:
+              - name: B4
+                modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
+              - name: B3
+                modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
+    standard_name: ndvi
+
+  ndmi_l2:
+    # Normalized Difference Moisture Index
+    # For more information please review https://custom-scripts.sentinel-hub.com/sentinel-2/ndmi/
+    compositor: !!python/name:satpy.composites.core.SingleBandCompositor
+    prerequisites:
+      - compositor: !!python/name:satpy.composites.arithmetic.RatioCompositor
+        prerequisites:
+          - compositor: !!python/name:satpy.composites.arithmetic.DifferenceCompositor
+            prerequisites:
+              - name: B4
+                modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
+              - name: B5
+                modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
+          - compositor: !!python/name:satpy.composites.arithmetic.SumCompositor
+            prerequisites:
+              - name: B4
+                modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
+              - name: B5
+                modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
+    standard_name: ndmi
+
+  ndwi_l2:
+    # Normalized Difference Water Index
+    # For more information please review https://custom-scripts.sentinel-hub.com/sentinel-2/ndwi/
+    compositor: !!python/name:satpy.composites.core.SingleBandCompositor
+    prerequisites:
+      - compositor: !!python/name:satpy.composites.arithmetic.RatioCompositor
+        prerequisites:
+          - compositor: !!python/name:satpy.composites.arithmetic.DifferenceCompositor
+            prerequisites:
+              - name: B2
+                modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
+              - name: B4
+                modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
+          - compositor: !!python/name:satpy.composites.arithmetic.SumCompositor
+            prerequisites:
+              - name: B2
+                modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
+              - name: B4
+                modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
+    standard_name: ndwi
+
+  ndsi_l2:
+    # Normalized Difference Snow Index
+    # For more information please review https://custom-scripts.sentinel-hub.com/sentinel-2/ndsi/
+    compositor: !!python/name:satpy.composites.mask.MaskingCompositor
+    prerequisites:
+      - name: B5
+        modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
+      - compositor: !!python/name:satpy.composites.arithmetic.RatioCompositor
+        prerequisites:
+          - compositor: !!python/name:satpy.composites.arithmetic.DifferenceCompositor
+            prerequisites:
+              - name: B2
+                modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
+              - name: B5
+                modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
+          - compositor: !!python/name:satpy.composites.arithmetic.SumCompositor
+            prerequisites:
+              - name: B2
+                modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
+              - name: B5
+                modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
+    conditions:
+      - method: less_equal
+        value: 0.42
+        transparency: 100
+      - method: isnan
+        transparency: 100
+    standard_name: ndsi
+
+  ndsi_l2_with_true_color_l2:
+    compositor: !!python/name:satpy.composites.fill.BackgroundCompositor
+    prerequisites:
+      - name: ndsi_l2
+      - name: true_color_l2
+    standard_name: image_ready

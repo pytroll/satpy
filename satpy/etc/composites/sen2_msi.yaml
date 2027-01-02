@@ -341,7 +341,7 @@ composites:
             modifiers: [effective_solar_pathlength_corrected]
           - name: B04
             modifiers: [effective_solar_pathlength_corrected, rayleigh_corrected]
-    standard_name: ndvi_msi
+    standard_name: ndvi
 
   ndmi:
     # Normalized Difference Moisture Index
@@ -362,7 +362,7 @@ composites:
             modifiers: [effective_solar_pathlength_corrected]
           - name: B11
             modifiers: [effective_solar_pathlength_corrected]
-    standard_name: ndmi_msi
+    standard_name: ndmi
 
   ndwi:
     # Normalized Difference Water Index
@@ -383,7 +383,7 @@ composites:
             modifiers: [effective_solar_pathlength_corrected, rayleigh_corrected]
           - name: B08
             modifiers: [effective_solar_pathlength_corrected]
-    standard_name: ndwi_msi
+    standard_name: ndwi
 
   ndsi:
     # Normalized Difference Snow Index
@@ -412,7 +412,7 @@ composites:
       transparency: 100
     - method: isnan
       transparency: 100
-    standard_name: ndsi_msi
+    standard_name: ndsi
 
   dataspace_swir:
     compositor: !!python/name:satpy.composites.core.GenericCompositor
@@ -523,7 +523,7 @@ composites:
             modifiers: [esa_sunz_corrected]
           - name: B04
             modifiers: [esa_sunz_corrected, esa_rayleigh_corrected]
-    standard_name: ndvi_msi
+    standard_name: ndvi
 
   ndmi_l2a:
     # Normalized Difference Moisture Index
@@ -544,7 +544,7 @@ composites:
             modifiers: [esa_sunz_corrected]
           - name: B11
             modifiers: [esa_sunz_corrected]
-    standard_name: ndmi_msi
+    standard_name: ndmi
 
   ndwi_l2a:
     # Normalized Difference Water Index
@@ -565,7 +565,7 @@ composites:
             modifiers: [esa_sunz_corrected, esa_rayleigh_corrected]
           - name: B08
             modifiers: [esa_sunz_corrected]
-    standard_name: ndwi_msi
+    standard_name: ndwi
 
   ndsi_l2a:
     # Normalized Difference Snow Index
@@ -594,7 +594,7 @@ composites:
       transparency: 100
     - method: isnan
       transparency: 100
-    standard_name: ndsi_msi
+    standard_name: ndsi
 
   ndsi_l2a_with_true_color_l2a:
     compositor: !!python/name:satpy.composites.fill.BackgroundCompositor
