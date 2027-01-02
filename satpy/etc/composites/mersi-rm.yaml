@@ -33,7 +33,7 @@ composites:
     prerequisites:
       - name: '5'
         modifiers: [effective_solar_pathlength_corrected]
-      - name: '3'
+      - name: '2'
         modifiers: [effective_solar_pathlength_corrected]
       - name: '1'
         modifiers: [effective_solar_pathlength_corrected]
@@ -60,9 +60,9 @@ composites:
   cloudtop:
     compositor: !!python/name:satpy.composites.core.GenericCompositor
     prerequisites:
+      - name: '6'
       - name: '7'
       - name: '8'
-      - name: '9'
     standard_name: cloudtop
 
   day_microphysics:
@@ -70,9 +70,9 @@ composites:
     prerequisites:
     - name: '2'
       modifiers: [effective_solar_pathlength_corrected]
-    - name: '7'
+    - name: '6'
       modifiers: [nir_reflectance]
-    - name: '8'
+    - name: '7'
     standard_name: day_microphysics
 
   night_fog:

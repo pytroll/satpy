@@ -123,7 +123,7 @@ composites:
   colorized_ir_clouds:
     compositor: !!python/name:satpy.composites.core.SingleBandCompositor
     prerequisites:
-      - name: '10.4'
+      - name: IR105
     standard_name: colorized_ir_clouds
 
   natural_color:
