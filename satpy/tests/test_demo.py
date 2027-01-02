@@ -92,6 +92,8 @@ class TestDemo:
         gcsfs_inst.glob.side_effect = _GlobHelper([int(240 / 16), 0, 0, 0] * 16)
         filenames = get_hurricane_florence_abi()
         assert 10 * 16 == len(filenames)
+        expected_dir = os.path.join(".", "abi_l1b", "20180911_hurricane_florence_abi_l1b")
+        assert all(os.path.dirname(fn) == expected_dir for fn in filenames)
 
         gcsfs_inst.glob.side_effect = _GlobHelper([int(240 / 16), 0, 0, 0] * 16)
         filenames = get_hurricane_florence_abi(channels=[2, 3, 4])
