@@ -193,11 +193,14 @@ file_types:
         ]
 
 datasets:
+  # The surface reflectance is already corrected for the Sun angle and the atmosphere, which is shown by the modifiers.
+  # It prevents the corrections in the composites for level 1 data from being applied again.
   B1:
     name: B1
     sensor: tm
     wavelength: [0.450, 0.485, 0.520]
     resolution: 30
+    modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
     calibration:
       reflectance:
         standard_name: surface_bidirectional_reflectance
@@ -213,6 +216,7 @@ datasets:
     sensor: tm
     wavelength: [0.520, 0.560, 0.600]
     resolution: 30
+    modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
     calibration:
       reflectance:
         standard_name: surface_bidirectional_reflectance
@@ -228,6 +232,7 @@ datasets:
     sensor: tm
     wavelength: [0.630, 0.660, 0.690]
     resolution: 30
+    modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
     calibration:
       reflectance:
         standard_name: surface_bidirectional_reflectance
@@ -243,6 +248,7 @@ datasets:
     sensor: tm
     wavelength: [0.760, 0.830, 0.900]
     resolution: 30
+    modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
     calibration:
       reflectance:
         standard_name: surface_bidirectional_reflectance
@@ -258,6 +264,7 @@ datasets:
     sensor: tm
     wavelength: [1.550, 1.650, 1.750]
     resolution: 30
+    modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
     calibration:
       reflectance:
         standard_name: surface_bidirectional_reflectance
@@ -273,6 +280,7 @@ datasets:
     sensor: tm
     wavelength: [2.080, 2.215, 2.350]
     resolution: 30
+    modifiers: [usgs_sunz_corrected, usgs_atm_corrected]
     calibration:
       reflectance:
         standard_name: surface_bidirectional_reflectance
